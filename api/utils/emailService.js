@@ -15322,7 +15322,7 @@ export const sendReferredWelcomeEmail = async (email, username, referrerName, am
                     </div>
 
                     <div style="text-align: center;">
-                      <a href="${clientBaseUrl}/user/dashboard"
+                      <a href="${clientBaseUrl}/user/profile"
                         style="display: inline-block; background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #ffffff; text-decoration: none; padding: 16px 32px; border-radius: 50px; font-weight: 700; font-size: 16px; box-shadow: 0 4px 6px rgba(16, 185, 129, 0.25); transition: all 0.3s ease;">
                         🎁 Claim My Bonus & Start
                       </a>
