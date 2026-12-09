@@ -13310,7 +13310,11 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                                         <button disabled={isDeleting} onClick={async () => {
                                             setIsDeleting(true);
                                             try {
-                                                await authenticatedFetch(`${API_BASE_URL}/api/gemini/sessions`, { method: 'DELETE' });
+                                                const res = await authenticatedFetch(`${API_BASE_URL}/api/gemini/sessions`, { method: 'DELETE' });
+                                                if (!res.ok) {
+                                                    throw new Error('Failed to delete all chats');
+                                                }
+                                                setSelectedHistoryIds([]);
                                                 await createNewSession({ skipSaveCurrent: true, silent: true });
                                                 toast.success('All chats deleted');
                                                 setShowHistory(false);
@@ -13392,6 +13396,10 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                                                 const deleted = deleteTargetSessionId
                                                     ? await deleteSession(deleteTargetSessionId, { silentToast: true })
                                                     : false;
+
+                                                if (deleted) {
+                                                    setSelectedHistoryIds(prev => prev.filter(id => id !== deleteTargetSessionId));
+                                                }
 
                                                 if (deleted && isDeletingActive) {
                                                     await createNewSession({ skipSaveCurrent: true, silent: true });
