@@ -440,7 +440,9 @@ const VideoPreview = ({
         case 'arrowright': // Forward 5s or Next video
         case 'l': // +10s
           e.preventDefault();
-          if (scale === 1 && videos.length > 1 && e.ctrlKey) {
+          if ((hasError && !isPlaying && videos.length > 1 && e.key.toLowerCase() === 'arrowright') || (scale === 1 && videos.length > 1 && e.ctrlKey)) {
+            setHasError(false);
+            setIsLoading(true);
             setCurrentIndex(prev => prev < videos.length - 1 ? prev + 1 : 0);
           } else if (videoRef.current) {
             const seekTime = e.key.toLowerCase() === 'arrowright' ? 5 : 10;
@@ -450,7 +452,9 @@ const VideoPreview = ({
         case 'arrowleft': // Rewind 5s or Prev video
         case 'j': // -10s
           e.preventDefault();
-          if (scale === 1 && videos.length > 1 && e.ctrlKey) {
+          if ((hasError && !isPlaying && videos.length > 1 && e.key.toLowerCase() === 'arrowleft') || (scale === 1 && videos.length > 1 && e.ctrlKey)) {
+            setHasError(false);
+            setIsLoading(true);
             setCurrentIndex(prev => prev > 0 ? prev - 1 : videos.length - 1);
           } else if (videoRef.current) {
             const seekTime = e.key.toLowerCase() === 'arrowleft' ? -5 : -10;
@@ -604,7 +608,7 @@ const VideoPreview = ({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('resize', handleResize);
     };
-  }, [isOpen, scale, videos.length, isPlaying, isEnded, playbackRate]);
+  }, [isOpen, scale, videos.length, isPlaying, isEnded, hasError, playbackRate]);
 
   // Context Menu Outside Click
   useEffect(() => {
@@ -1607,7 +1611,9 @@ const VideoPreview = ({
   const handleCloseRequest = (e) => {
     e?.stopPropagation();
 
-    // If in fullscreen, exit fullscreen first
+    const shouldBypassConfirm = hasError && !isPlaying;
+
+    // If in fullscreen, exit fullscreen first (or exit and close directly on error state)
     if (document.fullscreenElement && document.exitFullscreen) {
       try {
         const res = document.exitFullscreen();
@@ -1617,6 +1623,18 @@ const VideoPreview = ({
       } catch (err) {
         console.warn("Exit fullscreen error:", err);
       }
+      if (shouldBypassConfirm) {
+        setShowShortcutsModal(false);
+        setShowCloseConfirm(false);
+        onClose();
+      }
+      return;
+    }
+
+    if (shouldBypassConfirm) {
+      setShowShortcutsModal(false);
+      setShowCloseConfirm(false);
+      onClose();
       return;
     }
 
@@ -2274,7 +2292,7 @@ const VideoPreview = ({
       {!isMiniMode && !isFullscreen && (
         <button
           onClick={(e) => { e.stopPropagation(); setShowReportModal(true); }}
-          className={`absolute top-4 left-4 text-white hover:text-yellow-400 z-50 bg-black/50 backdrop-blur rounded-full p-3 transition-all duration-300 hover:bg-black/80 hover:scale-110 ${showControls ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-4'}`}
+          className={`absolute top-4 left-4 text-white hover:text-yellow-400 z-[70] bg-black/60 backdrop-blur rounded-full p-3 transition-all duration-300 hover:bg-black/80 hover:scale-110 ${showControls || (hasError && !isPlaying) ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-4 pointer-events-none'}`}
           title="Report an Issue"
         >
           <FaExclamationTriangle size={20} />
@@ -2285,27 +2303,39 @@ const VideoPreview = ({
       {!isMiniMode && !isFullscreen && (
         <button
           onClick={handleCloseRequest}
-          className={`absolute top-4 right-4 text-white hover:text-red-400 z-50 bg-black/50 backdrop-blur rounded-full p-3 transition-all duration-300 hover:bg-black/80 hover:scale-110 ${showControls ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-4'}`}
+          className={`absolute top-4 right-4 text-white hover:text-red-400 z-[70] bg-black/60 backdrop-blur rounded-full p-3 transition-all duration-300 hover:bg-black/80 hover:scale-110 ${showControls || (hasError && !isPlaying) ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-4 pointer-events-none'}`}
         >
           <FaTimes size={20} />
         </button>
       )}
 
-      {/* Navigation */}
-      {!isMiniMode && !isMobile && videos.length > 1 && (
+      {/* Navigation — kept above error overlay so users can switch to other queued videos */}
+      {!isMiniMode && (!isMobile || (hasError && !isPlaying)) && videos.length > 1 && (
         <>
           {currentIndex > 0 && (
             <button
-              onClick={(e) => { e.stopPropagation(); setCurrentIndex(prev => prev - 1); }}
-              className={`absolute left-4 top-1/2 -translate-y-1/2 text-white hover:text-blue-300 z-40 bg-black/50 backdrop-blur rounded-full p-4 hover:bg-black/80 hover:scale-110 transition-all duration-300 ${showControls ? 'opacity-100 translate-x-0' : 'opacity-0 -translate-x-4'}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setHasError(false);
+                setIsLoading(true);
+                setCurrentIndex(prev => prev - 1);
+              }}
+              aria-label="Previous video"
+              className={`absolute left-4 top-1/2 -translate-y-1/2 text-white hover:text-blue-300 z-[70] bg-black/60 backdrop-blur rounded-full p-4 hover:bg-black/80 hover:scale-110 transition-all duration-300 ${isMobile ? 'hidden md:block' : ''} ${showControls || (hasError && !isPlaying) ? 'opacity-100 translate-x-0' : 'opacity-0 -translate-x-4 pointer-events-none'}`}
             >
               <FaChevronLeft size={24} />
             </button>
           )}
           {currentIndex < videos.length - 1 && (
             <button
-              onClick={(e) => { e.stopPropagation(); setCurrentIndex(prev => prev + 1); }}
-              className={`absolute right-4 top-1/2 -translate-y-1/2 text-white hover:text-blue-300 z-40 bg-black/50 backdrop-blur rounded-full p-4 hover:bg-black/80 hover:scale-110 transition-all duration-300 ${showControls ? 'opacity-100 translate-x-0' : 'opacity-0 translate-x-4'}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setHasError(false);
+                setIsLoading(true);
+                setCurrentIndex(prev => prev + 1);
+              }}
+              aria-label="Next video"
+              className={`absolute right-4 top-1/2 -translate-y-1/2 text-white hover:text-blue-300 z-[70] bg-black/60 backdrop-blur rounded-full p-4 hover:bg-black/80 hover:scale-110 transition-all duration-300 ${isMobile ? 'hidden md:block' : ''} ${showControls || (hasError && !isPlaying) ? 'opacity-100 translate-x-0' : 'opacity-0 translate-x-4 pointer-events-none'}`}
             >
               <FaChevronRight size={24} />
             </button>
@@ -2380,11 +2410,16 @@ const VideoPreview = ({
               <FaExclamationTriangle size={44} />
             </div>
             <h3 className="text-xl font-bold mb-1.5 text-white tracking-wide">Unable to play video</h3>
-            <p className="text-xs sm:text-sm text-gray-400 max-w-sm mb-6 leading-relaxed">
+            <p className={`text-xs sm:text-sm text-gray-400 max-w-sm leading-relaxed ${videos.length > 1 ? 'mb-2' : 'mb-6'}`}>
               {isOffline
                 ? 'You appear to be offline. Please check your internet connection and try again.'
                 : 'This video could not be loaded. It may be unavailable, unsupported by your browser, or there may be a network issue.'}
             </p>
+            {videos.length > 1 && (
+              <p className="text-xs text-gray-500 mb-4">
+                Swipe or use arrows to navigate to other videos
+              </p>
+            )}
             <div className="flex items-center gap-3">
               <button
                 onClick={(e) => {
