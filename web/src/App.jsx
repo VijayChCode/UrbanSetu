@@ -585,6 +585,7 @@ function AppRoutes({ bootstrapped, upcomingConfig }) {
   const hideHeaderRoutes = ["/appointments"];
 
   const shouldHideFooter = 
+    isYearPath ||
     ['/sign-in', '/sign-up', '/forgot-password', '/user/change-password', '/admin/change-password', '/account-conflict'].some(path => location.pathname.startsWith(path)) ||
     location.pathname === '/community' ||
     location.pathname.startsWith('/community/post/') ||

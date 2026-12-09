@@ -15355,9 +15355,10 @@ export const sendReferredWelcomeEmail = async (email, username, referrerName, am
 export const sendYearInReviewEmail = async (email, username, year, role = 'user') => {
   const clientBaseUrl = process.env.CLIENT_URL || 'https://urbansetu.vercel.app';
   const unsubscribeUrl = getUnsubscribeUrl(email);
-  const flashbackUrl = `${clientBaseUrl}/user/year/${year}`;
-
   const isAdmin = role === 'admin' || role === 'rootadmin';
+  const flashbackUrl = isAdmin
+    ? `${clientBaseUrl}/admin/year/${year}`
+    : `${clientBaseUrl}/user/year/${year}`;
   const subject = isAdmin
     ? `UrbanSetu ${year} Leadership Recap 🚀`
     : `Your UrbanSetu ${year} Flashback is here! 🎬`;

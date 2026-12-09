@@ -1312,7 +1312,7 @@ export default function AdminCommunity() {
     };
 
     if (loading) {
-        return <CommunitySkeleton />;
+        return <CommunitySkeleton showActiveMembers={true} />;
     }
 
     return (

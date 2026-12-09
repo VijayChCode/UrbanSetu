@@ -8,7 +8,8 @@ import {
     FaShieldAlt, FaDownload, FaCalendarAlt, FaBuilding, FaMagic,
     FaFire, FaStamp, FaHandshake, FaTimes, FaCloud,
     FaComments, FaTools, FaCalculator, FaPenNib, FaTruck,
-    FaRobot, FaSearchPlus, FaBell, FaMapMarkerAlt, FaPhone
+    FaRobot, FaSearchPlus, FaBell, FaMapMarkerAlt, FaPhone,
+    FaVolumeUp, FaVolumeMute
 } from 'react-icons/fa';
 import { toast } from 'react-toastify';
 import html2canvas from 'html2canvas';
@@ -18,6 +19,8 @@ import { usePageTitle } from '../hooks/usePageTitle';
 import { authenticatedFetch } from '../utils/auth';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+// Place your Year in Review melody file at: web/public/assets/sounds/year-in-review-melody.mp3
+const YEAR_REVIEW_AUDIO_SRC = '/assets/sounds/year-in-review-melody.mp3';
 
 const YearInReview = ({ isAdmin = false }) => {
     const { year } = useParams();
@@ -32,7 +35,12 @@ const YearInReview = ({ isAdmin = false }) => {
     const [shareUrl, setShareUrl] = useState(window.location.href);
     const [isShareOpen, setIsShareOpen] = useState(false);
     const [error, setError] = useState(null);
+    const [isMuted, setIsMuted] = useState(false);
     const flashbackRef = useRef(null);
+    const audioRef = useRef(null);
+    const isMutedRef = useRef(false);
+    const hasAttemptedFullscreenRef = useRef(false);
+    const fullscreenBlockedRef = useRef(false);
 
     useEffect(() => {
         const fetchData = async () => {
@@ -67,8 +75,96 @@ const YearInReview = ({ isAdmin = false }) => {
         document.body.style.overflow = 'hidden';
         return () => {
             document.body.style.overflow = 'auto';
+            if (document.fullscreenElement && document.exitFullscreen) {
+                document.exitFullscreen().catch(() => {});
+            }
         };
     }, []);
+
+    const hasData = isAdmin ? Boolean(data?.hasActivity) : Boolean(data?.stats?.totalInteractions > 0);
+    const isReviewAvailable = !loading && !error && hasData;
+
+    const requestReviewFullscreen = () => {
+        const target = flashbackRef.current || document.documentElement;
+        if (!target || document.fullscreenElement) return;
+        const reqFn = target.requestFullscreen || target.webkitRequestFullscreen || target.msRequestFullscreen;
+        if (typeof reqFn === 'function') {
+            try {
+                const res = reqFn.call(target);
+                if (res && typeof res.catch === 'function') {
+                    res.catch(() => {
+                        fullscreenBlockedRef.current = true;
+                    });
+                }
+            } catch {
+                fullscreenBlockedRef.current = true;
+            }
+        }
+    };
+
+    // Auto-launch fullscreen when review is available
+    useEffect(() => {
+        if (!isReviewAvailable || hasAttemptedFullscreenRef.current) return;
+        hasAttemptedFullscreenRef.current = true;
+        const timer = setTimeout(() => {
+            requestReviewFullscreen();
+        }, 80);
+        return () => clearTimeout(timer);
+    }, [isReviewAvailable]);
+
+    // Sync mute state to active audio instance
+    useEffect(() => {
+        isMutedRef.current = isMuted;
+        if (audioRef.current) {
+            audioRef.current.muted = isMuted;
+            if (!isMuted && audioRef.current.paused) {
+                audioRef.current.play().catch(() => {});
+            }
+        }
+    }, [isMuted]);
+
+    // Auto-play background melody when flashback is available
+    useEffect(() => {
+        if (!isReviewAvailable) return;
+
+        const audio = new Audio(YEAR_REVIEW_AUDIO_SRC);
+        audio.loop = true;
+        audio.volume = 0.6;
+        audio.muted = isMutedRef.current;
+        audioRef.current = audio;
+
+        let gestureRetryAttached = false;
+        const handleFirstGesture = () => {
+            if (audioRef.current && !isMutedRef.current && audioRef.current.paused) {
+                audioRef.current.play().catch(() => {});
+            }
+            if (fullscreenBlockedRef.current) {
+                fullscreenBlockedRef.current = false;
+                requestReviewFullscreen();
+            }
+            window.removeEventListener('pointerdown', handleFirstGesture);
+            window.removeEventListener('keydown', handleFirstGesture);
+            gestureRetryAttached = false;
+        };
+
+        audio.play().catch(() => {
+            if (!gestureRetryAttached) {
+                gestureRetryAttached = true;
+                window.addEventListener('pointerdown', handleFirstGesture, { once: true });
+                window.addEventListener('keydown', handleFirstGesture, { once: true });
+            }
+        });
+
+        return () => {
+            if (gestureRetryAttached) {
+                window.removeEventListener('pointerdown', handleFirstGesture);
+                window.removeEventListener('keydown', handleFirstGesture);
+            }
+            audio.pause();
+            audio.src = '';
+            audioRef.current = null;
+        };
+    }, [isReviewAvailable]);
 
     const slideContent = isAdmin ? {
         intro: {
@@ -183,8 +279,8 @@ const YearInReview = ({ isAdmin = false }) => {
         },
         type: {
             title: "Your Signature Style",
-            content: data?.stats?.views > 0
-                ? `You couldn't stop looking at ${data?.stats?.topType}s.`
+            content: data?.stats?.views > 0 && data?.stats?.topType
+                ? `You couldn't stop looking at ${data.stats.topType}s.`
                 : "Defining your unique property taste...",
             subtitle: "An eye for the extraordinary.",
             icon: <FaMagic className="text-8xl text-cyan-400 mb-6" />,
@@ -242,7 +338,7 @@ const YearInReview = ({ isAdmin = false }) => {
         },
         forum: {
             title: "Community Voice",
-            content: (data?.stats?.forumPosts > 0 || data?.stats?.forumEngagement > 0) ? `You started ${data?.stats?.forumPosts || 0} discussions and contribued ${data?.stats?.forumEngagement || 0} replies!` : "You didn't start discussions or post replies this year.",
+            content: (data?.stats?.forumPosts > 0 || data?.stats?.forumEngagement > 0) ? `You started ${data?.stats?.forumPosts || 0} discussions and contributed ${data?.stats?.forumEngagement || 0} replies!` : "You didn't start discussions or post replies this year.",
             subtitle: data?.stats?.blogComments > 0
                 ? `You also shared ${data?.stats?.blogComments} insights on our blog posts.`
                 : "The community didn't hear from you in the blogs this year.",
@@ -331,16 +427,44 @@ const YearInReview = ({ isAdmin = false }) => {
     const slides = Object.entries(slideContent).map(([key, val]) => ({ id: key, ...val }));
 
     const nextSlide = () => {
-        if (currentSlide < slides.length - 1) {
-            setCurrentSlide(prev => prev + 1);
+        if (fullscreenBlockedRef.current) {
+            fullscreenBlockedRef.current = false;
+            requestReviewFullscreen();
         }
+        setCurrentSlide(prev => (prev < slides.length - 1 ? prev + 1 : prev));
     };
 
     const prevSlide = () => {
-        if (currentSlide > 0) {
-            setCurrentSlide(prev => prev - 1);
+        if (fullscreenBlockedRef.current) {
+            fullscreenBlockedRef.current = false;
+            requestReviewFullscreen();
         }
+        setCurrentSlide(prev => (prev > 0 ? prev - 1 : prev));
     };
+
+    const toggleMute = (e) => {
+        e?.stopPropagation();
+        setIsMuted(prev => !prev);
+    };
+
+    // Keyboard arrow navigation on laptops/desktops
+    useEffect(() => {
+        if (!isReviewAvailable) return;
+        const handleKeyDown = (e) => {
+            if (isShareOpen) return;
+            if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                setCurrentSlide(prev => (prev < slides.length - 1 ? prev + 1 : prev));
+            } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                setCurrentSlide(prev => (prev > 0 ? prev - 1 : prev));
+            } else if (e.key === 'm' || e.key === 'M') {
+                setIsMuted(prev => !prev);
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [isReviewAvailable, isShareOpen, slides.length]);
 
     const handleShare = async () => {
         setIsUploading(true);
@@ -403,7 +527,7 @@ const YearInReview = ({ isAdmin = false }) => {
 
     if (loading) {
         return (
-            <div className="fixed inset-0 bg-[#0f172a] flex items-center justify-center text-white p-6">
+            <div className="fixed inset-0 z-[1000] bg-[#0f172a] flex items-center justify-center text-white p-6">
                 <div className="flex flex-col items-center justify-center gap-6 max-w-md w-full">
                     <UrbanSetuSpinner size="xl" isBright={true} />
                     <h2 className="text-2xl md:text-3xl font-black tracking-[0.2em] uppercase bg-gradient-to-r from-indigo-400 via-blue-400 to-purple-400 bg-clip-text text-transparent animate-pulse text-center">
@@ -415,9 +539,6 @@ const YearInReview = ({ isAdmin = false }) => {
     }
 
     const currentData = slides[currentSlide];
-
-    // Check if the year has actual activity
-    const hasData = isAdmin ? data?.hasActivity : (data?.stats?.totalInteractions > 0);
 
     if (!loading && (error || !hasData)) {
         const isFuture = parseInt(year) > new Date().getFullYear();
@@ -501,30 +622,71 @@ const YearInReview = ({ isAdmin = false }) => {
                 <div className="w-[70%] h-full cursor-right-arrow pointer-events-auto" onClick={nextSlide} />
             </div>
 
+            {/* Laptop / Desktop Clickable Side Arrows */}
+            {currentSlide > 0 && (
+                <button
+                    type="button"
+                    data-html2canvas-ignore="true"
+                    onClick={(e) => { e.stopPropagation(); prevSlide(); }}
+                    aria-label="Previous slide"
+                    title="Previous slide (Left Arrow)"
+                    className="hidden md:flex fixed left-5 top-1/2 -translate-y-1/2 z-[55] w-11 h-11 rounded-full bg-white/10 hover:bg-white/25 border border-white/15 backdrop-blur-xl items-center justify-center text-white/85 hover:text-white transition-all hover:scale-110 active:scale-95 shadow-lg"
+                >
+                    <FaChevronLeft className="text-base -ml-0.5" />
+                </button>
+            )}
+            {currentSlide < slides.length - 1 && (
+                <button
+                    type="button"
+                    data-html2canvas-ignore="true"
+                    onClick={(e) => { e.stopPropagation(); nextSlide(); }}
+                    aria-label="Next slide"
+                    title="Next slide (Right Arrow)"
+                    className="hidden md:flex fixed right-5 top-1/2 -translate-y-1/2 z-[55] w-11 h-11 rounded-full bg-white/10 hover:bg-white/25 border border-white/15 backdrop-blur-xl items-center justify-center text-white/85 hover:text-white transition-all hover:scale-110 active:scale-95 shadow-lg"
+                >
+                    <FaChevronRight className="text-base ml-0.5" />
+                </button>
+            )}
+
             {/* Branding Overlay - Premium Style */}
             <div className="absolute inset-0 z-10 flex items-center justify-center opacity-[0.03] pointer-events-none select-none">
                 <h1 className="text-[15vw] font-black tracking-tighter uppercase whitespace-nowrap">UrbanSetu</h1>
             </div>
 
             {/* Header UI */}
-            <div data-html2canvas-ignore="true" className="absolute top-8 right-6 left-6 z-50 flex justify-between items-center pointer-events-none">
-                <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-white/10 backdrop-blur-xl border border-white/20 rounded-xl flex items-center justify-center">
+            <div data-html2canvas-ignore="true" className="absolute top-7 sm:top-8 right-4 left-4 sm:right-6 sm:left-6 z-[60] flex justify-between items-center pointer-events-none">
+                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                    <div className="w-9 h-9 sm:w-10 sm:h-10 bg-white/10 backdrop-blur-xl border border-white/20 rounded-xl flex items-center justify-center shrink-0">
                         <span className="font-black text-xs text-white">US</span>
                     </div>
-                    <span className="font-black tracking-[0.2em] text-xs uppercase opacity-70">UrbanSetu</span>
+                    <span className="font-black tracking-[0.2em] text-[10px] sm:text-xs uppercase opacity-70 truncate">UrbanSetu</span>
                 </div>
-                <div className="flex gap-2 pointer-events-auto">
+                <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto shrink-0">
                     <button
+                        type="button"
+                        onClick={toggleMute}
+                        aria-label={isMuted ? 'Unmute melody' : 'Mute melody'}
+                        title={isMuted ? 'Unmute melody (M)' : 'Mute melody (M)'}
+                        className="w-9 h-9 sm:w-11 sm:h-11 bg-white/10 hover:bg-white/20 border border-white/10 rounded-xl backdrop-blur-xl flex items-center justify-center transition-all active:scale-95 text-sm sm:text-base"
+                    >
+                        {isMuted ? <FaVolumeMute className="text-red-300" /> : <FaVolumeUp />}
+                    </button>
+                    <button
+                        type="button"
                         onClick={downloadFlashback}
                         disabled={isDownloading}
-                        className="w-11 h-11 bg-white/10 hover:bg-white/20 border border-white/10 rounded-xl backdrop-blur-xl flex items-center justify-center transition-all active:scale-95 disabled:opacity-50"
+                        aria-label="Download slide"
+                        title="Download slide"
+                        className="w-9 h-9 sm:w-11 sm:h-11 bg-white/10 hover:bg-white/20 border border-white/10 rounded-xl backdrop-blur-xl flex items-center justify-center transition-all active:scale-95 disabled:opacity-50 text-sm sm:text-base"
                     >
                         <FaDownload className={isDownloading ? "animate-bounce" : ""} />
                     </button>
                     <button
+                        type="button"
                         onClick={() => navigate(isAdmin ? '/admin' : '/user')}
-                        className="w-11 h-11 bg-white/10 hover:bg-white/20 border border-white/10 rounded-xl backdrop-blur-xl flex items-center justify-center transition-all active:scale-95"
+                        aria-label="Close Year in Review"
+                        title="Close"
+                        className="w-9 h-9 sm:w-11 sm:h-11 bg-white/10 hover:bg-white/20 border border-white/10 rounded-xl backdrop-blur-xl flex items-center justify-center transition-all active:scale-95 text-sm sm:text-base"
                     >
                         <FaTimes />
                     </button>

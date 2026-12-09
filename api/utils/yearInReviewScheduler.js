@@ -20,6 +20,9 @@ export const initializeYearInReviewScheduler = () => {
         } else {
             // Optional: Log once a day instead of every hour to reduce noise, or remove else block
         }
+    }, {
+        scheduled: true,
+        timezone: "Asia/Kolkata"
     });
 };
 
@@ -28,10 +31,12 @@ export const initializeYearInReviewScheduler = () => {
  */
 export const sendYearInReviewBatch = async (year, limit = 100) => {
     try {
-        // Find users who haven't received the review for the specified year
+        const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+        // Find active users (created at least 24h ago) who haven't received the review for the specified year
         const users = await User.find({
             yearInReviewSent: { $ne: year },
-            status: 'active'
+            status: 'active',
+            createdAt: { $lte: oneDayAgo }
         }).select('email username role yearInReviewSent').limit(limit);
 
         if (users.length === 0) {

@@ -2320,13 +2320,6 @@ export default function Community() {
                         <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-100 dark:border-gray-800 p-6 transition-colors duration-300">
                             <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-4">Community Stats</h3>
                             <div className="space-y-4">
-                                <div className="flex justify-between items-center bg-blue-50 dark:bg-blue-900/20 p-3 rounded-lg border border-blue-100 dark:border-blue-800">
-                                    <div className="flex items-center gap-3">
-                                        <div className="p-2 bg-blue-100 dark:bg-blue-800 rounded-full text-blue-600 dark:text-blue-300"><FaUsers /></div>
-                                        <span className="text-gray-700 dark:text-gray-300 font-medium">Active Members</span>
-                                    </div>
-                                    <span className="font-bold text-gray-900 dark:text-white text-lg">{stats.activeMembers}</span>
-                                </div>
                                 <div className="flex justify-between items-center bg-green-50 dark:bg-green-900/20 p-3 rounded-lg border border-green-100 dark:border-green-800">
                                     <div className="flex items-center gap-3">
                                         <div className="p-2 bg-green-100 dark:bg-green-800 rounded-full text-green-600 dark:text-green-300"><FaComment /></div>

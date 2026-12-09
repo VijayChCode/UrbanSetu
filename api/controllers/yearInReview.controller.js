@@ -381,16 +381,6 @@ export const getUserYearInReview = async (req, res, next) => {
             createdAt: { $gte: startDate, $lte: endDate }
         });
 
-        const userSalesCount = await Booking.countDocuments({
-            // sellerId field might not exist in Booking model based on typical setups, 
-            // usually listings link to owners. Assuming Booking has 'listing' which has 'userRef'
-            // But if Booking model has direct sellerId, use that.
-            // Let's use a lookup-based approach if needed, but for now assuming direct or through listing.
-            // Checking previous context, Booking model was used for 'buyerId'.
-            // Let's assume we need to find bookings for listings owned by this user.
-            // Simplified: We will count bookings where the listing owner is this user.
-        });
-
         // Revised approach for Sales/Landlord stats:
         // 1. Get all listing IDs owned by user
         const userListings = await Listing.find({ userRef: userId }).select('_id');
