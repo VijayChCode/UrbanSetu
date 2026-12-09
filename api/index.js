@@ -94,6 +94,7 @@ import { indexAllWebsiteData } from "./services/dataSyncService.js";
 import { setupAllHooks } from "./middleware/dataSyncHooks.js";
 import { startScheduledSync } from "./services/scheduledSyncService.js";
 import { initializeYearInReviewScheduler } from "./utils/yearInReviewScheduler.js";
+import { initializeTermsUpdateScheduler } from "./schedulers/termsUpdateScheduler.js";
 import { startCoinExpiryScheduler } from "./schedulers/coinExpiryScheduler.js";
 import { startFestivalGreetingScheduler } from "./schedulers/festivalGreetingScheduler.js";
 import { startMonthlyLeaderboardScheduler } from "./schedulers/monthlyLeaderboardScheduler.js";
@@ -292,6 +293,7 @@ connectToMongoDB().then(() => {
   initializeTrendingEmailScheduler();
   startReferralReminderScheduler();
   initializeYearInReviewScheduler();
+  initializeTermsUpdateScheduler();
   startCoinExpiryScheduler();
   startMonthlyLeaderboardScheduler();
   // Initialize Cloudinary multi-account pool and start monthly reset scheduler

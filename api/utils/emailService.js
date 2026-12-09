@@ -19166,3 +19166,220 @@ export const sendMoversRequestStatusUpdateEmail = async (email, username, fromAd
   }
 };
 
+const escapeEmailHtml = (value = '') =>
+  String(value).replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[ch] || ch));
+
+const buildTermsUpdateMailHtml = ({
+  username,
+  role = 'user',
+  badgeText,
+  headerTitle,
+  headerSubtitle,
+  accentGradient,
+  accentColor,
+  introParagraph,
+  effectiveLabel,
+  highlights,
+  year
+}) => {
+  const clientBaseUrl = process.env.CLIENT_URL || 'https://urbansetu.vercel.app';
+  const safeName = escapeEmailHtml(username || 'Valued Member');
+  const isAdmin = role === 'admin' || role === 'rootadmin';
+  const termsUrl = `${clientBaseUrl}/terms`;
+  const privacyUrl = `${clientBaseUrl}/privacy`;
+  const portalTermsUrl = `${clientBaseUrl}/${isAdmin ? 'admin' : 'user'}/terms`;
+  const portalPrivacyUrl = `${clientBaseUrl}/${isAdmin ? 'admin' : 'user'}/privacy`;
+  const contactUrl = `${clientBaseUrl}/contact`;
+
+  const highlightsHtml = highlights
+    .map(
+      (item) => `
+        <tr>
+          <td style="padding: 10px 0; border-bottom: 1px solid #e5e7eb; vertical-align: top;">
+            <strong style="color: #111827; font-size: 14px; display: block; margin-bottom: 4px;">${item.title}</strong>
+            <span style="color: #4b5563; font-size: 13px; line-height: 1.5; display: block;">${item.description}</span>
+          </td>
+        </tr>
+      `
+    )
+    .join('');
+
+  return `
+    <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 620px; margin: 0 auto; padding: 20px; background-color: #f3f4f6;">
+      <div style="background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 10px 25px rgba(15, 23, 42, 0.08); border: 1px solid #e5e7eb;">
+        <!-- Header -->
+        <div style="background: ${accentGradient}; padding: 36px 28px; text-align: center; color: #ffffff;">
+          <span style="display: inline-block; background-color: rgba(255, 255, 255, 0.16); color: #ffffff; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; padding: 6px 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.25); margin-bottom: 14px;">
+            ${badgeText}
+          </span>
+          <h1 style="margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.02em; color: #ffffff;">UrbanSetu</h1>
+          <p style="margin: 8px 0 0 0; font-size: 16px; font-weight: 600; color: #e0e7ff;">${headerTitle}</p>
+          <p style="margin: 4px 0 0 0; font-size: 13px; color: rgba(255, 255, 255, 0.85);">${headerSubtitle}</p>
+        </div>
+
+        <!-- Body -->
+        <div style="padding: 32px 28px;">
+          <h2 style="margin: 0 0 14px 0; color: #111827; font-size: 20px;">Hello ${safeName},</h2>
+          <p style="margin: 0 0 18px 0; color: #374151; font-size: 15px; line-height: 1.65;">
+            ${introParagraph}
+          </p>
+
+          <div style="background-color: #f8fafc; border-left: 4px solid ${accentColor}; border-radius: 8px; padding: 14px 16px; margin-bottom: 24px;">
+            <p style="margin: 0; font-size: 13px; color: #1e293b;">
+              <strong>Effective Cycle:</strong> ${effectiveLabel}
+            </p>
+          </div>
+
+          <h3 style="margin: 0 0 10px 0; color: #111827; font-size: 15px; text-transform: uppercase; letter-spacing: 0.04em;">
+            Key Areas Covered in This Update
+          </h3>
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse: collapse; margin-bottom: 26px;">
+            ${highlightsHtml}
+          </table>
+
+          <!-- Primary Legal CTAs -->
+          <div style="text-align: center; margin: 26px 0 18px 0;">
+            <a href="${termsUrl}" style="display: inline-block; background-color: ${accentColor}; color: #ffffff; text-decoration: none; padding: 13px 22px; border-radius: 10px; font-weight: 700; font-size: 14px; margin: 6px;">
+              Review Terms &amp; Conditions
+            </a>
+            <a href="${privacyUrl}" style="display: inline-block; background-color: #111827; color: #ffffff; text-decoration: none; padding: 13px 22px; border-radius: 10px; font-weight: 700; font-size: 14px; margin: 6px;">
+              Review Privacy Policy
+            </a>
+          </div>
+
+          <!-- Direct Links & Signed-In Access -->
+          <div style="background-color: #f9fafb; border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px 16px; margin-top: 20px; font-size: 12px; color: #4b5563; line-height: 1.6;">
+            <strong style="color: #1f2937; display: block; margin-bottom: 4px;">Direct Policy Links:</strong>
+            Public Links: <a href="${termsUrl}" style="color: #2563eb; text-decoration: underline;">${termsUrl}</a> &bull;
+            <a href="${privacyUrl}" style="color: #2563eb; text-decoration: underline;">${privacyUrl}</a><br />
+            Signed-in Portal: <a href="${portalTermsUrl}" style="color: #2563eb; text-decoration: underline;">Account Terms</a> &bull;
+            <a href="${portalPrivacyUrl}" style="color: #2563eb; text-decoration: underline;">Account Privacy</a>
+          </div>
+
+          <p style="margin: 22px 0 0 0; color: #6b7280; font-size: 13px; line-height: 1.6;">
+            By continuing to use UrbanSetu after the effective date, you acknowledge and agree to the updated Terms &amp; Conditions and Privacy Policy. Questions? Reach us anytime via <a href="${contactUrl}" style="color: #2563eb; text-decoration: underline;">UrbanSetu Support</a>.
+          </p>
+        </div>
+
+        <!-- Footer -->
+        <div style="background-color: #f8fafc; padding: 20px 28px; text-align: center; border-top: 1px solid #e5e7eb;">
+          <p style="margin: 0 0 8px 0; font-size: 12px; color: #6b7280;">
+            <a href="${termsUrl}" style="color: #4b5563; text-decoration: underline; margin: 0 8px;">Terms &amp; Conditions</a>
+            &bull;
+            <a href="${privacyUrl}" style="color: #4b5563; text-decoration: underline; margin: 0 8px;">Privacy Policy</a>
+            &bull;
+            <a href="${contactUrl}" style="color: #4b5563; text-decoration: underline; margin: 0 8px;">Contact Support</a>
+          </p>
+          <p style="margin: 0; font-size: 11px; color: #9ca3af;">
+            This is an essential service and legal policy notice sent to all UrbanSetu accounts.<br />
+            &copy; ${year} UrbanSetu. All rights reserved.
+          </p>
+        </div>
+      </div>
+    </div>
+  `;
+};
+
+// Send Annual Terms & Conditions Update Email (sent to all active users in December)
+export const sendAnnualTermsUpdateEmail = async (email, username, year = new Date().getFullYear(), role = 'user') => {
+  const nextYear = Number(year) + 1;
+  const mailOptions = {
+    from: `${process.env.EMAIL_FROM_NAME || 'UrbanSetu Legal'} <${process.env.EMAIL_USER}>`,
+    to: email,
+    subject: `Annual Terms & Conditions and Privacy Policy Update (${year}) - UrbanSetu`,
+    html: buildTermsUpdateMailHtml({
+      username,
+      role,
+      badgeText: `Annual Policy Review • ${year}`,
+      headerTitle: `Annual Terms &amp; Conditions Update`,
+      headerSubtitle: `Important year-end compliance &amp; privacy notice for ${nextYear}`,
+      accentGradient: 'linear-gradient(135deg, #1d4ed8 0%, #4338ca 100%)',
+      accentColor: '#2563eb',
+      introParagraph: `As part of our annual year-end review in December ${year}, we have updated UrbanSetu's <strong>Terms &amp; Conditions</strong> and <strong>Privacy Policy</strong> to keep our platform clear, compliant, and protective of your real estate experience.`,
+      effectiveLabel: `Annual Update Cycle — Effective January 1, ${nextYear}`,
+      highlights: [
+        {
+          title: '1. Marketplace, Verified Listings & Property Integrity',
+          description: 'Refined listing verification requirements, accurate pricing transparency, and anti-fraud protections for buyers, tenants, and property owners.'
+        },
+        {
+          title: '2. Rent-Lock Contracts, Payments & SetuCoins Governance',
+          description: 'Clarified digital contract execution, Rent Wallet payment schedules, escrow/receipt records, and SetuCoins loyalty terms.'
+        },
+        {
+          title: '3. AI Features, Data Protection & User Privacy Rights',
+          description: 'Updated disclosures covering SetuAI assistance, saved searches, device session controls, and how your personal data is stored and safeguarded.'
+        }
+      ],
+      year
+    })
+  };
+
+  try {
+    const result = await sendEmailWithRetry(mailOptions, 3, 1000, 'essential');
+    return result.success
+      ? createSuccessResponse(result.messageId, 'annual_terms_update')
+      : createErrorResponse(new Error(result.error), 'annual_terms_update');
+  } catch (error) {
+    return createErrorResponse(error, 'annual_terms_update');
+  }
+};
+
+// Send Quarterly Terms & Conditions Update Email (sent to all active users each quarter)
+export const sendQuarterlyTermsUpdateEmail = async (email, username, quarter = 'Q1', year = new Date().getFullYear(), role = 'user') => {
+  const quarterPeriodMap = {
+    Q1: 'January – March',
+    Q2: 'April – June',
+    Q3: 'July – September',
+    Q4: 'October – December'
+  };
+  const periodLabel = quarterPeriodMap[quarter] || 'Quarterly Cycle';
+
+  const mailOptions = {
+    from: `${process.env.EMAIL_FROM_NAME || 'UrbanSetu Legal'} <${process.env.EMAIL_USER}>`,
+    to: email,
+    subject: `Quarterly Terms & Conditions Update (${quarter} ${year}) - UrbanSetu`,
+    html: buildTermsUpdateMailHtml({
+      username,
+      role,
+      badgeText: `Quarterly Notice • ${quarter} ${year}`,
+      headerTitle: `Quarterly Terms &amp; Policy Update`,
+      headerSubtitle: `${quarter} ${year} (${periodLabel}) compliance &amp; platform guidelines`,
+      accentGradient: 'linear-gradient(135deg, #0f766e 0%, #2563eb 100%)',
+      accentColor: '#0d9488',
+      introParagraph: `This is your quarterly ${quarter} ${year} notice summarizing updates and clarifications to UrbanSetu's <strong>Terms &amp; Conditions</strong> and <strong>Privacy Policy</strong> as we continue improving our platform services.`,
+      effectiveLabel: `${quarter} ${year} Cycle (${periodLabel})`,
+      highlights: [
+        {
+          title: '1. Feature & Service Terms Alignment',
+          description: 'Updated guidelines covering newly launched property tools, on-demand home concierge requests, and verified agent interactions.'
+        },
+        {
+          title: '2. Security, Sessions & Fraud Safeguards',
+          description: 'Ongoing refinements to active session limits, dispute resolution workflows, and Sentinel account security monitoring.'
+        },
+        {
+          title: '3. Privacy & Consent Controls',
+          description: 'Continued transparency on notification controls, analytics usage, and your rights to inspect, export, or delete account data.'
+        }
+      ],
+      year
+    })
+  };
+
+  try {
+    const result = await sendEmailWithRetry(mailOptions, 3, 1000, 'essential');
+    return result.success
+      ? createSuccessResponse(result.messageId, 'quarterly_terms_update')
+      : createErrorResponse(new Error(result.error), 'quarterly_terms_update');
+  } catch (error) {
+    return createErrorResponse(error, 'quarterly_terms_update');
+  }
+};
+

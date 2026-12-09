@@ -330,6 +330,14 @@ const userSchema = new mongoose.Schema({
     type: [Number], // Array of years for which review has been sent
     default: []
   },
+  annualTermsSent: {
+    type: [Number], // Array of years for which Annual Terms & Conditions update was sent
+    default: []
+  },
+  quarterlyTermsSent: {
+    type: [String], // Array of quarter keys (e.g., '2026-Q1') for Quarterly Terms updates
+    default: []
+  },
   festivalGreetingsSent: [{
     year: Number,
     festivalId: String,
