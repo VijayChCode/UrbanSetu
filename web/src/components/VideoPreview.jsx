@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { authenticatedFetch } from '../utils/auth';
+import { fetchBlobWithProgress } from '../utils/downloadProgress';
 import { toast } from 'react-toastify';
 import {
   FaTimes,
@@ -161,6 +162,7 @@ const VideoPreview = ({
   const [contextMenu, setContextMenu] = useState({ show: false, x: 0, y: 0 });
   const [copiedKey, setCopiedKey] = useState(null);
   const [downloadState, setDownloadState] = useState('idle'); // 'idle' | 'downloading' | 'completed'
+  const [downloadProgress, setDownloadProgress] = useState({ percent: null, loaded: 0, total: 0 });
   const [isLooping, setIsLooping] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const [showRemainingTime, setShowRemainingTime] = useState(false);
@@ -1347,6 +1349,7 @@ const VideoPreview = ({
         abortControllerRef.current = null;
       }
       setDownloadState('idle');
+      setDownloadProgress({ percent: null, loaded: 0, total: 0 });
       showFeedback("Download cancelled.");
       return;
     }
@@ -1357,6 +1360,7 @@ const VideoPreview = ({
     const filename = `video-${currentIndex + 1}.mp4`;
 
     setDownloadState('downloading');
+    setDownloadProgress({ percent: 0, loaded: 0, total: 0 });
     showFeedback("Download started...");
 
     // Setup cancellation
@@ -1365,17 +1369,14 @@ const VideoPreview = ({
 
     try {
       const isCloudinary = url.includes('cloudinary.com');
-      const fetchOptions = { signal: controller.signal };
+      const { blob } = await fetchBlobWithProgress(url, {
+        signal: controller.signal,
+        fetchImpl: isCloudinary ? fetch : authenticatedFetch,
+        onProgress: ({ percent, loaded, total }) => {
+          setDownloadProgress({ percent, loaded, total });
+        }
+      });
 
-      const response = isCloudinary
-        ? await fetch(url, fetchOptions)
-        : await authenticatedFetch(url, fetchOptions);
-
-      if (!response.ok) {
-        throw new Error(`Download failed with status ${response.status}`);
-      }
-
-      const blob = await response.blob();
       const blobUrl = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = blobUrl;
@@ -1386,8 +1387,12 @@ const VideoPreview = ({
       window.URL.revokeObjectURL(blobUrl);
 
       setDownloadState('completed');
+      setDownloadProgress({ percent: 100, loaded: blob.size, total: blob.size });
       showFeedback("Download complete!");
-      setTimeout(() => setDownloadState('idle'), 3000);
+      setTimeout(() => {
+        setDownloadState('idle');
+        setDownloadProgress({ percent: null, loaded: 0, total: 0 });
+      }, 3000);
     } catch (err) {
       if (err.name === 'AbortError') {
         // Handled via state update in cancellation block above
@@ -1395,6 +1400,7 @@ const VideoPreview = ({
       }
       console.warn('Download error:', err);
       setDownloadState('idle');
+      setDownloadProgress({ percent: null, loaded: 0, total: 0 });
       showFeedback("Download failed.");
       toast.error("Failed to download video. Please check your connection.");
     } finally {
@@ -2314,7 +2320,7 @@ const VideoPreview = ({
         onClick={handleVideoAreaClick}
       >
         {/* Network Status Bar */}
-        <div className="absolute top-4 inset-x-0 z-[70] flex justify-center pointer-events-none px-4">
+        <div className="absolute top-4 inset-x-0 z-[70] flex flex-col items-center gap-2 pointer-events-none px-4">
           {isOffline ? (
             <div className="bg-red-600/90 backdrop-blur-md py-2 px-6 rounded-full flex items-center gap-3 animate-slide-down shadow-2xl border border-white/10 whitespace-nowrap">
               <FaWifi className="text-white text-sm animate-pulse" />
@@ -2326,6 +2332,36 @@ const VideoPreview = ({
               <span className="text-white text-[10px] sm:text-xs font-bold tracking-widest uppercase">Back Online</span>
             </div>
           ) : null}
+
+          {!isMiniMode && downloadState === 'downloading' && (
+            <div className="pointer-events-auto bg-black/80 backdrop-blur-xl py-2 px-4 rounded-2xl flex items-center gap-3 shadow-2xl border border-white/15 min-w-[210px] max-w-xs">
+              <FaDownload className="text-blue-400 text-xs animate-bounce shrink-0" />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between text-[11px] font-bold text-white mb-1 gap-3">
+                  <span>Downloading</span>
+                  <span className="tabular-nums text-blue-300">
+                    {downloadProgress.percent !== null
+                      ? `${downloadProgress.percent}%`
+                      : `${(downloadProgress.loaded / (1024 * 1024)).toFixed(1)} MB`}
+                  </span>
+                </div>
+                <div className="w-full h-1.5 bg-white/15 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full bg-gradient-to-r from-blue-500 to-cyan-400 rounded-full transition-all duration-150 ${downloadProgress.percent === null ? 'animate-pulse w-full' : ''}`}
+                    style={downloadProgress.percent !== null ? { width: `${downloadProgress.percent}%` } : undefined}
+                  />
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleDownload}
+                title="Cancel Download"
+                className="p-1 rounded-full text-white/60 hover:text-red-400 hover:bg-white/10 transition-colors shrink-0"
+              >
+                <FaTimes size={12} />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Loading Spinner */}
@@ -3074,15 +3110,34 @@ const VideoPreview = ({
               )}
               <button
                 onClick={handleDownload}
-                title={downloadState === 'downloading' ? "Cancel Download" : "Download"}
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-lg transition-all active:scale-95 text-xs font-semibold ${downloadState === 'downloading' ? 'text-red-400 bg-red-400/10 hover:bg-red-400/20 shadow-lg animate-pulse' : 'text-white/70 hover:text-white hover:bg-white/10'
+                title={downloadState === 'downloading'
+                  ? `Cancel Download (${downloadProgress.percent !== null ? `${downloadProgress.percent}%` : 'In progress'})`
+                  : "Download"}
+                className={`relative overflow-hidden flex items-center gap-1.5 px-3 py-1 rounded-lg transition-all active:scale-95 text-xs font-semibold ${downloadState === 'downloading' ? 'text-red-300 bg-red-500/15 hover:bg-red-500/25 shadow-lg' : 'text-white/70 hover:text-white hover:bg-white/10'
                   }`}
                 disabled={downloadState === 'completed' || hasError || isLoading}
               >
-                {downloadState === 'downloading' ? <FaTimes size={13} /> : <FaDownload size={13} className={downloadState === 'downloading' ? 'animate-bounce' : ''} />}
-                <span className="hidden sm:inline">
-                  {downloadState === 'downloading' ? 'Cancel Download' : downloadState === 'completed' ? 'Downloaded!' : 'Download'}
-                </span>
+                {downloadState === 'downloading' && downloadProgress.percent !== null && (
+                  <span
+                    className="absolute bottom-0 left-0 h-0.5 bg-blue-400 transition-all duration-150"
+                    style={{ width: `${downloadProgress.percent}%` }}
+                  />
+                )}
+                {downloadState === 'downloading' ? <FaTimes size={13} /> : <FaDownload size={13} />}
+                {downloadState === 'downloading' ? (
+                  <>
+                    <span className="sm:hidden tabular-nums">
+                      {downloadProgress.percent !== null ? `${downloadProgress.percent}%` : '...'}
+                    </span>
+                    <span className="hidden sm:inline tabular-nums">
+                      {downloadProgress.percent !== null ? `Cancel (${downloadProgress.percent}%)` : 'Cancel Download'}
+                    </span>
+                  </>
+                ) : (
+                  <span className="hidden sm:inline">
+                    {downloadState === 'completed' ? 'Downloaded!' : 'Download'}
+                  </span>
+                )}
               </button>
             </div>
           </div>

@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'react-toastify';
 import { authenticatedFetch } from '../utils/auth';
+import { fetchBlobWithProgress } from '../utils/downloadProgress';
 import * as faceapi from '@vladmandic/face-api';
 import {
   FaTimes,
@@ -82,6 +83,7 @@ const ImagePreview = ({ isOpen, onClose, images, initialIndex = 0, listingId = n
   const [autoHideControls, setAutoHideControls] = useState(true);
   const [controlsTimeout, setControlsTimeout] = useState(null);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState(null);
   const [showSocialShare, setShowSocialShare] = useState(false);
   const [showAboutViewer, setShowAboutViewer] = useState(false);
   const [autoScale, setAutoScale] = useState(1);
@@ -817,12 +819,14 @@ const ImagePreview = ({ isOpen, onClose, images, initialIndex = 0, listingId = n
     if (isDownloading || imageError || imageLoading) return;
 
     setIsDownloading(true);
+    setDownloadProgress(0);
     const imageUrl = imagesArray[safeIndex] || imagesArray[0];
 
     // Validate image URL first
     if (!imageUrl || typeof imageUrl !== 'string') {
       showToast('Error: Invalid image URL. Cannot download image.', 'error');
       setIsDownloading(false);
+      setDownloadProgress(null);
       return;
     }
 
@@ -839,16 +843,16 @@ const ImagePreview = ({ isOpen, onClose, images, initialIndex = 0, listingId = n
         filename = `property-image-${currentIndex + 1}.${extension}`;
       }
 
-      const response = await fetch(imageUrl, {
-        mode: 'cors',
-        cache: 'no-cache'
+      const { blob } = await fetchBlobWithProgress(imageUrl, {
+        fetchOptions: {
+          mode: 'cors',
+          cache: 'no-cache'
+        },
+        onProgress: ({ percent }) => {
+          setDownloadProgress(percent);
+        }
       });
 
-      if (!response.ok) {
-        throw new Error(`Download failed with status ${response.status}`);
-      }
-
-      const blob = await response.blob();
       if (!blob || blob.size === 0) {
         throw new Error('Downloaded image is empty or corrupted');
       }
@@ -871,6 +875,7 @@ const ImagePreview = ({ isOpen, onClose, images, initialIndex = 0, listingId = n
       showToast('Failed to download image. Please check your connection.', 'error');
     } finally {
       setIsDownloading(false);
+      setDownloadProgress(null);
     }
   };
 
@@ -1381,15 +1386,20 @@ const ImagePreview = ({ isOpen, onClose, images, initialIndex = 0, listingId = n
         <button
           onClick={handleDownload}
           disabled={isDownloading || imageError || imageLoading}
-          className={`text-white p-2 rounded-lg transition-all duration-200 ${isDownloading || imageError || imageLoading
-            ? 'opacity-50 cursor-not-allowed'
+          className={`text-white p-2 rounded-lg transition-all duration-200 flex items-center gap-1.5 ${isDownloading || imageError || imageLoading
+            ? 'opacity-70 cursor-not-allowed'
             : 'hover:text-blue-300 hover:bg-white hover:bg-opacity-20'
             }`}
-          title={isDownloading ? "Downloading..." : "Download Image"}
-          aria-label={isDownloading ? "Downloading image" : "Download image"}
+          title={isDownloading ? `Downloading${downloadProgress !== null ? ` (${downloadProgress}%)` : '...'}` : "Download Image"}
+          aria-label={isDownloading ? `Downloading image ${downloadProgress ?? ''}%` : "Download image"}
         >
           {isDownloading ? (
-            <UrbanSetuSpinner size="sm" isBright={true} />
+            <>
+              <UrbanSetuSpinner size="sm" isBright={true} />
+              {downloadProgress !== null && (
+                <span className="text-[11px] font-bold tabular-nums text-blue-300">{downloadProgress}%</span>
+              )}
+            </>
           ) : (
             <FaDownload size={16} />
           )}
@@ -1499,15 +1509,20 @@ const ImagePreview = ({ isOpen, onClose, images, initialIndex = 0, listingId = n
         <button
           onClick={handleDownload}
           disabled={isDownloading || imageError || imageLoading}
-          className={`text-white p-1.5 rounded-lg transition-all duration-200 ${isDownloading || imageError || imageLoading
-            ? 'opacity-50 cursor-not-allowed'
+          className={`text-white p-1.5 rounded-lg transition-all duration-200 flex items-center gap-1 ${isDownloading || imageError || imageLoading
+            ? 'opacity-70 cursor-not-allowed'
             : 'hover:text-blue-300 hover:bg-white hover:bg-opacity-20'
             }`}
-          title={isDownloading ? "Downloading..." : "Download Image"}
-          aria-label={isDownloading ? "Downloading image" : "Download image"}
+          title={isDownloading ? `Downloading${downloadProgress !== null ? ` (${downloadProgress}%)` : '...'}` : "Download Image"}
+          aria-label={isDownloading ? `Downloading image ${downloadProgress ?? ''}%` : "Download image"}
         >
           {isDownloading ? (
-            <UrbanSetuSpinner size="sm" isBright={true} />
+            <>
+              <UrbanSetuSpinner size="sm" isBright={true} />
+              {downloadProgress !== null && (
+                <span className="text-[10px] font-bold tabular-nums text-blue-300">{downloadProgress}%</span>
+              )}
+            </>
           ) : (
             <FaDownload size={14} />
           )}
@@ -1812,6 +1827,27 @@ const ImagePreview = ({ isOpen, onClose, images, initialIndex = 0, listingId = n
           </div>
         )}
       </div>
+
+      {/* Download Progress Pill */}
+      {isDownloading && (
+        <div className="absolute bottom-20 md:bottom-24 left-1/2 -translate-x-1/2 z-50 bg-black/80 backdrop-blur-xl px-4 py-2 rounded-2xl border border-white/15 shadow-2xl flex items-center gap-3 min-w-[200px] pointer-events-none">
+          <UrbanSetuSpinner size="sm" isBright={true} />
+          <div className="flex-1">
+            <div className="flex items-center justify-between text-[11px] font-bold text-white mb-1 gap-3">
+              <span>Downloading</span>
+              <span className="tabular-nums text-blue-300">
+                {downloadProgress !== null ? `${downloadProgress}%` : '...'}
+              </span>
+            </div>
+            <div className="w-full h-1.5 bg-white/15 rounded-full overflow-hidden">
+              <div
+                className={`h-full bg-gradient-to-r from-blue-500 to-cyan-400 rounded-full transition-all duration-150 ${downloadProgress === null ? 'animate-pulse w-full' : ''}`}
+                style={downloadProgress !== null ? { width: `${downloadProgress}%` } : undefined}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Central Feedback Toast */}
       <div className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 pointer-events-none transition-opacity duration-300 ${feedbackMessage ? 'opacity-100' : 'opacity-0'}`}>
