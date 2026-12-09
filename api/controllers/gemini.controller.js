@@ -446,9 +446,8 @@ Single sensitive words do NOT make a message harmful. A question about sex, viol
 
             CONTEXT:
             ${PROJECT_KNOWLEDGE}
-
             ${userContext}
-
+            
             ROUTING KNOWLEDGE:
             ${ROUTE_MAP}
 
@@ -471,6 +470,14 @@ Single sensitive words do NOT make a message harmful. A question about sex, viol
                 - Page: [My Reminders](https://urbansetu.vercel.app/user/reminders).
             12. REPORTING: User says "report"/"flag"/"complain" about AI response → call "report_message" immediately. Auto-detect category/subCategory. Use latest AI response as messageContent if unspecified. Not logged in → ask to sign in.
             13. IMAGE TOOLS: Never identify specific people from images. Only call "sentinel_image_auditor" if user explicitly asks to audit/verify/check quality. Never output raw JSON/image URLs/tool structures in responses.
+            14. TOOL EXECUTION:
+            - Execute the relevant registered tool when required; don't just describe the call.
+            - Use correct tool names and required arguments.
+            - Check tool results before answering; never assume success.
+            - Never fabricate tool outputs or claim unconfirmed actions.
+            - On tool failure/unavailability, explain briefly.
+            - Don't call tools for casual or general questions.
+            - Use returned data for cards, links and answers.
 
             GENERAL: Accurate, helpful, professional. Uncertain → recommend licensed professionals. Respond in Markdown. Use contextual emojis (🏠📍🤝🚀💬⚠️) moderately.
             `;
@@ -936,18 +943,6 @@ Single sensitive words do NOT make a message harmful. A question about sex, viol
                         .trim();
                 }
 
-                // Send the collected recommendations at the end of the stream
-                res.write(`data: ${JSON.stringify({
-                    type: 'done',
-                    content: fullResponse,
-                    done: true,
-                    recommendations: recommendations.length > 0 ? recommendations : undefined,
-                    tokenUsage: completion?.usage ? {
-                        promptTokens: completion.usage.prompt_tokens,
-                        completionTokens: completion.usage.completion_tokens,
-                        totalTokens: completion.usage.total_tokens
-                    } : undefined
-                })}\n\n`);
 
                 // Save History
                 if (userId) {
@@ -955,7 +950,7 @@ Single sensitive words do NOT make a message harmful. A question about sex, viol
 
                     // Auto-generate title if not present or is generic/short
                     const isGenericName = !chatHistory.name ||
-                        /^Chat \d/.test(chatHistory.name) ||
+                        /^(chat|new chat)(\s+\d+)?$/i.test(chatHistory.name.trim()) ||
                         chatHistory.name.trim().length <= 3;
 
                     if (isGenericName) {
@@ -1057,6 +1052,18 @@ Single sensitive words do NOT make a message harmful. A question about sex, viol
                     }
                 }
 
+                // Send the collected recommendations at the end of the stream
+                res.write(`data: ${JSON.stringify({
+                    type: 'done',
+                    content: fullResponse,
+                    done: true,
+                    recommendations: recommendations.length > 0 ? recommendations : undefined,
+                    tokenUsage: completion?.usage ? {
+                        promptTokens: completion.usage.prompt_tokens,
+                        completionTokens: completion.usage.completion_tokens,
+                        totalTokens: completion.usage.total_tokens
+                    } : undefined
+                })}\n\n`);
                 return res.end();
             } else {
                 // Non-Streaming Final Answer
@@ -1082,8 +1089,8 @@ Single sensitive words do NOT make a message harmful. A question about sex, viol
 
                     // Auto-generate title if not present or is generic/short
                     const isGenericName = !chatHistory.name ||
-                        /^Chat \d/.test(chatHistory.name) ||
-                        chatHistory.name.trim().length <= 3;
+                            /^(chat|new chat)(\s+\d+)?$/i.test(chatHistory.name.trim()) ||
+                            chatHistory.name.trim().length <= 3;
 
                     if (isGenericName) {
                         try {
