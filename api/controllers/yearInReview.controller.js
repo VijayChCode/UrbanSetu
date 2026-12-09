@@ -25,6 +25,7 @@ import SavedSearch from "../models/savedSearch.model.js";
 import Notification from "../models/notification.model.js";
 import Route from "../models/Route.js";
 import CallHistory from "../models/callHistory.model.js";
+import ImageShare from "../models/imageShare.model.js";
 
 import cloudinary from 'cloudinary';
 import {
@@ -683,7 +684,7 @@ export const getAdminYearInReview = async (req, res, next) => {
 
 export const uploadYearInReviewImage = async (req, res, next) => {
     try {
-        const { image, year } = req.body;
+        const { image, year, title } = req.body;
         const userId = req.user.id;
 
         if (!image) {
@@ -703,9 +704,32 @@ export const uploadYearInReviewImage = async (req, res, next) => {
         await recordUpload(pool.account.accountIndex, 0);
         console.log(`[CloudinaryPool] Flashback upload on account ${pool.account.cloudName}`);
 
+        const imageUrl = uploadResponse.secure_url;
+
+        // Create or reuse a permanent UrbanSetu /i/:token share link for this image
+        let imageShare = await ImageShare.findOne({
+            imageUrl,
+            isActive: true,
+            $or: [
+                { expiresAt: null },
+                { expiresAt: { $gt: new Date() } }
+            ]
+        });
+
+        if (!imageShare) {
+            imageShare = new ImageShare({
+                imageUrl,
+                createdBy: userId || null,
+                title: title || `UrbanSetu ${year} Flashback`
+            });
+            await imageShare.save();
+        }
+
         res.status(200).json({
-            imageUrl: uploadResponse.secure_url,
-            publicId: uploadResponse.public_id
+            imageUrl,
+            publicId: uploadResponse.public_id,
+            token: imageShare.token,
+            shareUrl: `/i/${imageShare.token}`
         });
     } catch (error) {
         console.error("Flashback upload error:", error);
