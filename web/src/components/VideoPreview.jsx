@@ -51,7 +51,16 @@ import UrbanSetuSpinner from './UrbanSetuSpinner';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
-const VideoPreview = ({ isOpen, onClose, videos = [], initialIndex = 0, listingId = null }) => {
+const VideoPreview = ({
+  isOpen,
+  onClose,
+  videos = [],
+  initialIndex = 0,
+  listingId = null,
+  onMiniModeChange = null,
+  onPlaybackChange = null,
+  playerActionsRef = null
+}) => {
   // Playback States
   const [currentIndex, setCurrentIndex] = useState(initialIndex || 0);
   const [retryId, setRetryId] = useState(0); // For network recovery/retries
@@ -177,6 +186,7 @@ const VideoPreview = ({ isOpen, onClose, videos = [], initialIndex = 0, listingI
   const seekBarRef = useRef(null);
   const isSeekingRef = useRef(false);
   const seekWasPlayingRef = useRef(false);
+  const actionsLatestRef = useRef({ toggleMiniMode: null, togglePlay: null });
 
   // Helper to optimize Cloudinary URLs
   const optimizeVideoUrl = (rawItem) => {
@@ -965,6 +975,47 @@ const VideoPreview = ({ isOpen, onClose, videos = [], initialIndex = 0, listingI
     }
   }, [isMiniMode, isOpen]);
 
+  // Notify parent when mini-player mode changes
+  useEffect(() => {
+    if (onMiniModeChange) {
+      onMiniModeChange(isOpen ? isMiniMode : false);
+    }
+  }, [isMiniMode, isOpen, onMiniModeChange]);
+
+  // Notify parent of live playback state (used by standalone VideoEmbed mini-player stage)
+  useEffect(() => {
+    if (onPlaybackChange && isOpen) {
+      onPlaybackChange({
+        isPlaying,
+        isEnded,
+        isLoading,
+        hasError,
+        currentTime,
+        duration,
+        progress
+      });
+    }
+  }, [isOpen, isPlaying, isEnded, isLoading, hasError, currentTime, duration, progress, onPlaybackChange]);
+
+  // Expose imperative actions to parent (e.g. restore from mini mode, toggle play/pause)
+  useEffect(() => {
+    if (!playerActionsRef) return;
+    if (!isOpen) {
+      playerActionsRef.current = null;
+      return;
+    }
+    playerActionsRef.current = {
+      restoreFromMini: () => {
+        if (isMiniMode) {
+          actionsLatestRef.current.toggleMiniMode?.();
+        }
+      },
+      togglePlay: () => {
+        actionsLatestRef.current.togglePlay?.();
+      }
+    };
+  }, [playerActionsRef, isOpen, isMiniMode]);
+
   // Seek Bar Drag Effect - Global mouse/touch listeners for dragging the progress bar
   useEffect(() => {
     if (!isOpen) return;
@@ -1148,6 +1199,8 @@ const VideoPreview = ({ isOpen, onClose, videos = [], initialIndex = 0, listingI
 
     setIsMiniMode(willBeMini);
   };
+
+  actionsLatestRef.current = { toggleMiniMode, togglePlay };
 
   const handleTimeUpdate = () => {
     if (isSeekingRef.current) return; // Don't override progress while user is dragging the seek bar
