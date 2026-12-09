@@ -91,6 +91,81 @@ const getAdminPersonality = (stats) => {
     return { type: "The Urban Architect", desc: "Building the foundations of future city living." };
 };
 
+// Year in Review emails dispatch Dec 20-31 (Asia/Kolkata); banner stays available Dec 20 through Jan 15
+const FLASHBACK_WINDOW_START_DAY_DEC = 20;
+const FLASHBACK_WINDOW_END_DAY_JAN = 15;
+
+const getFlashbackAvailabilityWindow = (now = new Date()) => {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+    }).formatToParts(now);
+
+    const year = parseInt(parts.find(p => p.type === 'year')?.value || now.getFullYear(), 10);
+    const month = parseInt(parts.find(p => p.type === 'month')?.value || (now.getMonth() + 1), 10);
+    const day = parseInt(parts.find(p => p.type === 'day')?.value || now.getDate(), 10);
+
+    if (month === 12 && day >= FLASHBACK_WINDOW_START_DAY_DEC) {
+        return {
+            inWindow: true,
+            targetYear: year,
+            validUntil: `${year + 1}-01-${String(FLASHBACK_WINDOW_END_DAY_JAN).padStart(2, '0')}`
+        };
+    }
+
+    if (month === 1 && day <= FLASHBACK_WINDOW_END_DAY_JAN) {
+        return {
+            inWindow: true,
+            targetYear: year - 1,
+            validUntil: `${year}-01-${String(FLASHBACK_WINDOW_END_DAY_JAN).padStart(2, '0')}`
+        };
+    }
+
+    return { inWindow: false, targetYear: year, validUntil: null };
+};
+
+export const getYearInReviewStatus = async (req, res, next) => {
+    try {
+        const windowInfo = getFlashbackAvailabilityWindow();
+        if (!windowInfo.inWindow) {
+            return res.status(200).json({ available: false, reason: 'outside_window' });
+        }
+
+        const user = await User.findById(req.user.id).select('role createdAt yearInReviewSent status');
+        if (!user || user.status !== 'active') {
+            return res.status(200).json({ available: false, reason: 'ineligible_user' });
+        }
+
+        const isAdmin = user.role === 'admin' || user.role === 'rootadmin';
+        const joinDate = new Date(user.createdAt);
+        const oneDay = 24 * 60 * 60 * 1000;
+
+        if (!isAdmin) {
+            if (windowInfo.targetYear < joinDate.getFullYear() || (Date.now() - joinDate.getTime()) < oneDay) {
+                return res.status(200).json({ available: false, reason: 'account_too_new' });
+            }
+
+            const sentYears = user.yearInReviewSent || [];
+            const isReleased = sentYears.some(y => y.toString() === windowInfo.targetYear.toString());
+            if (!isReleased) {
+                return res.status(200).json({ available: false, reason: 'not_released_yet' });
+            }
+        }
+
+        return res.status(200).json({
+            available: true,
+            year: windowInfo.targetYear,
+            isAdmin,
+            route: isAdmin ? `/admin/year/${windowInfo.targetYear}` : `/user/year/${windowInfo.targetYear}`,
+            validUntil: windowInfo.validUntil
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
 export const getUserYearInReview = async (req, res, next) => {
     try {
         const { year } = req.params;

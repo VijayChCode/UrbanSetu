@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { useSelector, useDispatch } from "react-redux";
 import { Link, useNavigate } from "react-router-dom";
 import { isMobileDevice } from '../utils/mobileUtils';
-import { FaEdit, FaUpload, FaUser, FaEnvelope, FaPhone, FaKey, FaTrash, FaSignOutAlt, FaHome, FaTrophy, FaCalendarAlt, FaHeart, FaEye, FaCrown, FaTimes, FaCheck, FaStar, FaRoute, FaUserFriends, FaCreditCard, FaShieldAlt, FaTools, FaTruck, FaExclamationTriangle, FaCloudUploadAlt, FaClipboardList, FaMobileAlt, FaBookOpen, FaQuestionCircle, FaChartLine, FaInfoCircle, FaCog, FaFileContract, FaGavel, FaMoneyCheckAlt, FaUserTie, FaHeadset, FaMapSigns, FaAward, FaRegGem, FaDove, FaHandshake, FaFire, FaCopy } from "react-icons/fa";
+import { FaEdit, FaUpload, FaUser, FaEnvelope, FaPhone, FaKey, FaTrash, FaSignOutAlt, FaHome, FaTrophy, FaCalendarAlt, FaHeart, FaEye, FaCrown, FaTimes, FaCheck, FaStar, FaRoute, FaUserFriends, FaCreditCard, FaShieldAlt, FaTools, FaTruck, FaExclamationTriangle, FaCloudUploadAlt, FaClipboardList, FaMobileAlt, FaBookOpen, FaQuestionCircle, FaChartLine, FaInfoCircle, FaCog, FaFileContract, FaGavel, FaMoneyCheckAlt, FaUserTie, FaHeadset, FaMapSigns, FaAward, FaRegGem, FaDove, FaHandshake, FaFire, FaCopy, FaFilm, FaPlay } from "react-icons/fa";
 import { motion, AnimatePresence } from 'framer-motion';
 import UserAvatar from "../components/UserAvatar";
 import EncryptedText from "../components/ui/EncryptedText";
@@ -512,6 +512,7 @@ export default function Profile() {
   const [selectedBadge, setSelectedBadge] = useState(null);
   const [showBadgeModal, setShowBadgeModal] = useState(false);
   const [referralCodeCopied, setReferralCodeCopied] = useState(false);
+  const [flashbackStatus, setFlashbackStatus] = useState({ available: false, year: null, route: null, isAdmin: false });
 
   // Handle mobile state updates
   useEffect(() => {
@@ -560,6 +561,35 @@ export default function Profile() {
     };
     fetchCoins();
   }, [currentUser, historyRefreshTrigger]); // Added historyRefreshTrigger as a dependency to allow retries
+
+  // Check seasonal Year in Review (Flashback) availability (Dec 20 - Jan 15)
+  useEffect(() => {
+    let isMounted = true;
+    const fetchFlashbackStatus = async () => {
+      if (!currentUser) return;
+      try {
+        const res = await authenticatedFetch(`${API_BASE_URL}/api/year-in-review/status`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (isMounted && data?.available && data?.route) {
+          setFlashbackStatus({
+            available: true,
+            year: data.year,
+            route: data.route,
+            isAdmin: Boolean(data.isAdmin)
+          });
+        } else if (isMounted) {
+          setFlashbackStatus({ available: false, year: null, route: null, isAdmin: false });
+        }
+      } catch {
+        // Silently ignore if status check fails
+      }
+    };
+    fetchFlashbackStatus();
+    return () => {
+      isMounted = false;
+    };
+  }, [currentUser]);
 
   const getBadgeIcon = (badge) => {
     return BADGE_DETAILS[badge]?.icon || <FaAward className="text-gray-400" />;
@@ -1874,6 +1904,54 @@ export default function Profile() {
                   </div>
                 )}
               </div>
+
+              {/* Year in Review (Flashback) Card — visible Dec 20 through Jan 15 when unlocked */}
+              {flashbackStatus.available && flashbackStatus.route && (
+                <div
+                  onClick={() => navigate(flashbackStatus.route)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      navigate(flashbackStatus.route);
+                    }
+                  }}
+                  className={`mt-3 relative overflow-hidden bg-gradient-to-r from-indigo-600/15 via-purple-600/15 to-pink-600/15 dark:from-indigo-900/40 dark:via-purple-900/35 dark:to-pink-900/30 rounded-xl p-4 border border-purple-200 dark:border-purple-700/60 hover:border-purple-400 dark:hover:border-purple-500 shadow-sm hover:shadow-lg transition-all duration-300 cursor-pointer group sm:col-span-2 ${isVisible ? animationClasses.fadeInUp + ' animation-delay-600' : 'opacity-0'}`}
+                >
+                  <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+                    <div className="flex items-center gap-3 text-center sm:text-left">
+                      <div className="w-10 h-10 bg-gradient-to-br from-purple-600 to-pink-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-purple-500/25 shrink-0 group-hover:scale-105 transition-transform">
+                        <FaFilm />
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-bold text-purple-600 dark:text-purple-300 uppercase tracking-widest">
+                          ✨ UrbanSetu {flashbackStatus.year} Flashback
+                        </p>
+                        <h4 className="text-sm font-black text-gray-800 dark:text-white">
+                          {flashbackStatus.isAdmin
+                            ? `Your ${flashbackStatus.year} Leadership Recap is ready`
+                            : `Your ${flashbackStatus.year} Year in Review is ready`}
+                        </h4>
+                        <p className="text-xs text-gray-600 dark:text-gray-300 mt-0.5">
+                          Relive your milestones & top moments • Available until Jan 15
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigate(flashbackStatus.route);
+                      }}
+                      className="flex items-center gap-2 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white text-xs font-bold px-4 py-2 rounded-lg transition-all active:scale-95 shadow-md shadow-purple-500/25 w-full sm:w-auto justify-center whitespace-nowrap"
+                    >
+                      <FaPlay className="text-[10px]" /> Watch Recap
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Edit Profile Button (Mobile only) */}
