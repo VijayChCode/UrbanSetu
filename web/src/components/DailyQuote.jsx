@@ -1,98 +1,155 @@
-import React, { useState, useEffect } from 'react';
-import { FaQuoteLeft, FaQuoteRight, FaTimes } from 'react-icons/fa';
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  FaQuoteLeft,
+  FaQuoteRight,
+  FaTimes,
+  FaChevronLeft,
+  FaChevronRight,
+  FaRandom,
+  FaCopy,
+  FaCheck,
+  FaLightbulb,
+} from 'react-icons/fa';
+import { DAILY_QUOTES } from '../data/dailyQuotes';
 
-const quotes = [
-    // Real Estate Facts & "Did You Know?"
-    { text: "90% of all millionaires become so through owning real estate.", author: "Andrew Carnegie" },
-    { text: "McDonald's is actually one of the world's largest real estate companies, not just a burger chain.", author: "Real Estate Fact" },
-    { text: "The White House in Washington D.C. has 132 rooms, 35 bathrooms, and 6 levels.", author: "Property Trivia" },
-    { text: "The term 'mortgage' comes from Old French words meaning 'death pledge'.", author: "Historical Fact" },
-    { text: "Listing properties on digital platforms increases visibility by over 500% compared to traditional methods.", author: "Digital Market Insight" },
-    { text: "The Burj Khalifa in Dubai is so tall that you can watch the sunset from the base, then take the elevator to the top to watch it again.", author: "Architectural Wonder" },
-    { text: "Staged homes sell 73% faster than non-staged homes on average.", author: "Selling Tip" },
-    { text: "The most expensive private home in the world is Antilia in Mumbai, valued at over $2 billion.", author: "Luxury Real Estate" },
-    { text: "A 'buyers market' is when there are more homes for sale than there are buyers.", author: "Market Terminology" },
-    { text: "Renovating a kitchen or bathroom usually offers the highest return on investment (ROI) for sellers.", author: "Investment Tip" },
+const getInitialQuoteIndex = () => {
+  const today = new Date();
+  const start = new Date(today.getFullYear(), 0, 0);
+  const dayOfYear = Math.floor((today - start) / (1000 * 60 * 60 * 24));
+  return dayOfYear % DAILY_QUOTES.length;
+};
 
-    // Iconic Real Estate Wisdom
-    { text: "Real estate cannot be lost or stolen, nor can it be carried away. Purchased with common sense..., it is about the safest investment in the world.", author: "Franklin D. Roosevelt" },
-    { text: "Buy land, they're not making it anymore.", author: "Mark Twain" },
-    { text: "The best investment on Earth is earth.", author: "Louis Glickman" },
-    { text: "Price is what you pay. Value is what you get.", author: "Warren Buffett" },
-    { text: "Location, location, location.", author: "Harold Samuel" },
-    { text: "Landlords grow rich in their sleep.", author: "John Stuart Mill" },
+const DailyQuote = ({ className = '' }) => {
+  const [quoteIndex, setQuoteIndex] = useState(getInitialQuoteIndex);
+  const [isVisible, setIsVisible] = useState(true);
+  const [copied, setCopied] = useState(false);
 
-    // Urban & Architectural Trivia
-    { text: "Feng Shui concepts are increasingly requested by home buyers to ensure positive energy flow.", author: "Design Trend" },
-    { text: "The 'Hollywood Sign' originally read 'Hollywoodland' and was an advertisement for a real estate development.", author: "LA Trivia" },
-    { text: "In Japan, it is common to demolish and rebuild houses every 30 years rather than renovate.", author: "Global Real Estate" },
-    { text: "The Great Pyramid of Giza was the tallest man-made structure for over 3,800 years.", author: "Ancient Architecture" },
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1800);
+    return () => clearTimeout(timer);
+  }, [copied]);
 
-    // Smart Home & Future
-    { text: "Smart home technology can increase a home's resale value by up to 5%.", author: "Tech Insight" },
-    { text: "Green buildings with solar panels sell 4% more than homes without them.", author: "Sustainability Fact" },
+  const handlePrev = useCallback(() => {
+    setQuoteIndex((prev) => (prev - 1 + DAILY_QUOTES.length) % DAILY_QUOTES.length);
+  }, []);
 
-    // Indian Real Estate Context
-    { text: "RERA (Real Estate Regulatory Authority) was introduced in 2016 to protect home buyers in India.", author: "Indian Real Estate" },
-    { text: "Vaastu Shastra compliance can increase a property's asking price by 10-15% in India.", author: "Market Reality" },
-    { text: "Bangalore is known as the 'Silicon Valley of India', driving massive commercial real estate value.", author: "City Spotlight" },
+  const handleNext = useCallback(() => {
+    setQuoteIndex((prev) => (prev + 1) % DAILY_QUOTES.length);
+  }, []);
 
-    // Classics & Philosophy
-    { text: "Investing in real estate is smart because property is tangible. People always have, and always will, need shelter.", author: "Kathy Fettke" },
-    { text: "The major fortunes in America have been made in land.", author: "John D. Rockefeller" },
-    { text: "Don't wait to buy real estate. Buy real estate and wait.", author: "Will Rogers" },
-    { text: "Home is where one starts from.", author: "T.S. Eliot" },
-    { text: "A house is made with walls and beams; a home is built with love and dreams.", author: "Ralph Waldo Emerson" },
-    { text: "He is not a full man who does not own a piece of the earth.", author: "Hebrew Proverb" },
-    { text: "Real estate is the purest form of entrepreneurship.", author: "Brian Buffini" },
-    { text: "In the real estate business, you learn more about people, and you learn more about community issues.", author: "Johnny Isakson" },
-    { text: "Homeownership is the cornerstone of a strong community.", author: "Rick Renzi" },
-    { text: "The best time to buy a home is always five years ago.", author: "Ray Brown" }
-];
+  const handleShuffle = useCallback(() => {
+    setQuoteIndex((prev) => {
+      if (DAILY_QUOTES.length <= 1) return 0;
+      let next = Math.floor(Math.random() * DAILY_QUOTES.length);
+      if (next === prev) next = (prev + 1) % DAILY_QUOTES.length;
+      return next;
+    });
+  }, []);
 
-const DailyQuote = ({ className = "" }) => {
-    const [quote, setQuote] = useState(null);
-    const [isVisible, setIsVisible] = useState(true);
+  const handleCopy = useCallback(() => {
+    const active = DAILY_QUOTES[quoteIndex];
+    if (!active || !navigator?.clipboard) return;
+    navigator.clipboard
+      .writeText(`"${active.text}" — ${active.author}`)
+      .then(() => setCopied(true))
+      .catch(() => {});
+  }, [quoteIndex]);
 
-    useEffect(() => {
-        // Generate a determinstic index based on the day of the year
-        const today = new Date();
-        const start = new Date(today.getFullYear(), 0, 0);
-        const diff = today - start;
-        const oneDay = 1000 * 60 * 60 * 24;
-        const dayOfYear = Math.floor(diff / oneDay);
+  if (!isVisible) return null;
 
-        // Use modulo to cycle through quotes
-        const index = dayOfYear % quotes.length;
-        setQuote(quotes[index]);
-    }, []);
+  const quote = DAILY_QUOTES[quoteIndex] || DAILY_QUOTES[0];
 
-    if (!isVisible || !quote) return null;
+  return (
+    <div
+      className={`relative overflow-hidden bg-gradient-to-r from-blue-50/90 via-indigo-50/90 to-purple-50/90 dark:from-slate-900/95 dark:via-[#0f172a]/95 dark:to-indigo-950/90 backdrop-blur-md border-b border-blue-200/70 dark:border-indigo-500/20 shadow-sm transition-all duration-300 ${className}`}
+    >
+      {/* Subtle top ambient accent line */}
+      <div className="h-[2px] w-full bg-gradient-to-r from-blue-500/40 via-indigo-500/60 to-purple-500/40" />
 
-    return (
-        <div className={`bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-gray-800 dark:to-gray-900 border-b border-blue-100 dark:border-gray-700 py-3 px-4 relative transition-all duration-300 ${className}`}>
-            <div className="max-w-7xl mx-auto flex items-center justify-center text-center relative pr-8">
-                <FaQuoteLeft className="text-blue-200 dark:text-blue-900 absolute left-0 lg:left-4 top-1/2 -translate-y-1/2 text-2xl lg:text-3xl opacity-50" />
-                <div className="mx-8">
-                    <p className="text-gray-700 dark:text-gray-300 font-medium italic text-sm sm:text-base">
-                        "{quote.text}"
-                    </p>
-                    <p className="text-xs text-blue-600 dark:text-blue-400 font-semibold mt-1">
-                        — {quote.author}
-                    </p>
-                </div>
-                <FaQuoteRight className="text-blue-200 dark:text-blue-900 absolute right-0 lg:right-4 top-1/2 -translate-y-1/2 text-2xl lg:text-3xl opacity-50" />
-
-                <button
-                    onClick={() => setIsVisible(false)}
-                    className="absolute right-0 top-1/2 -translate-y-1/2 p-2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors"
-                    title="Dismiss"
-                >
-                    <FaTimes size={12} />
-                </button>
-            </div>
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-4 relative">
+        {/* Left badge: Category tag */}
+        <div className="hidden md:flex items-center gap-2 shrink-0">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold tracking-wide uppercase bg-blue-100/80 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-400/25">
+            <FaLightbulb className="text-[10px] text-amber-500 dark:text-amber-300" />
+            {quote.category || 'Daily Insight'}
+          </span>
         </div>
-    );
+
+        {/* Center quote content */}
+        <div className="flex-1 min-w-0 flex items-center justify-center gap-2.5 sm:gap-3 text-center px-1">
+          <FaQuoteLeft className="hidden sm:block shrink-0 text-blue-300 dark:text-indigo-500/40 text-base sm:text-lg" />
+          <div className="min-w-0">
+            <p className="text-gray-800 dark:text-slate-100 font-medium italic text-xs sm:text-sm md:text-[15px] leading-snug">
+              "{quote.text}"
+            </p>
+            <div className="mt-1 flex items-center justify-center gap-2 flex-wrap">
+              <span className="md:hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-blue-100/80 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-200/70 dark:border-blue-400/20">
+                {quote.category || 'Insight'}
+              </span>
+              <span className="text-[11px] sm:text-xs font-semibold text-blue-600 dark:text-indigo-300">
+                — {quote.author}
+              </span>
+            </div>
+          </div>
+          <FaQuoteRight className="hidden sm:block shrink-0 text-blue-300 dark:text-indigo-500/40 text-base sm:text-lg" />
+        </div>
+
+        {/* Right interactive controls (Prev / Shuffle / Next / Copy / Dismiss) */}
+        <div className="flex items-center gap-1 shrink-0 bg-white/70 dark:bg-white/5 border border-blue-200/60 dark:border-white/10 rounded-full px-1.5 py-0.5 shadow-sm">
+          <button
+            type="button"
+            onClick={handlePrev}
+            aria-label="Previous quote"
+            title="Previous quote"
+            className="p-1.5 rounded-full text-gray-500 dark:text-slate-300 hover:text-blue-600 dark:hover:text-white hover:bg-blue-50 dark:hover:bg-white/10 transition-colors"
+          >
+            <FaChevronLeft size={10} />
+          </button>
+          <span className="text-[10px] font-bold text-gray-400 dark:text-slate-400 tabular-nums px-1 select-none">
+            {quoteIndex + 1}/{DAILY_QUOTES.length}
+          </span>
+          <button
+            type="button"
+            onClick={handleNext}
+            aria-label="Next quote"
+            title="Next quote"
+            className="p-1.5 rounded-full text-gray-500 dark:text-slate-300 hover:text-blue-600 dark:hover:text-white hover:bg-blue-50 dark:hover:bg-white/10 transition-colors"
+          >
+            <FaChevronRight size={10} />
+          </button>
+          <div className="w-px h-3.5 bg-gray-200 dark:bg-white/15 mx-0.5" />
+          <button
+            type="button"
+            onClick={handleShuffle}
+            aria-label="Random quote"
+            title="Surprise me with a quote"
+            className="p-1.5 rounded-full text-gray-500 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-300 hover:bg-blue-50 dark:hover:bg-white/10 transition-colors"
+          >
+            <FaRandom size={10} />
+          </button>
+          <button
+            type="button"
+            onClick={handleCopy}
+            aria-label="Copy quote"
+            title={copied ? 'Copied!' : 'Copy quote'}
+            className="p-1.5 rounded-full text-gray-500 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-blue-50 dark:hover:bg-white/10 transition-colors"
+          >
+            {copied ? <FaCheck size={10} className="text-emerald-500" /> : <FaCopy size={10} />}
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsVisible(false)}
+            aria-label="Dismiss quote banner"
+            title="Dismiss"
+            className="p-1.5 rounded-full text-gray-400 dark:text-slate-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/15 transition-colors"
+          >
+            <FaTimes size={10} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 };
 
 export default DailyQuote;
