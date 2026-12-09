@@ -74,10 +74,22 @@ const notifyAdminsOfErrors = async (errors, visitor, page, userInfo, req) => {
   }
 };
 
+// Normalize UTM object: strip null/undefined/empty values
+const normalizeUtm = (rawUtm) => {
+  if (!rawUtm || typeof rawUtm !== 'object') return {};
+  const cleaned = {};
+  ['source', 'medium', 'campaign', 'term', 'content'].forEach((key) => {
+    const val = typeof rawUtm[key] === 'string' ? rawUtm[key].trim() : '';
+    if (val) cleaned[key] = val.slice(0, 200);
+  });
+  return cleaned;
+};
+
 // Track visitor when they accept cookies
 export const trackVisitor = async (req, res, next) => {
   try {
-    const { cookiePreferences, referrer, page, source, utm, type, userInfo } = req.body;
+    const { cookiePreferences, referrer, page, source, utm: rawUtm, type, userInfo } = req.body;
+    const utm = normalizeUtm(rawUtm);
     const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || req.connection.remoteAddress;
     const userAgent = req.get('User-Agent') || 'Unknown';
 
@@ -137,7 +149,7 @@ export const trackVisitor = async (req, res, next) => {
         pageViews: [initialPageView],
         sessionStart: new Date(),
         lastActive: new Date(),
-        utm: utm || {}
+        utm
       });
 
       // Notify if errors present on creation
@@ -179,6 +191,18 @@ export const trackVisitor = async (req, res, next) => {
 
             if (cookiePreferences) {
               existingVisitor.cookiePreferences = cookiePreferences;
+            }
+
+            // Update UTM attribution on same-day repeat visit when incoming UTM params are present
+            const hasIncomingUtm = Object.keys(utm).length > 0;
+            if (hasIncomingUtm) {
+              const currentUtm = existingVisitor.utm ? (existingVisitor.utm.toObject ? existingVisitor.utm.toObject() : { ...existingVisitor.utm }) : {};
+              existingVisitor.utm = { ...currentUtm, ...utm };
+            }
+
+            // Preserve external referrer if previously only recorded as Direct
+            if (referrer && referrer !== 'Direct' && (!existingVisitor.referrer || existingVisitor.referrer === 'Direct')) {
+              existingVisitor.referrer = referrer;
             }
 
             // Handle Page View Logic first if it's a pageview request
@@ -254,7 +278,9 @@ export const trackVisitor = async (req, res, next) => {
                   timestamp: existingVisitor.timestamp,
                   cookiePreferences: existingVisitor.cookiePreferences,
                   page: existingVisitor.page,
-                  pageViews: existingVisitor.pageViews // We still update the whole array for complex logic, but updateOne won't check __v
+                  pageViews: existingVisitor.pageViews, // We still update the whole array for complex logic, but updateOne won't check __v
+                  utm: existingVisitor.utm,
+                  referrer: existingVisitor.referrer
                 }
               }
             );

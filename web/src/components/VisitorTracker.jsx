@@ -103,16 +103,32 @@ const VisitorTracker = () => {
                 metrics: Object.keys(metricsPayload).length > 0 ? metricsPayload : undefined
             };
 
-            // Capture UTM parameters from URL
+            // Capture UTM parameters from URL (or session fallback if user navigated internally after landing with UTM)
             const params = new URLSearchParams(window.location.search);
-            const utm = {
-                source: params.get('utm_source'),
-                medium: params.get('utm_medium'),
-                campaign: params.get('utm_campaign'),
-                term: params.get('utm_term'),
-                content: params.get('utm_content')
-            };
-            if (utm.source || utm.medium || utm.campaign) body.utm = utm;
+            const urlUtm = {};
+            ['source', 'medium', 'campaign', 'term', 'content'].forEach((key) => {
+                const val = params.get(`utm_${key}`);
+                if (val && val.trim()) urlUtm[key] = val.trim();
+            });
+
+            if (Object.keys(urlUtm).length > 0) {
+                try {
+                    sessionStorage.setItem('urbansetu_session_utm', JSON.stringify(urlUtm));
+                } catch {
+                    // Ignore sessionStorage errors
+                }
+                body.utm = urlUtm;
+            } else {
+                try {
+                    const storedUtm = sessionStorage.getItem('urbansetu_session_utm');
+                    if (storedUtm) {
+                        const parsed = JSON.parse(storedUtm);
+                        if (parsed && Object.keys(parsed).length > 0) body.utm = parsed;
+                    }
+                } catch {
+                    // Ignore sessionStorage parse errors
+                }
+            }
 
             await authenticatedFetch(`${API_BASE_URL}/api/visitors/track`, {
                 method: 'POST',
@@ -157,15 +173,15 @@ const VisitorTracker = () => {
         return () => window.removeEventListener('scroll', throttledScroll);
     }, [location.pathname]);
 
-    // Track on route change (Page View)
+    // Track on route or query change (Page View & UTM links on same path)
     useEffect(() => {
         // Reset scroll on page change
         maxScrollRef.current = 0;
 
-        // We track pathname changes.
+        // We track pathname and query changes (e.g. ?utm_source=... on the same route).
         // The backend handles deduplication if the page matches the last one.
         track('pageview');
-    }, [location.pathname]);
+    }, [location.pathname, location.search]);
 
     // Heartbeat every 60 seconds (Duration Tracking)
     useEffect(() => {
