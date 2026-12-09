@@ -1,63 +1,56 @@
 import React from 'react';
+import { SkeletonStyles, Shimmer, SkeletonStatusBanner } from './PageSkeletonPrimitives';
+
+const PAYMENT_STAGES = [
+  'Fetching your transaction & rent receipts...',
+  'Syncing Razorpay & PayPal payment statuses...',
+  'Organizing invoice download links...',
+];
 
 export default function MyPaymentsSkeleton() {
-    return (
-        <div className="min-h-screen bg-gradient-to-br from-blue-50 to-purple-100 dark:from-gray-950 dark:to-gray-900 py-6 sm:py-10 px-2 md:px-8 animate-pulse font-sans transition-colors duration-300">
-            <div className="max-w-6xl mx-auto">
+  return (
+    <div className="space-y-4 font-sans">
+      <SkeletonStyles />
 
-                {/* Header */}
-                <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-4 sm:p-6 mb-6 sm:mb-8 border border-transparent dark:border-gray-700 transition-colors duration-300">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 bg-gray-200 dark:bg-gray-700 rounded-full"></div>
-                            <div className="space-y-2">
-                                <div className="h-6 w-48 bg-gray-200 dark:bg-gray-700 rounded"></div>
-                                <div className="h-4 w-32 bg-gray-200 dark:bg-gray-700 rounded"></div>
-                            </div>
-                        </div>
-                        <div className="h-10 w-28 bg-gray-200 dark:bg-gray-700 rounded-lg"></div>
-                    </div>
+      <SkeletonStatusBanner
+        stages={PAYMENT_STAGES}
+        theme="emerald"
+        label="Transactions"
+        subtitle="Syncing payment records"
+        compact={true}
+      />
+
+      {/* Payment Transaction Cards matching MyPayments.jsx */}
+      <div className="space-y-3">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <div
+            key={i}
+            className="psk-fade-up rounded-xl p-4 border border-gray-100 dark:border-gray-700/80 bg-white/90 dark:bg-gray-800/70 shadow-sm"
+            style={{ animationDelay: `${0.06 + i * 0.05}s` }}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex-1 space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Shimmer className="h-5 w-48 sm:w-64 rounded-md" />
+                  <Shimmer className="h-5 w-20 rounded-full" />
                 </div>
 
-                {/* Filters and List */}
-                <div className="bg-gradient-to-br from-white to-blue-50 dark:from-gray-800 dark:to-gray-900 rounded-xl shadow-lg p-4 sm:p-6 border border-blue-100 dark:border-gray-700 transition-colors duration-300">
-
-                    {/* Filters */}
-                    <div className="flex items-center gap-3 mb-4 flex-wrap">
-                        <div className="h-9 w-48 bg-gray-200 dark:bg-gray-700 rounded-lg"></div>
-                        <div className="h-9 w-32 bg-gray-200 dark:bg-gray-700 rounded-lg"></div>
-                        <div className="h-9 w-32 bg-gray-200 dark:bg-gray-700 rounded-lg"></div>
-                        <div className="h-9 w-32 bg-gray-200 dark:bg-gray-700 rounded-lg"></div>
-                        <div className="h-9 w-32 bg-gray-200 dark:bg-gray-700 rounded-lg"></div>
-                        <div className="h-9 w-32 bg-gray-200 dark:bg-gray-700 rounded-lg"></div>
-                        <div className="h-9 w-32 bg-gray-200 dark:bg-gray-700 rounded-lg"></div>
-                        <div className="h-9 w-32 bg-gray-200 dark:bg-gray-700 rounded-lg"></div>
-                    </div>
-
-                    {/* Payment Cards Skeleton */}
-                    <div className="space-y-3">
-                        {[1, 2, 3, 4, 5, 6].map((i) => (
-                            <div key={i} className="rounded-lg p-4 border border-gray-100 dark:border-gray-700 bg-white dark:bg-gray-800/50 transition-colors duration-300">
-                                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                                    <div className="flex-1 space-y-2">
-                                        <div className="h-5 w-64 bg-gray-200 dark:bg-gray-700 rounded"></div>
-                                        <div className="flex gap-2">
-                                            <div className="h-4 w-20 bg-gray-200 dark:bg-gray-700 rounded-full"></div>
-                                            <div className="h-4 w-16 bg-gray-200 dark:bg-gray-700 rounded-full"></div>
-                                            <div className="h-4 w-24 bg-gray-200 dark:bg-gray-700 rounded"></div>
-                                        </div>
-                                    </div>
-                                    <div className="flex flex-col sm:items-end gap-2">
-                                        <div className="h-4 w-24 bg-gray-200 dark:bg-gray-700 rounded"></div>
-                                        <div className="h-3 w-16 bg-gray-200 dark:bg-gray-700 rounded"></div>
-                                    </div>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-
+                <div className="flex flex-wrap items-center gap-2">
+                  <Shimmer className="h-5 w-20 rounded-full" />
+                  <Shimmer className="h-5 w-14 rounded-full" />
+                  <Shimmer className="h-5 w-24 rounded-md" />
+                  <Shimmer className="h-5 w-28 rounded-full" />
                 </div>
+              </div>
+
+              <div className="flex flex-row sm:flex-col items-center sm:items-end justify-between gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-gray-100 dark:border-gray-700/70">
+                <Shimmer className="h-6 w-24 rounded-full" />
+                <Shimmer className="h-3.5 w-28 rounded" />
+              </div>
             </div>
-        </div>
-    );
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }

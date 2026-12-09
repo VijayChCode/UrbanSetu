@@ -5,25 +5,7 @@ import { toast } from 'react-toastify';
 import { API_BASE_URL } from '../config/api';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { authenticatedFetch } from '../utils/auth';
-
-const CallHistorySkeleton = () => (
-  <div className="space-y-4 animate-pulse">
-    {[1, 2, 3, 4, 5].map((i) => (
-      <div key={i} className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700 p-6">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-4 flex-1">
-            <div className="w-12 h-12 bg-gray-200 dark:bg-gray-700 rounded-full"></div>
-            <div className="space-y-2 flex-1">
-              <div className="h-5 bg-gray-200 dark:bg-gray-700 rounded w-1/4"></div>
-              <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-1/3"></div>
-            </div>
-          </div>
-          <div className="w-8 h-8 bg-gray-200 dark:bg-gray-700 rounded-full"></div>
-        </div>
-      </div>
-    ))}
-  </div>
-);
+import CallHistorySkeleton from '../components/skeletons/CallHistorySkeleton';
 
 const CallHistory = () => {
   usePageTitle("Call History");
