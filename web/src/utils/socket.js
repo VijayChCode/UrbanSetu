@@ -50,7 +50,9 @@ function getSessionId() {
       const payload = JSON.parse(atob(token.split('.')[1]));
       if (payload?.sessionId) return payload.sessionId;
     }
-  } catch (_) { }
+  } catch {
+    // Ignore malformed tokens or unavailable storage
+  }
   return null;
 }
 
