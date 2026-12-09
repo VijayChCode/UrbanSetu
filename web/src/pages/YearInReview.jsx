@@ -85,7 +85,7 @@ const YearInReview = ({ isAdmin = false }) => {
     const isReviewAvailable = !loading && !error && hasData;
 
     const requestReviewFullscreen = () => {
-        const target = flashbackRef.current || document.documentElement;
+        const target = document.documentElement || flashbackRef.current;
         if (!target || document.fullscreenElement) return;
         const reqFn = target.requestFullscreen || target.webkitRequestFullscreen || target.msRequestFullscreen;
         if (typeof reqFn === 'function') {
@@ -466,11 +466,12 @@ const YearInReview = ({ isAdmin = false }) => {
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [isReviewAvailable, isShareOpen, slides.length]);
 
-    const handleShare = async () => {
+    const handleShare = async (e) => {
+        e?.stopPropagation();
+        if (!flashbackRef.current || isUploading) return;
         setIsUploading(true);
+        setShareUrl('');
         try {
-            if (!flashbackRef.current) return;
-
             const canvas = await html2canvas(flashbackRef.current, {
                 useCORS: true,
                 scale: 2,
@@ -479,6 +480,7 @@ const YearInReview = ({ isAdmin = false }) => {
             });
 
             const base64Image = canvas.toDataURL('image/png');
+            setIsShareOpen(true);
 
             const res = await authenticatedFetch(`${API_BASE_URL}/api/year-in-review/upload`, {
                 method: 'POST',
@@ -487,15 +489,15 @@ const YearInReview = ({ isAdmin = false }) => {
             });
 
             const json = await res.json();
-            if (res.ok) {
+            if (res.ok && json?.imageUrl) {
                 setShareUrl(json.imageUrl);
-                setIsShareOpen(true);
             } else {
                 toast.error('Cloudinary upload failed. Sharing direct link instead.');
-                setIsShareOpen(true);
+                setShareUrl(window.location.href);
             }
         } catch (error) {
             console.error('Share upload failed:', error);
+            setShareUrl(window.location.href);
             setIsShareOpen(true);
         } finally {
             setIsUploading(false);
@@ -610,7 +612,7 @@ const YearInReview = ({ isAdmin = false }) => {
                             initial={{ width: "0%" }}
                             animate={{ width: idx < currentSlide ? "100%" : (idx === currentSlide ? "100%" : "0%") }}
                             transition={{ duration: idx === currentSlide ? 6 : 0.4, ease: "linear" }}
-                            onAnimationComplete={() => { if (idx === currentSlide && !isDownloading && !isShareOpen) nextSlide(); }}
+                            onAnimationComplete={() => { if (idx === currentSlide && !isDownloading && !isUploading && !isShareOpen) nextSlide(); }}
                         />
                     </div>
                 ))}
@@ -670,6 +672,16 @@ const YearInReview = ({ isAdmin = false }) => {
                         className="w-9 h-9 sm:w-11 sm:h-11 bg-white/10 hover:bg-white/20 border border-white/10 rounded-xl backdrop-blur-xl flex items-center justify-center transition-all active:scale-95 text-sm sm:text-base"
                     >
                         {isMuted ? <FaVolumeMute className="text-red-300" /> : <FaVolumeUp />}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={handleShare}
+                        disabled={isUploading}
+                        aria-label="Share slide image"
+                        title="Share this slide image"
+                        className="w-9 h-9 sm:w-11 sm:h-11 bg-white/10 hover:bg-white/20 border border-white/10 rounded-xl backdrop-blur-xl flex items-center justify-center transition-all active:scale-95 disabled:opacity-50 text-sm sm:text-base"
+                    >
+                        <FaShareAlt className={isUploading ? "animate-pulse" : ""} />
                     </button>
                     <button
                         type="button"
@@ -775,8 +787,12 @@ const YearInReview = ({ isAdmin = false }) => {
                 isOpen={isShareOpen}
                 onClose={() => setIsShareOpen(false)}
                 url={shareUrl}
+                isLoading={isUploading}
                 title={`My UrbanSetu Flashback ${year}`}
-                description={`I explored ${data?.stats?.views} properties and my ${year} persona is "${data?.personality?.type}"! Check out your own flashback at UrbanSetu.`}
+                description={isAdmin
+                    ? `UrbanSetu ${year} Leadership Recap — "${data?.personality?.type || 'The Urban Architect'}". Check out our platform milestones!`
+                    : `I explored ${data?.stats?.views || 0} properties and my ${year} persona is "${data?.personality?.type || 'The Urban Resident'}"! Check out your own flashback at UrbanSetu.`
+                }
             />
 
             <style>{`
