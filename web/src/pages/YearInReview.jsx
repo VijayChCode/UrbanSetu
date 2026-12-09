@@ -24,7 +24,8 @@ const YEAR_REVIEW_AUDIO_SRC = '/assets/sounds/year-in-review-melody.mp3';
 
 const computeSlideContentHash = (slide, username = '', year = '') => {
     if (!slide) return '';
-    const raw = `${year}|${username}|${slide.id || ''}|${slide.title || ''}|${slide.subtitle || ''}|${slide.content || ''}`;
+    // v2: static capture layer ensures text, icon & footer always render crisply in exported images
+    const raw = `v2|${year}|${username}|${slide.id || ''}|${slide.title || ''}|${slide.subtitle || ''}|${slide.content || ''}`;
     let hash = 2166136261;
     for (let i = 0; i < raw.length; i++) {
         hash ^= raw.charCodeAt(i);
@@ -50,6 +51,7 @@ const YearInReview = ({ isAdmin = false }) => {
     const [isHolding, setIsHolding] = useState(false);
     const [slideProgress, setSlideProgress] = useState(0);
     const flashbackRef = useRef(null);
+    const staticCaptureRef = useRef(null);
     const audioRef = useRef(null);
     const isMutedRef = useRef(false);
     const hasAttemptedFullscreenRef = useRef(false);
@@ -125,9 +127,10 @@ const YearInReview = ({ isAdmin = false }) => {
     const hasData = isAdmin ? Boolean(data?.hasActivity) : Boolean(data?.stats?.totalInteractions > 0);
     const isReviewAvailable = !loading && !error && hasData;
 
-    const requestReviewFullscreen = () => {
+    const requestReviewFullscreen = useCallback(() => {
         const target = document.documentElement || flashbackRef.current;
-        if (!target || document.fullscreenElement) return;
+        const activeFullscreen = document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
+        if (!target || activeFullscreen) return;
         const reqFn = target.requestFullscreen || target.webkitRequestFullscreen || target.msRequestFullscreen;
         if (typeof reqFn === 'function') {
             try {
@@ -141,7 +144,20 @@ const YearInReview = ({ isAdmin = false }) => {
                 fullscreenBlockedRef.current = true;
             }
         }
-    };
+    }, []);
+
+    const toggleReviewFullscreen = useCallback(() => {
+        const activeFullscreen = document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
+        if (activeFullscreen) {
+            const exitFn = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+            if (typeof exitFn === 'function') {
+                Promise.resolve(exitFn.call(document)).catch(() => {});
+            }
+        } else {
+            fullscreenBlockedRef.current = false;
+            requestReviewFullscreen();
+        }
+    }, [requestReviewFullscreen]);
 
     // Auto-launch fullscreen when review is available
     useEffect(() => {
@@ -151,7 +167,7 @@ const YearInReview = ({ isAdmin = false }) => {
             requestReviewFullscreen();
         }, 80);
         return () => clearTimeout(timer);
-    }, [isReviewAvailable]);
+    }, [isReviewAvailable, requestReviewFullscreen]);
 
     // Sync mute state to active audio instance
     useEffect(() => {
@@ -249,7 +265,7 @@ const YearInReview = ({ isAdmin = false }) => {
             audio.src = '';
             audioRef.current = null;
         };
-    }, [isReviewAvailable]);
+    }, [isReviewAvailable, requestReviewFullscreen]);
 
     const slideContent = isAdmin ? {
         intro: {
@@ -575,11 +591,15 @@ const YearInReview = ({ isAdmin = false }) => {
         setIsMuted(prev => !prev);
     };
 
-    // Keyboard arrow navigation on laptops/desktops
+    // Keyboard shortcuts: Left/Right slides, M mute, F fullscreen
     useEffect(() => {
         if (!isReviewAvailable) return;
         const handleKeyDown = (e) => {
             if (isShareOpen) return;
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
+            const tagName = document.activeElement?.tagName;
+            if (tagName === 'INPUT' || tagName === 'TEXTAREA' || tagName === 'SELECT') return;
+
             if (e.key === 'ArrowRight') {
                 e.preventDefault();
                 setCurrentSlide(prev => (prev < slides.length - 1 ? prev + 1 : prev));
@@ -588,11 +608,58 @@ const YearInReview = ({ isAdmin = false }) => {
                 setCurrentSlide(prev => (prev > 0 ? prev - 1 : prev));
             } else if (e.key === 'm' || e.key === 'M') {
                 setIsMuted(prev => !prev);
+            } else if (e.key === 'f' || e.key === 'F') {
+                e.preventDefault();
+                toggleReviewFullscreen();
             }
         };
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [isReviewAvailable, isShareOpen, slides.length]);
+    }, [isReviewAvailable, isShareOpen, slides.length, toggleReviewFullscreen]);
+
+    const captureSlideCanvas = useCallback(async () => {
+        const captureTarget = staticCaptureRef.current || flashbackRef.current;
+        if (!captureTarget) {
+            throw new Error('Capture container is not ready');
+        }
+
+        const isStaticLayer = captureTarget === staticCaptureRef.current;
+        const width = window.innerWidth || captureTarget.offsetWidth || 1280;
+        const height = window.innerHeight || captureTarget.offsetHeight || 720;
+
+        return html2canvas(captureTarget, {
+            useCORS: true,
+            scale: 2,
+            backgroundColor: '#0f172a',
+            scrollX: 0,
+            scrollY: 0,
+            width,
+            height,
+            windowWidth: width,
+            windowHeight: height,
+            ignoreElements: (el) => el.hasAttribute('data-html2canvas-ignore'),
+            onclone: (clonedDoc) => {
+                if (isStaticLayer) {
+                    const clonedLayer = clonedDoc.querySelector('[data-yir-static-capture="true"]');
+                    if (clonedLayer) {
+                        clonedLayer.style.visibility = 'visible';
+                        clonedLayer.style.opacity = '1';
+                        clonedLayer.style.zIndex = '99999';
+                        clonedLayer.style.position = 'fixed';
+                        clonedLayer.style.inset = '0';
+                        clonedLayer.style.width = `${width}px`;
+                        clonedLayer.style.height = `${height}px`;
+                        clonedLayer.querySelectorAll('*').forEach((node) => {
+                            if (node instanceof HTMLElement || node instanceof SVGElement) {
+                                node.style.animation = 'none';
+                                node.style.transition = 'none';
+                            }
+                        });
+                    }
+                }
+            }
+        });
+    }, []);
 
     const handleShare = async (e) => {
         e?.stopPropagation();
@@ -625,12 +692,7 @@ const YearInReview = ({ isAdmin = false }) => {
         setIsUploading(true);
         setShareUrl('');
         try {
-            const canvas = await html2canvas(flashbackRef.current, {
-                useCORS: true,
-                scale: 2,
-                backgroundColor: null,
-                ignoreElements: (el) => el.hasAttribute('data-html2canvas-ignore')
-            });
+            const canvas = await captureSlideCanvas();
 
             const base64Image = canvas.toDataURL('image/png');
             setIsShareOpen(true);
@@ -683,15 +745,10 @@ const YearInReview = ({ isAdmin = false }) => {
     };
 
     const downloadFlashback = async () => {
-        if (!flashbackRef.current) return;
+        if (!flashbackRef.current && !staticCaptureRef.current) return;
         setIsDownloading(true);
         try {
-            const canvas = await html2canvas(flashbackRef.current, {
-                useCORS: true,
-                scale: 2,
-                backgroundColor: null,
-                ignoreElements: (el) => el.hasAttribute('data-html2canvas-ignore')
-            });
+            const canvas = await captureSlideCanvas();
             const link = document.createElement('a');
             link.download = `UrbanSetu_Flashback_${year}.png`;
             link.href = canvas.toDataURL('image/png');
@@ -958,6 +1015,59 @@ const YearInReview = ({ isAdmin = false }) => {
                     : `I explored ${data?.stats?.views || 0} properties and my ${year} persona is "${data?.personality?.type || 'The Urban Resident'}"! Check out your own flashback at UrbanSetu.`
                 }
             />
+
+            {/* Static Off-Screen Capture Mirror (guarantees crisp text/icon rendering for share & download across all slides) */}
+            <div
+                ref={staticCaptureRef}
+                data-yir-static-capture="true"
+                aria-hidden="true"
+                style={{ visibility: 'hidden' }}
+                className={`fixed inset-0 -z-10 bg-gradient-to-br ${currentData.color} text-white flex flex-col overflow-hidden font-inter select-none pointer-events-none`}
+            >
+                <div
+                    className="absolute inset-0 pointer-events-none"
+                    style={{
+                        background: 'radial-gradient(circle at 18% 20%, rgba(59,130,246,0.22), transparent 55%), radial-gradient(circle at 82% 80%, rgba(99,102,241,0.22), transparent 55%), radial-gradient(circle at 50% 50%, rgba(168,85,247,0.12), transparent 50%)'
+                    }}
+                />
+                <div className="absolute inset-0 flex items-center justify-center opacity-[0.04] pointer-events-none select-none">
+                    <span className="text-[15vw] font-black tracking-tighter uppercase whitespace-nowrap">UrbanSetu</span>
+                </div>
+                <div className="relative z-10 px-6 pt-7 flex items-center gap-3">
+                    <div className="w-10 h-10 bg-white/15 border border-white/20 rounded-xl flex items-center justify-center shrink-0">
+                        <span className="font-black text-xs text-white">US</span>
+                    </div>
+                    <div className="flex flex-col leading-tight">
+                        <span className="font-black tracking-[0.2em] text-xs uppercase text-white/80">UrbanSetu</span>
+                        {currentUser?.username && (
+                            <span className="text-xs font-semibold text-white">
+                                {currentUser.username}
+                            </span>
+                        )}
+                    </div>
+                </div>
+                <div className="flex-1 flex flex-col items-center justify-center p-8 text-center relative z-20">
+                    <div className="max-w-3xl w-full flex flex-col items-center">
+                        <div className="inline-block">
+                            {currentData.icon}
+                        </div>
+                        <div className="text-xs font-black uppercase tracking-[0.15em] text-indigo-300 mb-4">
+                            {currentData.subtitle}
+                        </div>
+                        <h2 className={`text-6xl md:text-8xl font-black mb-8 leading-[0.95] tracking-tighter ${currentData.highlight ? 'text-amber-300' : 'text-white'}`}>
+                            {currentData.title}
+                        </h2>
+                        <p className="text-xl md:text-3xl font-medium text-indigo-100/90 max-w-xl mx-auto leading-relaxed">
+                            {currentData.content}
+                        </p>
+                    </div>
+                </div>
+                <div className="relative z-20 pb-8 flex justify-center items-center">
+                    <p className="text-xs font-black tracking-widest uppercase text-white/60 px-4 text-center">
+                        {currentUser?.username ? `${currentUser.username} • ` : ''}Verified Story • {year}
+                    </p>
+                </div>
+            </div>
 
             <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap');
