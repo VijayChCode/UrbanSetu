@@ -53,6 +53,13 @@ const imageShareSchema = new mongoose.Schema({
     title: {
         type: String,
         default: 'UrbanSetu Image'
+    },
+
+    // Optional deterministic key for reusing a single upload & share link (e.g. Year in Review slides)
+    sourceKey: {
+        type: String,
+        default: null,
+        index: true
     }
 }, {
     timestamps: true

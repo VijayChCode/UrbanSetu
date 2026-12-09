@@ -22,6 +22,17 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 // Place your Year in Review melody file at: web/public/assets/sounds/year-in-review-melody.mp3
 const YEAR_REVIEW_AUDIO_SRC = '/assets/sounds/year-in-review-melody.mp3';
 
+const computeSlideContentHash = (slide, username = '', year = '') => {
+    if (!slide) return '';
+    const raw = `${year}|${username}|${slide.id || ''}|${slide.title || ''}|${slide.subtitle || ''}|${slide.content || ''}`;
+    let hash = 2166136261;
+    for (let i = 0; i < raw.length; i++) {
+        hash ^= raw.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0).toString(36);
+};
+
 const YearInReview = ({ isAdmin = false }) => {
     const { year } = useParams();
     const navigate = useNavigate();
@@ -62,6 +73,30 @@ const YearInReview = ({ isAdmin = false }) => {
                 if (res.ok) {
                     setData(json);
                     setError(null);
+
+                    // Hydrate persistent share links from backend & localStorage so refreshes never re-upload
+                    const hydrated = {};
+                    try {
+                        const localRaw = localStorage.getItem(`yir_shares_${year}`);
+                        if (localRaw) {
+                            Object.assign(hydrated, JSON.parse(localRaw));
+                        }
+                    } catch {
+                        // Ignore localStorage parse failures
+                    }
+                    if (json.existingShares && typeof json.existingShares === 'object') {
+                        Object.entries(json.existingShares).forEach(([sKey, token]) => {
+                            if (sKey && token) {
+                                hydrated[sKey] = `${window.location.origin}/i/${token}`;
+                            }
+                        });
+                    }
+                    cachedShareUrlsRef.current = { ...cachedShareUrlsRef.current, ...hydrated };
+                    try {
+                        localStorage.setItem(`yir_shares_${year}`, JSON.stringify(cachedShareUrlsRef.current));
+                    } catch {
+                        // Ignore localStorage quota failures
+                    }
                 } else {
                     setError(json.message || 'Flashback data currently unavailable');
                 }
@@ -563,7 +598,21 @@ const YearInReview = ({ isAdmin = false }) => {
         e?.stopPropagation();
         if (!flashbackRef.current || isUploading) return;
 
-        const slideKey = `${year}_${currentData?.id || currentSlide}`;
+        const slideId = currentData?.id || `slide_${currentSlide}`;
+        const contentHash = computeSlideContentHash(currentData, currentUser?.username || '', year);
+        const roleScope = isAdmin ? 'admin' : 'user';
+        const userScope = currentUser?._id || currentUser?.id || 'me';
+        const slideKey = `yir:${userScope}:${year}:${roleScope}:${slideId}:${contentHash}`;
+
+        const persistShareUrl = (embedUrl) => {
+            cachedShareUrlsRef.current[slideKey] = embedUrl;
+            try {
+                localStorage.setItem(`yir_shares_${year}`, JSON.stringify(cachedShareUrlsRef.current));
+            } catch {
+                // Ignore localStorage quota failures
+            }
+        };
+
         const cachedEmbedUrl = cachedShareUrlsRef.current[slideKey];
         if (cachedEmbedUrl) {
             setShareUrl(cachedEmbedUrl);
@@ -589,13 +638,20 @@ const YearInReview = ({ isAdmin = false }) => {
             const res = await authenticatedFetch(`${API_BASE_URL}/api/year-in-review/upload`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ image: base64Image, year, title: shareTitle }),
+                body: JSON.stringify({
+                    image: base64Image,
+                    year,
+                    title: shareTitle,
+                    slideId,
+                    isAdmin,
+                    contentHash
+                }),
             });
 
             const json = await res.json();
             if (res.ok && json?.token) {
                 const embedUrl = `${window.location.origin}/i/${json.token}`;
-                cachedShareUrlsRef.current[slideKey] = embedUrl;
+                persistShareUrl(embedUrl);
                 setShareUrl(embedUrl);
             } else if (res.ok && json?.imageUrl) {
                 const shareRes = await authenticatedFetch(`${API_BASE_URL}/api/image/share`, {
@@ -606,7 +662,7 @@ const YearInReview = ({ isAdmin = false }) => {
                 const shareJson = await shareRes.json().catch(() => ({}));
                 if (shareRes.ok && shareJson?.token) {
                     const embedUrl = `${window.location.origin}/i/${shareJson.token}`;
-                    cachedShareUrlsRef.current[slideKey] = embedUrl;
+                    persistShareUrl(embedUrl);
                     setShareUrl(embedUrl);
                 } else {
                     toast.error('Failed to generate embed share link.');

@@ -38,6 +38,42 @@ import {
 // (no static cloudinary.v2.config() needed here)
 
 
+const buildYearInReviewSourceKey = ({ userId, year, isAdmin, slideId, contentHash }) => {
+    if (!userId || !year || !slideId) return null;
+    const roleScope = isAdmin ? 'admin' : 'user';
+    const safeSlide = String(slideId).replace(/[^a-zA-Z0-9_-]/g, '');
+    const safeHash = contentHash ? String(contentHash).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) : '';
+    if (!safeSlide) return null;
+    return `yir:${userId}:${year}:${roleScope}:${safeSlide}${safeHash ? `:${safeHash}` : ''}`;
+};
+
+const getExistingYearInReviewShares = async (userId, year, isAdmin = false) => {
+    try {
+        const roleScope = isAdmin ? 'admin' : 'user';
+        const prefix = `yir:${userId}:${year}:${roleScope}:`;
+        const docs = await ImageShare.find({
+            createdBy: userId,
+            isActive: true,
+            sourceKey: { $regex: `^${prefix}` },
+            $or: [
+                { expiresAt: null },
+                { expiresAt: { $gt: new Date() } }
+            ]
+        }).select('sourceKey token').lean();
+
+        const map = {};
+        for (const doc of docs) {
+            if (doc.sourceKey && doc.token) {
+                map[doc.sourceKey] = doc.token;
+            }
+        }
+        return map;
+    } catch (err) {
+        console.warn('[YearInReview] Failed fetching existing share map:', err?.message);
+        return {};
+    }
+};
+
 // Helper to determine personality
 const getPersonality = (stats) => {
     if (stats.bookings > 0 || stats.rentals > 0) return { type: "The Action Taker", desc: "You don't just dream; you make moves. You secured your spot this year!" };
@@ -501,13 +537,15 @@ export const getUserYearInReview = async (req, res, next) => {
         };
 
         const personality = getPersonality(stats);
+        const existingShares = await getExistingYearInReviewShares(userId, year, false);
 
         res.status(200).json({
             year,
             stats,
             topCities: explorationAgg[0]?.topCities.map(c => c._id).filter(Boolean),
             personality,
-            isCurrentYear: parseInt(year) === currentYear
+            isCurrentYear: parseInt(year) === currentYear,
+            existingShares
         });
 
     } catch (error) {
@@ -669,13 +707,15 @@ export const getAdminYearInReview = async (req, res, next) => {
         };
 
         const personality = getAdminPersonality(adminStats);
+        const existingShares = await getExistingYearInReviewShares(adminId, year, true);
 
         res.status(200).json({
             year,
             stats: adminStats,
             personality,
             hasActivity,
-            isCurrentYear: parseInt(year) === currentYear
+            isCurrentYear: parseInt(year) === currentYear,
+            existingShares
         });
     } catch (error) {
         next(error);
@@ -684,21 +724,58 @@ export const getAdminYearInReview = async (req, res, next) => {
 
 export const uploadYearInReviewImage = async (req, res, next) => {
     try {
-        const { image, year, title } = req.body;
+        const { image, year, title, slideId, isAdmin = false, contentHash = '' } = req.body;
         const userId = req.user.id;
+
+        const sourceKey = buildYearInReviewSourceKey({
+            userId,
+            year,
+            isAdmin: Boolean(isAdmin),
+            slideId,
+            contentHash
+        });
+
+        // 1. Reuse existing permanent upload & share token if this exact slide was already uploaded
+        if (sourceKey) {
+            const existingByKey = await ImageShare.findOne({
+                sourceKey,
+                isActive: true,
+                $or: [
+                    { expiresAt: null },
+                    { expiresAt: { $gt: new Date() } }
+                ]
+            });
+
+            if (existingByKey) {
+                return res.status(200).json({
+                    imageUrl: existingByKey.imageUrl,
+                    token: existingByKey.token,
+                    shareUrl: `/i/${existingByKey.token}`,
+                    reused: true
+                });
+            }
+        }
 
         if (!image) {
             return res.status(400).json({ message: "No image data provided" });
         }
 
-        // Upload to Cloudinary via pool
+        // 2. Upload to Cloudinary via pool (deterministic public_id when sourceKey exists)
         const pool = await getCloudinaryInstance();
         if (!pool) {
             return res.status(500).json({ message: 'No Cloudinary accounts available in pool' });
         }
+
+        const safeSlide = slideId ? String(slideId).replace(/[^a-zA-Z0-9_-]/g, '') : '';
+        const safeHash = contentHash ? String(contentHash).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16) : '';
+        const deterministicPublicId = safeSlide
+            ? `flashback_${userId}_${year}_${isAdmin ? 'admin' : 'user'}_${safeSlide}${safeHash ? `_${safeHash}` : ''}`
+            : `flashback_${userId}_${Date.now()}`;
+
         const uploadResponse = await pool.instance.uploader.upload(image, {
             folder: `urbansetu/flashbacks/${year}`,
-            public_id: `flashback_${userId}_${Date.now()}`,
+            public_id: deterministicPublicId,
+            overwrite: false,
             resource_type: 'image'
         });
         await recordUpload(pool.account.accountIndex, 0);
@@ -706,13 +783,20 @@ export const uploadYearInReviewImage = async (req, res, next) => {
 
         const imageUrl = uploadResponse.secure_url;
 
-        // Create or reuse a permanent UrbanSetu /i/:token share link for this image
+        // 3. Create or reuse a permanent UrbanSetu /i/:token share link for this image
         let imageShare = await ImageShare.findOne({
-            imageUrl,
-            isActive: true,
             $or: [
-                { expiresAt: null },
-                { expiresAt: { $gt: new Date() } }
+                ...(sourceKey ? [{ sourceKey }] : []),
+                { imageUrl }
+            ],
+            isActive: true,
+            $and: [
+                {
+                    $or: [
+                        { expiresAt: null },
+                        { expiresAt: { $gt: new Date() } }
+                    ]
+                }
             ]
         });
 
@@ -720,8 +804,12 @@ export const uploadYearInReviewImage = async (req, res, next) => {
             imageShare = new ImageShare({
                 imageUrl,
                 createdBy: userId || null,
-                title: title || `UrbanSetu ${year} Flashback`
+                title: title || `UrbanSetu ${year} Flashback`,
+                sourceKey: sourceKey || null
             });
+            await imageShare.save();
+        } else if (sourceKey && !imageShare.sourceKey) {
+            imageShare.sourceKey = sourceKey;
             await imageShare.save();
         }
 
@@ -729,7 +817,8 @@ export const uploadYearInReviewImage = async (req, res, next) => {
             imageUrl,
             publicId: uploadResponse.public_id,
             token: imageShare.token,
-            shareUrl: `/i/${imageShare.token}`
+            shareUrl: `/i/${imageShare.token}`,
+            reused: false
         });
     } catch (error) {
         console.error("Flashback upload error:", error);
