@@ -34,6 +34,8 @@ export default function ContactSupport({ forceModalOpen = false, onModalClose = 
   const [isAtBottom, setIsAtBottom] = useState(true);
   const messagesContainerRef = useRef(null);
   const messagesEndRef = useRef(null);
+  const uploadingRef = useRef(false);
+  const formResetEpochRef = useRef(0);
 
   // Confirmation modal state
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -98,8 +100,10 @@ export default function ContactSupport({ forceModalOpen = false, onModalClose = 
     }
     // Optionally clear on close
     if (!isModalOpen) {
+      formResetEpochRef.current += 1;
       setFormData({ subject: '', message: '', email: '', name: '' });
       setAttachments([]);
+      setImageLinkInput('');
     }
   }, [isModalOpen, currentUser]);
 
@@ -220,20 +224,30 @@ export default function ContactSupport({ forceModalOpen = false, onModalClose = 
   }, []);
 
   const handleImageUpload = async (e) => {
-    const file = e.target.files[0];
+    const file = e.target.files?.[0];
     if (!file) return;
 
     if (attachments.length >= 3) {
       toast.error('Maximum 3 attachments allowed');
+      e.target.value = null;
+      return;
+    }
+
+    if (!file.type.startsWith('image/')) {
+      toast.error('Please select a valid image file (JPG, PNG, or WebP)');
+      e.target.value = null;
       return;
     }
 
     // Validate size (5MB limit)
     if (file.size > 5 * 1024 * 1024) {
       toast.error('Image size must be less than 5MB');
+      e.target.value = null;
       return;
     }
 
+    const uploadEpoch = formResetEpochRef.current;
+    uploadingRef.current = true;
     setUploadingImage(true);
     try {
       const bodyFormData = new FormData();
@@ -241,17 +255,30 @@ export default function ContactSupport({ forceModalOpen = false, onModalClose = 
 
       const response = await authenticatedFetch(`${API_BASE_URL}/api/upload/image`, {
         method: 'POST',
-        body: bodyFormData
+        body: bodyFormData,
+        autoRedirect: false
       });
 
-      if (!response.ok) throw new Error('Upload failed');
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (response.status === 401) {
+          throw new Error('Please sign in to upload screenshot files, or paste an image URL.');
+        }
+        throw new Error(data.message || 'Failed to upload image');
+      }
 
-      const data = await response.json();
-      setAttachments(prev => [...prev, data.imageUrl]);
+      if (!data?.imageUrl) {
+        throw new Error('Image upload succeeded but no URL was returned');
+      }
+
+      if (formResetEpochRef.current === uploadEpoch) {
+        setAttachments(prev => (prev.length < 3 ? [...prev, data.imageUrl] : prev));
+      }
     } catch (error) {
       console.error('Image upload error:', error);
-      toast.error('Failed to upload image');
+      toast.error(error?.message || 'Failed to upload image');
     } finally {
+      uploadingRef.current = false;
       setUploadingImage(false);
       // Reset input
       e.target.value = null;
@@ -400,26 +427,42 @@ export default function ContactSupport({ forceModalOpen = false, onModalClose = 
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    if (uploadingRef.current || uploadingImage) {
+      toast.info('Please wait until your screenshot finishes uploading.');
+      return;
+    }
+
     setIsSubmitting(true);
     setSubmitStatus('');
 
+    const pendingLink = imageLinkInput.trim();
+    const finalAttachments = [...attachments];
+    if (pendingLink && finalAttachments.length < 3 && /^https?:\/\//i.test(pendingLink)) {
+      finalAttachments.push(pendingLink);
+    }
+
     try {
-      const response = await fetch(`${API_BASE_URL}/api/contact/support`, {
+      const response = await authenticatedFetch(`${API_BASE_URL}/api/contact/support`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        credentials: 'include',
-        body: JSON.stringify({ ...formData, attachments })
+        autoRedirect: false,
+        body: JSON.stringify({ ...formData, attachments: finalAttachments })
       });
 
       const data = await response.json();
 
-      if (data.success) {
+      if (response.ok && data.success) {
+        formResetEpochRef.current += 1;
         setSubmitStatus('success');
         setFormData({ subject: '', message: '', email: currentUser?.email || '', name: currentUser?.username || '' });
         setAttachments([]);
         setImageLinkInput('');
+        if (currentUser?.email) {
+          fetchUserMessages();
+        }
         toast.success("We've received your message — our team will contact you soon.");
 
         // Clear status after 5 seconds so they see it, but don't close modal
@@ -428,9 +471,9 @@ export default function ContactSupport({ forceModalOpen = false, onModalClose = 
         }, 5000);
       } else {
         setSubmitStatus('error');
-        toast.error('Failed to send message. Please try again or contact us directly.');
+        toast.error(data?.message || 'Failed to send message. Please try again or contact us directly.');
       }
-    } catch (error) {
+    } catch {
       setSubmitStatus('error');
       toast.error('Failed to send message. Please try again or contact us directly.');
     } finally {
@@ -706,9 +749,12 @@ export default function ContactSupport({ forceModalOpen = false, onModalClose = 
                     ))}
 
                     {attachments.length < 3 && (
-                      <label className={`w-20 h-20 flex flex-col items-center justify-center border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg transition-colors ${uploadingImage || isSubmitting ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800'}`}>
+                      <label className={`w-20 h-20 flex flex-col items-center justify-center border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg transition-colors ${uploadingImage || isSubmitting ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800'}`}>
                         {uploadingImage ? (
-                          <UrbanSetuSpinner size="sm" />
+                          <div className="flex flex-col items-center gap-1">
+                            <UrbanSetuSpinner size="sm" />
+                            <span className="text-[10px] text-blue-500 font-medium">Uploading</span>
+                          </div>
                         ) : (
                           <>
                             <FaImage className="w-5 h-5 text-gray-400 mb-1" />
@@ -725,6 +771,11 @@ export default function ContactSupport({ forceModalOpen = false, onModalClose = 
                       </label>
                     )}
                   </div>
+                  {uploadingImage && (
+                    <p className="text-xs text-blue-600 dark:text-blue-400 font-medium animate-pulse">
+                      Uploading screenshot... Send will enable once upload finishes.
+                    </p>
+                  )}
                   <p className="text-xs text-gray-500 dark:text-gray-400">
                     Max 3 attachments • screenshots (JPG, PNG/WebP up to 5MB)
                   </p>
@@ -742,7 +793,7 @@ export default function ContactSupport({ forceModalOpen = false, onModalClose = 
                   </button>
                   <button
                     type="submit"
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || uploadingImage}
                     className="w-full sm:flex-1 px-6 py-3 text-white rounded-xl disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 font-medium flex items-center justify-center gap-2 contact-support-action-btn"
                     style={{
                       backgroundColor: getIconColor(),
@@ -753,6 +804,11 @@ export default function ContactSupport({ forceModalOpen = false, onModalClose = 
                       <>
                         <UrbanSetuSpinner size="sm" isBright={true} />
                         Sending...
+                      </>
+                    ) : uploadingImage ? (
+                      <>
+                        <UrbanSetuSpinner size="sm" isBright={true} />
+                        Uploading image...
                       </>
                     ) : (
                       <>
