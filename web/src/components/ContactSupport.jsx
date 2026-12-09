@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { authenticatedFetch } from '../utils/auth';
+import { uploadWithProgress } from '../utils/csrf';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { FaHeadset, FaTimes, FaPaperPlane, FaEnvelope,FaShieldAlt, FaUser, FaFileAlt, FaClock, FaTrash, FaImage, FaPaperclip, FaSearch, FaFilter, FaSortAmountDown, FaSortAmountUp } from 'react-icons/fa';
 import UrbanSetuSpinner from './UrbanSetuSpinner';
@@ -28,6 +29,7 @@ export default function ContactSupport({ forceModalOpen = false, onModalClose = 
   const [attachments, setAttachments] = useState([]);
   const [imageLinkInput, setImageLinkInput] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [previewImage, setPreviewImage] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitStatus, setSubmitStatus] = useState('');
@@ -104,6 +106,7 @@ export default function ContactSupport({ forceModalOpen = false, onModalClose = 
       setFormData({ subject: '', message: '', email: '', name: '' });
       setAttachments([]);
       setImageLinkInput('');
+      setUploadProgress(0);
     }
   }, [isModalOpen, currentUser]);
 
@@ -249,37 +252,37 @@ export default function ContactSupport({ forceModalOpen = false, onModalClose = 
     const uploadEpoch = formResetEpochRef.current;
     uploadingRef.current = true;
     setUploadingImage(true);
+    setUploadProgress(0);
     try {
       const bodyFormData = new FormData();
       bodyFormData.append('image', file);
 
-      const response = await authenticatedFetch(`${API_BASE_URL}/api/upload/image`, {
-        method: 'POST',
-        body: bodyFormData,
-        autoRedirect: false
-      });
-
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        if (response.status === 401) {
-          throw new Error('Please sign in to upload screenshot files, or paste an image URL.');
+      const data = await uploadWithProgress(`${API_BASE_URL}/api/upload/image`, bodyFormData, {
+        onProgress: (percent) => {
+          if (formResetEpochRef.current === uploadEpoch) {
+            setUploadProgress(percent);
+          }
         }
-        throw new Error(data.message || 'Failed to upload image');
-      }
+      });
 
       if (!data?.imageUrl) {
         throw new Error('Image upload succeeded but no URL was returned');
       }
 
       if (formResetEpochRef.current === uploadEpoch) {
+        setUploadProgress(100);
         setAttachments(prev => (prev.length < 3 ? [...prev, data.imageUrl] : prev));
       }
     } catch (error) {
       console.error('Image upload error:', error);
-      toast.error(error?.message || 'Failed to upload image');
+      const errMsg = error?.response?.status === 401
+        ? 'Please sign in to upload screenshot files, or paste an image URL.'
+        : (error?.message || 'Failed to upload image');
+      toast.error(errMsg);
     } finally {
       uploadingRef.current = false;
       setUploadingImage(false);
+      setUploadProgress(0);
       // Reset input
       e.target.value = null;
     }
@@ -749,11 +752,17 @@ export default function ContactSupport({ forceModalOpen = false, onModalClose = 
                     ))}
 
                     {attachments.length < 3 && (
-                      <label className={`w-20 h-20 flex flex-col items-center justify-center border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg transition-colors ${uploadingImage || isSubmitting ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800'}`}>
+                      <label className={`w-20 h-20 flex flex-col items-center justify-center px-2 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg transition-colors ${uploadingImage || isSubmitting ? 'opacity-75 cursor-not-allowed' : 'cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800'}`}>
                         {uploadingImage ? (
-                          <div className="flex flex-col items-center gap-1">
+                          <div className="w-full flex flex-col items-center gap-1.5">
                             <UrbanSetuSpinner size="sm" />
-                            <span className="text-[10px] text-blue-500 font-medium">Uploading</span>
+                            <span className="text-[11px] text-blue-600 dark:text-blue-400 font-bold tabular-nums">{uploadProgress}%</span>
+                            <div className="w-full h-1.5 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-blue-600 dark:bg-blue-500 rounded-full transition-all duration-150"
+                                style={{ width: `${uploadProgress}%` }}
+                              />
+                            </div>
                           </div>
                         ) : (
                           <>
@@ -771,11 +780,6 @@ export default function ContactSupport({ forceModalOpen = false, onModalClose = 
                       </label>
                     )}
                   </div>
-                  {uploadingImage && (
-                    <p className="text-xs text-blue-600 dark:text-blue-400 font-medium animate-pulse">
-                      Uploading screenshot... Send will enable once upload finishes.
-                    </p>
-                  )}
                   <p className="text-xs text-gray-500 dark:text-gray-400">
                     Max 3 attachments • screenshots (JPG, PNG/WebP up to 5MB)
                   </p>
@@ -808,7 +812,7 @@ export default function ContactSupport({ forceModalOpen = false, onModalClose = 
                     ) : uploadingImage ? (
                       <>
                         <UrbanSetuSpinner size="sm" isBright={true} />
-                        Uploading image...
+                        Uploading image ({uploadProgress}%)...
                       </>
                     ) : (
                       <>
