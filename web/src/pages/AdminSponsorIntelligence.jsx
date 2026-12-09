@@ -16,7 +16,7 @@ import { authenticatedFetch } from '../utils/auth';
 import { toast } from 'react-toastify';
 import { usePageTitle } from '../hooks/usePageTitle';
 import UrbanSetuSpinner from '../components/UrbanSetuSpinner';
-import AdminDashboardSkeleton from '../components/skeletons/AdminDashboardSkeleton';
+import AdminMarketingIntelligenceSkeleton from '../components/skeletons/AdminMarketingIntelligenceSkeleton';
 import VisitorDetailsModal from '../components/VisitorDetailsModal';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
@@ -183,7 +183,7 @@ const AdminSponsorIntelligence = () => {
 
     const totalPages = Math.ceil((stats?.referrers?.length || 0) / itemsPerPage) || 1;
 
-    if (loading) return <AdminDashboardSkeleton />;
+    if (loading) return <AdminMarketingIntelligenceSkeleton />;
 
     return (
         <div className="min-h-screen bg-gray-50 dark:bg-gray-950 py-8 px-4 sm:px-6 lg:px-8 transition-colors duration-300">

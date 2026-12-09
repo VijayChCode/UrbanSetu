@@ -4,25 +4,7 @@ import { FaPhone, FaVideo, FaClock, FaCheckCircle, FaTimesCircle, FaFilter, FaSe
 import { API_BASE_URL } from '../config/api';
 import { authenticatedFetch } from '../utils/auth';
 import { usePageTitle } from '../hooks/usePageTitle';
-
-const AdminCallHistorySkeleton = () => (
-  <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm overflow-hidden animate-pulse">
-    <div className="p-6 border-b border-gray-100 dark:border-gray-700 space-y-4">
-      <div className="flex gap-4">
-        <div className="h-10 bg-gray-200 dark:bg-gray-700 rounded-lg w-1/4"></div>
-        <div className="h-10 bg-gray-200 dark:bg-gray-700 rounded-lg w-1/4"></div>
-        <div className="h-10 bg-gray-200 dark:bg-gray-700 rounded-lg w-1/4"></div>
-      </div>
-    </div>
-    <div className="divide-y divide-gray-100 dark:divide-gray-700">
-      {[1, 2, 3, 4, 5].map((i) => (
-        <div key={i} className="p-4 flex gap-4">
-          <div className="h-8 bg-gray-200 dark:bg-gray-700 rounded w-full"></div>
-        </div>
-      ))}
-    </div>
-  </div>
-);
+import AdminCallHistorySkeleton from '../components/skeletons/AdminCallHistorySkeleton';
 
 const AdminCallHistory = () => {
   usePageTitle("Call History - Admin Panel");

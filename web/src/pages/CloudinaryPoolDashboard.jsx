@@ -12,19 +12,26 @@ import {
 import { authenticatedFetch } from '../utils/auth';
 import { usePageTitle } from '../hooks/usePageTitle';
 import UrbanSetuSpinner from '../components/UrbanSetuSpinner';
+import { SkeletonStyles, Shimmer, SkeletonStatusBanner } from '../components/skeletons/PageSkeletonPrimitives';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
+const CLOUDINARY_POOL_STAGES = [
+  'Connecting to multi-account Cloudinary pool...',
+  'Reading storage credits, bandwidth & upload quotas...',
+  'Aggregating monthly utilization metrics...',
+];
+
 // ─── Skeleton Components ─────────────────────────────────────────
 const SkeletonPulse = ({ className = '' }) => (
-  <div className={`animate-pulse bg-gray-200 dark:bg-gray-700 rounded ${className}`} />
+  <Shimmer className={`rounded-lg ${className}`} />
 );
 
 const StatCardSkeleton = () => (
-  <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-5 border border-gray-100 dark:border-gray-700">
+  <div className="psk-fade-up bg-white dark:bg-gray-800 rounded-2xl shadow-lg p-5 border border-gray-100 dark:border-gray-700">
     <div className="flex items-center justify-between mb-3">
       <SkeletonPulse className="h-4 w-24" />
-      <SkeletonPulse className="h-8 w-8 rounded-full" />
+      <SkeletonPulse className="h-9 w-9 rounded-xl" />
     </div>
     <SkeletonPulse className="h-8 w-16 mb-2" />
     <SkeletonPulse className="h-3 w-32" />
@@ -32,22 +39,22 @@ const StatCardSkeleton = () => (
 );
 
 const AccountCardSkeleton = () => (
-  <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6 border border-gray-100 dark:border-gray-700">
+  <div className="psk-fade-up bg-white dark:bg-gray-800 rounded-2xl shadow-lg p-6 border border-gray-100 dark:border-gray-700">
     <div className="flex items-center justify-between mb-4">
       <div className="flex items-center gap-3">
-        <SkeletonPulse className="h-10 w-10 rounded-full" />
+        <SkeletonPulse className="h-11 w-11 rounded-xl" />
         <div>
           <SkeletonPulse className="h-4 w-32 mb-2" />
           <SkeletonPulse className="h-3 w-20" />
         </div>
       </div>
-      <SkeletonPulse className="h-6 w-16 rounded-full" />
+      <SkeletonPulse className="h-6 w-20 rounded-full" />
     </div>
     <SkeletonPulse className="h-3 w-full rounded-full mb-4" />
     <div className="grid grid-cols-3 gap-3">
-      <SkeletonPulse className="h-16 rounded-lg" />
-      <SkeletonPulse className="h-16 rounded-lg" />
-      <SkeletonPulse className="h-16 rounded-lg" />
+      <SkeletonPulse className="h-16 rounded-xl" />
+      <SkeletonPulse className="h-16 rounded-xl" />
+      <SkeletonPulse className="h-16 rounded-xl" />
     </div>
   </div>
 );
@@ -477,9 +484,19 @@ export default function CloudinaryPoolDashboard() {
 
         {/* ─── Summary Cards ──────────────────────────────────── */}
         {loading ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 mb-8">
-            {[...Array(6)].map((_, i) => <StatCardSkeleton key={i} />)}
-          </div>
+          <>
+            <SkeletonStyles />
+            <SkeletonStatusBanner
+              stages={CLOUDINARY_POOL_STAGES}
+              theme="blue"
+              label="Media Pool"
+              subtitle="Cloud storage cluster health"
+              compact={true}
+            />
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 mb-8">
+              {[...Array(6)].map((_, i) => <StatCardSkeleton key={i} />)}
+            </div>
+          </>
         ) : poolData?.summary ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 mb-8">
             <StatCard

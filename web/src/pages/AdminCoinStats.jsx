@@ -4,6 +4,7 @@ import { FaCoins, FaFire, FaUsers, FaChartLine, FaHistory, FaArrowUp, FaArrowDow
 import TransactionThemedIcon, { GET_TRANSACTION_THEME } from '../components/SetuCoins/TransactionThemedIcon';
 import { toast } from 'react-toastify';
 import UrbanSetuSpinner from "../components/UrbanSetuSpinner";
+import AdminCoinStatsSkeleton from "../components/skeletons/AdminCoinStatsSkeleton";
 import { usePageTitle } from '../hooks/usePageTitle';
 import { authenticatedFetch } from '../utils/auth';
 
@@ -258,46 +259,7 @@ export default function AdminCoinStats() {
         fetchTransactions();
     }, [txPage, filters]);
 
-    if (loading) return (
-        <div className="p-6 max-w-7xl mx-auto space-y-8 pb-20">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 animate-pulse">
-                <div className="h-10 w-64 bg-gray-200 dark:bg-gray-700 rounded-xl"></div>
-                <div className="h-12 w-96 bg-gray-200 dark:bg-gray-700 rounded-xl"></div>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                {[1, 2, 3, 4].map((i) => (
-                    <div key={i} className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 h-32 animate-pulse flex justify-between">
-                        <div className="space-y-3 w-1/2">
-                            <div className="h-3 w-20 bg-gray-200 dark:bg-gray-700 rounded"></div>
-                            <div className="h-8 w-24 bg-gray-200 dark:bg-gray-700 rounded"></div>
-                        </div>
-                        <div className="h-12 w-12 bg-gray-200 dark:bg-gray-700 rounded-2xl"></div>
-                    </div>
-                ))}
-            </div>
-            <div className="bg-white dark:bg-gray-800 rounded-3xl shadow-sm border border-gray-100 dark:border-gray-700 p-6 animate-pulse min-h-[500px]">
-                {/* Header */}
-                <div className="h-6 w-48 bg-gray-200 dark:bg-gray-700 rounded mb-6"></div>
-
-                {/* Filters Skeleton */}
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
-                    {[1, 2, 3, 4].map(i => (
-                        <div key={i} className="h-10 bg-gray-200 dark:bg-gray-700 rounded-xl"></div>
-                    ))}
-                </div>
-
-                {/* Table Header */}
-                <div className="h-10 bg-gray-100 dark:bg-gray-700/50 rounded-xl mb-4"></div>
-
-                {/* Table Rows */}
-                <div className="space-y-4">
-                    {[1, 2, 3, 4, 5].map(i => (
-                        <div key={i} className="h-14 w-full bg-gray-50 dark:bg-gray-700/30 rounded-xl"></div>
-                    ))}
-                </div>
-            </div>
-        </div>
-    );
+    if (loading) return <AdminCoinStatsSkeleton />;
     if (!stats) return <div className="p-10 text-center">No data available.</div>;
 
     return (
