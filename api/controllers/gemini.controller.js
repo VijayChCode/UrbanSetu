@@ -84,6 +84,122 @@ const updateUserAIUsage = async (userId, usage) => {
     }
 };
 
+const isGenericSessionName = (name) => {
+    if (!name || typeof name !== 'string') return true;
+    const trimmed = name.trim();
+    if (!trimmed || trimmed.length <= 1) return true;
+    return /^(chat|new chat|setuai)(\s+\d+)?$|^naming\.{0,3}$/i.test(trimmed);
+};
+
+const sanitizeGeneratedTitle = (raw) => {
+    if (!raw || typeof raw !== 'string') return '';
+    let cleaned = raw
+        .split(/\r?\n/)[0]
+        .replace(/^title\s*:\s*/i, '')
+        .replace(/[*_`~#]+/g, '')
+        .replace(/^["'\u201C\u201D\u2018\u2019]+|["'\u201C\u201D\u2018\u2019]+$/g, '')
+        .replace(/[.!?]+$/g, '')
+        .trim();
+    if (cleaned.length > 80) {
+        cleaned = cleaned.slice(0, 80).trim();
+    }
+    return isGenericSessionName(cleaned) ? '' : cleaned;
+};
+
+const buildFallbackTitle = (userMessage) => {
+    const raw = (userMessage || '').replace(/\s+/g, ' ').trim();
+    if (!raw) return 'Media & File Inquiry';
+    if (/^(hi+|hey+|hello+|hlo+|yo+|sup+|namaste|good\s*(morning|afternoon|evening))[\s!?.]*$/i.test(raw)) {
+        return 'Friendly Greeting';
+    }
+    if (/^attached:\s*/i.test(raw)) {
+        const attachmentLabel = raw.replace(/^attached:\s*/i, '').split(',')[0].trim();
+        return attachmentLabel ? `Review: ${attachmentLabel}`.slice(0, 50) : 'Media Attachment Inquiry';
+    }
+    const words = raw.replace(/[^\w\s-]/g, ' ').trim().split(/\s+/).filter(Boolean).slice(0, 5);
+    if (words.length === 0) return 'Property Assistant Chat';
+    const titled = words
+        .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(' ')
+        .slice(0, 50)
+        .trim();
+    return isGenericSessionName(titled) ? 'Property Assistant Chat' : titled;
+};
+
+// Auto-generate a short descriptive chat title via Groq when session has no custom name
+const autoGenerateChatTitle = async ({ chatHistory, userMessage, assistantMessage, userId }) => {
+    if (!chatHistory || !isGenericSessionName(chatHistory.name)) {
+        return chatHistory?.name || null;
+    }
+
+    const promptSnippet = (userMessage || '').trim().slice(0, 400);
+    const replySnippet = (assistantMessage || '').trim().slice(0, 250);
+    const titlePrompt = replySnippet
+        ? `User prompt: "${promptSnippet || 'Media attachment'}"\nAssistant reply snippet: "${replySnippet}"`
+        : `User prompt: "${promptSnippet || 'Media attachment'}"`;
+
+    const systemPrompt = "Generate a very short, descriptive title (2 to 5 words, Title Case) for this conversation based on the user's prompt. Reply with ONLY the title text — no quotes, no markdown, and no trailing punctuation.";
+
+    let finalTitle = '';
+    let titleUsage = null;
+
+    try {
+        const isReasoningModel = /gpt-oss|qwen3/i.test(GROQ_MODEL);
+        const primaryPayload = {
+            messages: [
+                { role: "system", content: systemPrompt },
+                { role: "user", content: titlePrompt }
+            ],
+            model: GROQ_MODEL,
+            max_completion_tokens: isReasoningModel ? 256 : 40,
+            temperature: 0.4,
+            ...(isReasoningModel && /gpt-oss/i.test(GROQ_MODEL) ? { reasoning_effort: "low" } : {})
+        };
+        const titleResponse = await groq.chat.completions.create(primaryPayload);
+        finalTitle = sanitizeGeneratedTitle(titleResponse.choices?.[0]?.message?.content);
+        if (titleResponse.usage) {
+            titleUsage = titleResponse.usage;
+        }
+    } catch (titleError) {
+        console.error("Failed to auto-generate chat title (primary):", titleError?.message || titleError);
+    }
+
+    if (!finalTitle) {
+        try {
+            const fallbackModel = "llama-3.1-8b-instant";
+            if (GROQ_MODEL !== fallbackModel) {
+                const fallbackResp = await groq.chat.completions.create({
+                    messages: [
+                        { role: "system", content: systemPrompt },
+                        { role: "user", content: titlePrompt }
+                    ],
+                    model: fallbackModel,
+                    max_completion_tokens: 30,
+                    temperature: 0.4
+                });
+                finalTitle = sanitizeGeneratedTitle(fallbackResp.choices?.[0]?.message?.content);
+                if (fallbackResp.usage) {
+                    titleUsage = fallbackResp.usage;
+                }
+            }
+        } catch (fallbackErr) {
+            console.error("Failed to auto-generate chat title (fallback model):", fallbackErr?.message || fallbackErr);
+        }
+    }
+
+    if (!finalTitle) {
+        finalTitle = buildFallbackTitle(userMessage);
+    }
+
+    chatHistory.name = finalTitle;
+    if (titleUsage && userId) {
+        chatHistory.nonMessageTokens = (chatHistory.nonMessageTokens || 0) + (titleUsage.total_tokens || 0);
+        updateUserAIUsage(userId, titleUsage);
+    }
+
+    return finalTitle;
+};
+
 export const chatWithGemini = async (req, res) => {
     const {
         message,           // Full prompt with URLs
@@ -945,39 +1061,17 @@ Single sensitive words do NOT make a message harmful. A question about sex, viol
 
 
                 // Save History
+                let resolvedSessionName = null;
                 if (userId) {
                     const chatHistory = await ChatHistory.findOrCreateSession(userId, currentSessionId);
 
                     // Auto-generate title if not present or is generic/short
-                    const isGenericName = !chatHistory.name ||
-                        /^(chat|new chat)(\s+\d+)?$/i.test(chatHistory.name.trim()) ||
-                        chatHistory.name.trim().length <= 3;
-
-                    if (isGenericName) {
-                        try {
-                            const titleResponse = await groq.chat.completions.create({
-                                messages: [
-                                    { role: "system", content: "Generate a very short, specific title (max 5 words) for a chat that starts with this user message. Do not use quotes." },
-                                    { role: "user", content: message }
-                                ],
-                                model: GROQ_MODEL,
-                                max_completion_tokens: 20,
-                                temperature: 0.5
-                            });
-                            const generatedTitle = titleResponse.choices[0]?.message?.content?.trim();
-
-                            if (generatedTitle && generatedTitle.length > 2) {
-                                chatHistory.name = generatedTitle.replace(/^"|"$/g, '');
-                                if (titleResponse.usage && userId) {
-                                    chatHistory.nonMessageTokens = (chatHistory.nonMessageTokens || 0) + (titleResponse.usage.total_tokens || 0);
-                                    updateUserAIUsage(userId, titleResponse.usage);
-                                }
-                                await chatHistory.save();
-                            }
-                        } catch (titleError) {
-                            console.error("Failed to auto-generate chat title (Streaming):", titleError);
-                        }
-                    }
+                    resolvedSessionName = await autoGenerateChatTitle({
+                        chatHistory,
+                        userMessage: userDisplayContent || message,
+                        assistantMessage: fullResponse,
+                        userId
+                    });
                     // Check if the user message is already the last message to avoid duplicates
                     const lastMsg = chatHistory.messages[chatHistory.messages.length - 1];
                     const hasUserMsg = lastMsg && lastMsg.role === 'user' && lastMsg.content === userDisplayContent;
@@ -1015,11 +1109,15 @@ Single sensitive words do NOT make a message harmful. A question about sex, viol
 
                     try {
                         await chatHistory.save();
+                        resolvedSessionName = chatHistory.name || resolvedSessionName;
                     } catch (saveError) {
                         if (saveError.name === 'VersionError') {
                             // On collision, refetch and append
                             const latestHistory = await ChatHistory.findOne({ userId, sessionId: currentSessionId, isActive: true });
                             if (latestHistory) {
+                                if (chatHistory.name && isGenericSessionName(latestHistory.name)) {
+                                    latestHistory.name = chatHistory.name;
+                                }
                                 const lastLatestMsg = latestHistory.messages[latestHistory.messages.length - 1];
                                 const hasUserMsgLatest = lastLatestMsg && lastLatestMsg.role === 'user' && lastLatestMsg.content === userDisplayContent;
                                 if (!hasUserMsgLatest) {
@@ -1045,6 +1143,7 @@ Single sensitive words do NOT make a message harmful. A question about sex, viol
                                     } : undefined
                                 });
                                 await latestHistory.save();
+                                resolvedSessionName = latestHistory.name || resolvedSessionName;
                             }
                         } else {
                             throw saveError;
@@ -1057,6 +1156,7 @@ Single sensitive words do NOT make a message harmful. A question about sex, viol
                     type: 'done',
                     content: fullResponse,
                     done: true,
+                    sessionName: resolvedSessionName || undefined,
                     recommendations: recommendations.length > 0 ? recommendations : undefined,
                     tokenUsage: completion?.usage ? {
                         promptTokens: completion.usage.prompt_tokens,
@@ -1083,41 +1183,18 @@ Single sensitive words do NOT make a message harmful. A question about sex, viol
             }
 
             // Save chat history
+            let resolvedSessionName = null;
             if (userId) {
                 try {
                     const chatHistory = await ChatHistory.findOrCreateSession(userId, currentSessionId);
 
                     // Auto-generate title if not present or is generic/short
-                    const isGenericName = !chatHistory.name ||
-                            /^(chat|new chat)(\s+\d+)?$/i.test(chatHistory.name.trim()) ||
-                            chatHistory.name.trim().length <= 3;
-
-                    if (isGenericName) {
-                        try {
-                            const titleResponse = await groq.chat.completions.create({
-                                messages: [
-                                    { role: "system", content: "Generate a very short, specific title (max 5 words) for a chat that starts with this user message. Do not use quotes." },
-                                    { role: "user", content: message }
-                                ],
-                                model: GROQ_MODEL,
-                                max_completion_tokens: 20,
-                                temperature: 0.5
-                            });
-                            const generatedTitle = titleResponse.choices[0]?.message?.content?.trim();
-
-                            if (generatedTitle && generatedTitle.length > 2) {
-                                chatHistory.name = generatedTitle.replace(/^"|"$/g, '');
-                                if (titleResponse.usage && userId) {
-                                    chatHistory.nonMessageTokens = (chatHistory.nonMessageTokens || 0) + (titleResponse.usage.total_tokens || 0);
-                                    updateUserAIUsage(userId, titleResponse.usage);
-                                }
-                                await chatHistory.save();
-                            }
-                        } catch (titleError) {
-                            console.error("Failed to auto-generate chat title (Standard):", titleError);
-                        }
-                    }
-
+                    resolvedSessionName = await autoGenerateChatTitle({
+                        chatHistory,
+                        userMessage: userDisplayContent || message,
+                        assistantMessage: responseText,
+                        userId
+                    });
 
                     // Check if the user message is already the last message to avoid duplicates
                     const lastMsg = chatHistory.messages[chatHistory.messages.length - 1];
@@ -1156,10 +1233,14 @@ Single sensitive words do NOT make a message harmful. A question about sex, viol
 
                     try {
                         await chatHistory.save();
+                        resolvedSessionName = chatHistory.name || resolvedSessionName;
                     } catch (saveError) {
                         if (saveError.name === 'VersionError') {
                             const latestHistory = await ChatHistory.findOne({ userId, sessionId: currentSessionId, isActive: true });
                             if (latestHistory) {
+                                if (chatHistory.name && isGenericSessionName(latestHistory.name)) {
+                                    latestHistory.name = chatHistory.name;
+                                }
                                 const lastLatestMsg = latestHistory.messages[latestHistory.messages.length - 1];
                                 const hasUserMsgLatest = lastLatestMsg && lastLatestMsg.role === 'user' && lastLatestMsg.content === userDisplayContent;
                                 if (!hasUserMsgLatest) {
@@ -1185,6 +1266,7 @@ Single sensitive words do NOT make a message harmful. A question about sex, viol
                                     } : undefined
                                 });
                                 await latestHistory.save();
+                                resolvedSessionName = latestHistory.name || resolvedSessionName;
                             }
                         }
                     }
@@ -1210,6 +1292,7 @@ Single sensitive words do NOT make a message harmful. A question about sex, viol
                     type: 'done',
                     content: responseText,
                     done: true,
+                    sessionName: resolvedSessionName || undefined,
                     recommendations: recommendations.length > 0 ? recommendations : undefined,
                     tokenUsage: completion?.usage ? {
                         promptTokens: completion.usage.prompt_tokens,
@@ -1223,6 +1306,7 @@ Single sensitive words do NOT make a message harmful. A question about sex, viol
                     success: true,
                     response: responseText,
                     sessionId: currentSessionId,
+                    sessionName: resolvedSessionName || undefined,
                     recommendations: recommendations.length > 0 ? recommendations : undefined,
                     tokenUsage: completion?.usage ? {
                         promptTokens: completion.usage.prompt_tokens,

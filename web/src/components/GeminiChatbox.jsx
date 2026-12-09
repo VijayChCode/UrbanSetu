@@ -573,25 +573,37 @@ const ScrollingThinkingTags = ({ isHeader = false, isDarkMode = false, isSchedul
     );
 };
 
+const isGenericChatName = (name) => {
+    if (!name || typeof name !== 'string') return true;
+    const trimmed = name.trim();
+    if (!trimmed || trimmed.length <= 1) return true;
+    return /^(chat|new chat|setuai)(\s+\d+)?$|^naming\.{0,3}$/i.test(trimmed);
+};
+
 const TypewriterText = ({ text, delay = 35, className = "" }) => {
     const [displayedText, setDisplayedText] = useState('');
-    const [currentIndex, setCurrentIndex] = useState(0);
 
     useEffect(() => {
+        if (!text) {
+            setDisplayedText('');
+            return;
+        }
+
+        let timer;
+        let i = 0;
         setDisplayedText('');
-        setCurrentIndex(0);
-    }, [text]);
 
-    useEffect(() => {
-        if (!text || currentIndex >= text.length) return;
+        const step = () => {
+            if (i < text.length) {
+                setDisplayedText(text.substring(0, i + 1));
+                i += 1;
+                timer = setTimeout(step, delay);
+            }
+        };
 
-        const timeout = setTimeout(() => {
-            setDisplayedText(prev => prev + text[currentIndex]);
-            setCurrentIndex(prev => prev + 1);
-        }, delay);
-
-        return () => clearTimeout(timeout);
-    }, [currentIndex, text, delay]);
+        step();
+        return () => clearTimeout(timer);
+    }, [text, delay]);
 
     return <span className={className}>{displayedText}</span>;
 };
@@ -4939,6 +4951,26 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
             imageCount: messageImages.length,
             tone: currentUser ? tone : 'neutral'
         });
+
+        const needsTitleGeneration = Boolean(currentUser && isGenericChatName(currentChatName));
+        let titleAppliedFromResponse = false;
+        let requestSucceeded = false;
+        if (needsTitleGeneration) {
+            setIsGeneratingTitle(true);
+        }
+
+        const applyReturnedSessionName = (returnedName, targetSessionId) => {
+            if (!returnedName || isGenericChatName(returnedName)) return false;
+            titleAppliedFromResponse = true;
+            setCurrentChatName(returnedName);
+            setIsGeneratingTitle(false);
+            setChatSessions(prev => prev.map(s =>
+                s.sessionId === targetSessionId ? { ...s, name: returnedName } : s
+            ));
+            loadChatSessions(false);
+            return true;
+        };
+
         try {
             const currentSessionId = getOrCreateSessionId();
             console.log('Sending message to AI:', aiPromptMessage, 'Session:', currentSessionId);
@@ -5032,6 +5064,10 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                             setSessionId(jsonData.sessionId);
                             localStorage.setItem('gemini_session_id', jsonData.sessionId);
                         }
+                        if (jsonData.sessionName) {
+                            applyReturnedSessionName(jsonData.sessionName, jsonData.sessionId || currentSessionId);
+                        }
+                        requestSucceeded = true;
                         fetchRateLimitStatus();
                         
                         // Show sent success check briefly
@@ -5113,6 +5149,10 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                                         streamingResponse = streamData.content;
                                         const recommendations = streamData.recommendations;
                                         const tokenUsage = streamData.tokenUsage;
+                                        if (streamData.sessionName) {
+                                            applyReturnedSessionName(streamData.sessionName, currentSessionId);
+                                        }
+                                        requestSucceeded = true;
 
                                         // Finalize the streaming message
                                         setMessages(prev => {
@@ -5163,6 +5203,10 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                                 streamingResponse = streamData.content;
                                 const recommendations = streamData.recommendations;
                                 const tokenUsage = streamData.tokenUsage;
+                                if (streamData.sessionName) {
+                                    applyReturnedSessionName(streamData.sessionName, currentSessionId);
+                                }
+                                requestSucceeded = true;
                                 // Finalize message...
                                 setMessages(prev => {
                                     const currentMessages = Array.isArray(prev) ? prev : [];
@@ -5299,6 +5343,10 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                         setSessionId(data.sessionId);
                         localStorage.setItem('gemini_session_id', data.sessionId);
                     }
+                    if (data.sessionName) {
+                        applyReturnedSessionName(data.sessionName, data.sessionId || currentSessionId);
+                    }
+                    requestSucceeded = true;
 
                     // Refresh rate limit status after successful request
                     fetchRateLimitStatus();
@@ -5325,6 +5373,10 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                         setSessionId(data.sessionId);
                         localStorage.setItem('gemini_session_id', data.sessionId);
                     }
+                    if (data.sessionName) {
+                        applyReturnedSessionName(data.sessionName, data.sessionId || currentSessionId);
+                    }
+                    requestSucceeded = true;
 
                     // Refresh rate limit status after successful request
                     fetchRateLimitStatus();
@@ -5458,39 +5510,35 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
             setIsCurrentRequestWebSearch(false);
             setIsCurrentRequestReport(false);
 
-            if (currentUser && messages.length <= 4 &&
-    (!currentChatName || /^(chat|new chat)(\s+\d+)?$/i.test(currentChatName.trim()))) {
+            if (needsTitleGeneration && requestSucceeded && !titleAppliedFromResponse) {
+                const activeTargetId = getOrCreateSessionId();
+                setTimeout(async () => {
+                    let titled = false;
 
-    setIsGeneratingTitle(true);
+                    for (let i = 0; i < 4; i++) {
+                        const sessions = await loadChatSessions(false);
+                        const session = sessions.find(s => s.sessionId === activeTargetId);
+                        const name = session?.name?.trim() || '';
 
-    setTimeout(async () => {
-        const id = getOrCreateSessionId();
-        let titled = false;
+                        if (!isGenericChatName(name)) {
+                            setCurrentChatName(name);
+                            setIsGeneratingTitle(false);
+                            titled = true;
+                            break;
+                        }
 
-        for (let i = 0; i < 5; i++) {
-            const sessions = await loadChatSessions(false);
-            const session = sessions.find(s => s.sessionId === id);
-            const name = session?.name?.trim() || '';
+                        if (i < 3) {
+                            await new Promise(resolve => setTimeout(resolve, 900));
+                        }
+                    }
 
-            const generic = !name ||
-                /^(chat|new chat)(\s+\d+)?$|^naming\.{0,3}$/i.test(name) ||
-                name.length <= 3;
-
-            if (!generic) {
-                titled = true;
-                break;
+                    if (!titled) {
+                        setIsGeneratingTitle(false);
+                    }
+                }, 400);
+            } else {
+                setIsGeneratingTitle(false);
             }
-
-            if (i < 4) {
-                await new Promise(resolve => setTimeout(resolve, 1000));
-            }
-        }
-
-        if (!titled) {
-            setIsGeneratingTitle(false);
-        }
-    }, 1000);
-}
         }
     };
 
@@ -6947,10 +6995,7 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                 const activeSession = sessions.find(s => s.sessionId === activeSessionId);
                 if (activeSession) {
                     setActiveSessionTokens(activeSession.totalTokens || 0);
-                    const isGeneric = !activeSession.name ||
-                        /^(chat|new chat)(\s+\d+)?$|^naming\.{0,3}$/i.test(activeSession.name.trim()) ||
-                        activeSession.name.trim().length <= 3;
-                    if (!isGeneric) {
+                    if (!isGenericChatName(activeSession.name)) {
                         if (activeSession.name !== currentChatName) {
                             setCurrentChatName(activeSession.name);
                         }
@@ -6995,8 +7040,9 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
 
                     // Set current chat name from the sessions list if available
                     const session = chatSessions.find(s => s.sessionId === sessionId);
-                    if (session && session.name && !/^Chat \d/i.test(session.name)) {
-                        setCurrentChatName(session.name);
+                    const resolvedName = data.data.name || session?.name || '';
+                    if (!isGenericChatName(resolvedName)) {
+                        setCurrentChatName(resolvedName);
                     } else {
                         setCurrentChatName('');
                     }
@@ -7079,32 +7125,36 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
         }
     };
 
-     const createNewSession = async () => {
+     const createNewSession = async ({ skipSaveCurrent = false, silent = false } = {}) => {
          if (!currentUser) {
              toast.info('Please log in to create new chat');
-             return;
+             return false;
          }
  
          setIsLoadingNewSession(true);
          try {
+             if (skipSaveCurrent) {
+                 abortControllerRef.current?.abort();
+                 setIsLoading(false);
+             } else {
+                 // Always save the current session to history before creating new one
+                 const currentSessionId = getOrCreateSessionId();
+                 if (messages.length > 0) {
+                     // Save current session to history
+                     const saveResponse = await authenticatedFetch(`${API_BASE_URL}/api/chat-history/session/${currentSessionId}`, {
+                         method: 'PUT',
+                         headers: {
+                             'Content-Type': 'application/json',
+                         },
+                         body: JSON.stringify({
+                             messages: messages,
+                             totalMessages: messages.length
+                         })
+                     });
  
-             // Always save the current session to history before creating new one
-             const currentSessionId = getOrCreateSessionId();
-             if (messages.length > 0) {
-                 // Save current session to history
-                 const saveResponse = await authenticatedFetch(`${API_BASE_URL}/api/chat-history/session/${currentSessionId}`, {
-                     method: 'PUT',
-                     headers: {
-                         'Content-Type': 'application/json',
-                     },
-                     body: JSON.stringify({
-                         messages: messages,
-                         totalMessages: messages.length
-                     })
-                 });
- 
-                 if (!saveResponse.ok) {
-                     console.error('Failed to save current chat');
+                     if (!saveResponse.ok) {
+                         console.error('Failed to save current chat');
+                     }
                  }
              }
  
@@ -7133,6 +7183,8 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                      setCurrentChatName('');
                      setDisplayedTitle('SetuAI');
                      setIsGeneratingTitle(false);
+                     setActiveSessionTokens(0);
+                     setHasChatError(false);
  
                      // Clear ratings for new session
                      setMessageRatings({});
@@ -7144,26 +7196,50 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                      // Refresh chat sessions
                      await loadChatSessions();
  
-                     toast.success('New chat created');
+                     if (!silent) {
+                         toast.success('New chat created');
+                     }
+                     return true;
                  }
-             } else {
+             }
+             if (skipSaveCurrent) {
+                 clearLocalChatHistory();
+                 setCurrentChatName('');
+                 setDisplayedTitle('SetuAI');
+                 setIsGeneratingTitle(false);
+                 setActiveSessionTokens(0);
+                 setHasChatError(false);
+                 setBookmarkedMessages([]);
+             } else if (!silent) {
                  toast.error('Failed to create new chat');
              }
+             return false;
          } catch (error) {
              console.error('Error creating new chat:', error);
-             toast.error('Failed to create new chat');
+             if (skipSaveCurrent) {
+                 clearLocalChatHistory();
+                 setCurrentChatName('');
+                 setDisplayedTitle('SetuAI');
+                 setIsGeneratingTitle(false);
+                 setActiveSessionTokens(0);
+                 setHasChatError(false);
+                 setBookmarkedMessages([]);
+             } else if (!silent) {
+                 toast.error('Failed to create new chat');
+             }
+             return false;
          } finally {
              setIsLoadingNewSession(false);
          }
      };
-    const deleteSession = async (sessionId) => {
+    const deleteSession = async (targetSessionId, { silentToast = false } = {}) => {
         if (!currentUser) {
             toast.error('Please log in to delete chats');
-            return;
+            return false;
         }
 
         try {
-            const response = await authenticatedFetch(`${API_BASE_URL}/api/gemini/sessions/${sessionId}`, {
+            const response = await authenticatedFetch(`${API_BASE_URL}/api/gemini/sessions/${targetSessionId}`, {
                 method: 'DELETE',
             });
 
@@ -7172,14 +7248,22 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                 if (data.success) {
                     // Refresh chat sessions
                     await loadChatSessions();
-                    toast.success('Chat deleted successfully');
+                    if (!silentToast) {
+                        toast.success('Chat deleted successfully');
+                    }
+                    return true;
                 }
-            } else {
+            }
+            if (!silentToast) {
                 toast.error('Failed to delete chat');
             }
+            return false;
         } catch (error) {
             console.error('Error deleting chat:', error);
-            toast.error('Failed to delete chat');
+            if (!silentToast) {
+                toast.error('Failed to delete chat');
+            }
+            return false;
         }
     };
 
@@ -9918,10 +10002,10 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                                 </div>
                                 <div class="leading-tight block max-w-full overflow-hidden">
                                     <div className="text-sm md:text-base font-bold truncate flex items-center gap-2">
-                                        {isGeneratingTitle && !displayedTitle ? (
+                                        {isGeneratingTitle && isGenericChatName(currentChatName) ? (
                                             <div className="flex items-center gap-2">
-                                                <div className="h-4 w-24 bg-white/20 rounded animate-pulse"></div>
-                                                <div className="h-4 w-12 bg-white/20 rounded animate-pulse"></div>
+                                                <div className="h-4 w-24 bg-white/25 rounded animate-pulse"></div>
+                                                <span className="text-[10px] text-white/85 font-bold uppercase tracking-wider animate-pulse">Naming...</span>
                                             </div>
                                         ) : (
                                             <>
@@ -13227,10 +13311,10 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                                             setIsDeleting(true);
                                             try {
                                                 await authenticatedFetch(`${API_BASE_URL}/api/gemini/sessions`, { method: 'DELETE' });
-                                                await createNewSession();
-                                                await loadChatSessions();
+                                                await createNewSession({ skipSaveCurrent: true, silent: true });
                                                 toast.success('All chats deleted');
                                                 setShowHistory(false);
+                                                setOpenHistoryMenuSessionId(null);
                                             } catch (e) {
                                                 toast.error('Failed to delete all chats');
                                             } finally {
@@ -13256,10 +13340,28 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                                         <button disabled={isDeleting} onClick={async () => {
                                             setIsDeleting(true);
                                             try {
-                                                for (const id of selectedHistoryIds) { await deleteSession(id); }
+                                                const activeSessionId = getOrCreateSessionId();
+                                                let deletedActive = false;
+                                                let anyDeleted = false;
+                                                for (const id of selectedHistoryIds) {
+                                                    const ok = await deleteSession(id, { silentToast: true });
+                                                    if (ok) {
+                                                        anyDeleted = true;
+                                                        if (id === activeSessionId) deletedActive = true;
+                                                    }
+                                                }
                                                 setSelectedHistoryIds([]);
-                                                await loadChatSessions();
-                                                toast.success('Selected chats deleted');
+                                                if (deletedActive) {
+                                                    await createNewSession({ skipSaveCurrent: true, silent: true });
+                                                    setShowHistory(false);
+                                                    setOpenHistoryMenuSessionId(null);
+                                                    toast.success('Selected chats deleted. Started a new chat.');
+                                                } else if (anyDeleted) {
+                                                    await loadChatSessions();
+                                                    toast.success('Selected chats deleted');
+                                                } else {
+                                                    toast.error('Failed to delete selected chats');
+                                                }
                                             } catch (e) {
                                                 toast.error('Failed to delete selected chats');
                                             } finally {
@@ -13285,9 +13387,22 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                                         <button disabled={isDeleting} onClick={async () => {
                                             setIsDeleting(true);
                                             try {
-                                                if (deleteTargetSessionId) { await deleteSession(deleteTargetSessionId); }
-                                                await loadChatSessions();
-                                                toast.success('Chat deleted');
+                                                const activeSessionId = getOrCreateSessionId();
+                                                const isDeletingActive = deleteTargetSessionId === activeSessionId;
+                                                const deleted = deleteTargetSessionId
+                                                    ? await deleteSession(deleteTargetSessionId, { silentToast: true })
+                                                    : false;
+
+                                                if (deleted && isDeletingActive) {
+                                                    await createNewSession({ skipSaveCurrent: true, silent: true });
+                                                    setShowHistory(false);
+                                                    toast.success('Chat deleted. Started a new chat.');
+                                                } else if (deleted) {
+                                                    await loadChatSessions();
+                                                    toast.success('Chat deleted');
+                                                } else {
+                                                    toast.error('Failed to delete chat');
+                                                }
                                             } catch (e) {
                                                 toast.error('Failed to delete chat');
                                             } finally {
@@ -13329,6 +13444,9 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                                                     headers: { 'Content-Type': 'application/json' },
                                                     body: JSON.stringify({ name })
                                                 });
+                                                if (renameTargetSessionId === getOrCreateSessionId()) {
+                                                    setCurrentChatName(isGenericChatName(name) ? '' : name);
+                                                }
                                                 await loadChatSessions();
                                                 toast.success('Chat renamed');
                                             } catch {
