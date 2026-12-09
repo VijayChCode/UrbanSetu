@@ -197,10 +197,15 @@ const InvestmentTools = () => {
     setSavedCalculations(updated);
     localStorage.setItem('investmentCalculations', JSON.stringify(updated));
 
-    // Try to save to backend
+    // Try to save to backend (map display labels to CalculationHistory schema enum values)
     try {
+      const calculationTypeMap = {
+        'ROI Calculator': 'ROI',
+        'Mortgage Calculator': 'Mortgage',
+        'Portfolio Property Added': 'Portfolio',
+      };
       const calculationData = {
-        calculationType: type,
+        calculationType: calculationTypeMap[type] || type,
         inputData: data,
         resultData: result,
         location: {

@@ -4,6 +4,18 @@ import { verifyToken } from '../utils/verify.js';
 
 const router = express.Router();
 
+const CALCULATION_TYPE_ALIASES = {
+  'ROI Calculator': 'ROI',
+  'Mortgage Calculator': 'Mortgage',
+  'Portfolio Property Added': 'Portfolio',
+};
+
+const normalizeCalculationType = (type) => {
+  if (!type || typeof type !== 'string') return type;
+  const trimmed = type.trim();
+  return CALCULATION_TYPE_ALIASES[trimmed] || trimmed;
+};
+
 // Get user's calculation history
 router.get('/history', verifyToken, async (req, res) => {
   try {
@@ -14,7 +26,7 @@ router.get('/history', verifyToken, async (req, res) => {
     
     const query = { userId };
     if (calculationType) {
-      query.calculationType = calculationType;
+      query.calculationType = normalizeCalculationType(calculationType);
     }
     
     const [calculations, totalCount] = await Promise.all([
@@ -59,10 +71,11 @@ router.post('/save', verifyToken, async (req, res) => {
     } = req.body;
     
     const userId = req.user.id;
-    
+    const normalizedType = normalizeCalculationType(calculationType);
+
     const calculation = new CalculationHistory({
       userId,
-      calculationType,
+      calculationType: normalizedType,
       inputData,
       resultData,
       propertyId,
