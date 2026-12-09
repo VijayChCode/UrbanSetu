@@ -35,10 +35,23 @@ export const updateSocketToken = (newToken) => {
   }
 };
 
-// Current session id (from cookie or redux payload)
+// Current session id (from cookie, localStorage, or access token JWT payload)
 function getSessionId() {
   const match = document.cookie.split('; ').find(row => row.startsWith('session_id='));
-  return match ? decodeURIComponent(match.split('=')[1]) : null;
+  if (match) {
+    const cookieVal = decodeURIComponent(match.split('=')[1]);
+    if (cookieVal) return cookieVal;
+  }
+  try {
+    const stored = localStorage.getItem('sessionId');
+    if (stored) return stored;
+    const token = localStorage.getItem('accessToken');
+    if (token && token.includes('.')) {
+      const payload = JSON.parse(atob(token.split('.')[1]));
+      if (payload?.sessionId) return payload.sessionId;
+    }
+  } catch (_) { }
+  return null;
 }
 
 function registerSessionRoom() {
@@ -154,7 +167,7 @@ socket.on('forceLogout', ({ reason }) => {
 
 // Targeted force logout for a specific session (fallback if session room isn't joined)
 socket.on('forceLogoutSession', ({ sessionId, reason }) => {
-  const current = (document.cookie.split('; ').find(r => r.startsWith('session_id='))?.split('=')[1]) || null;
+  const current = getSessionId();
   if (current && sessionId && current === sessionId) {
     console.log('[Socket] Targeted force logout for this session:', reason);
     try { localStorage.removeItem('accessToken'); localStorage.removeItem('sessionId'); clearAllSentinelData(); } catch (_) { }

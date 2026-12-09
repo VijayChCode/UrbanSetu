@@ -60,8 +60,21 @@ export const generateTokenPair = (payload) => {
     };
 };
 
+// Set readable session_id cookie aligned with refresh token lifetime (90 days)
+export const setSessionIdCookie = (res, sessionId) => {
+    if (!sessionId) return;
+    const isProduction = process.env.NODE_ENV === 'production' || process.env.RENDER;
+    res.cookie('session_id', sessionId, {
+        httpOnly: false,
+        secure: isProduction,
+        sameSite: isProduction ? 'none' : 'lax',
+        maxAge: REFRESH_TOKEN_MAX_AGE,
+        path: '/'
+    });
+};
+
 // Set secure cookies
-export const setSecureCookies = (res, accessToken, refreshToken) => {
+export const setSecureCookies = (res, accessToken, refreshToken, sessionId = null) => {
     const isProduction = process.env.NODE_ENV === 'production' || process.env.RENDER;
     const cookieOptions = {
         httpOnly: true,
@@ -81,6 +94,10 @@ export const setSecureCookies = (res, accessToken, refreshToken) => {
         ...cookieOptions,
         maxAge: REFRESH_TOKEN_MAX_AGE
     });
+
+    if (sessionId) {
+        setSessionIdCookie(res, sessionId);
+    }
 };
 
 // Clear all auth cookies
@@ -95,5 +112,10 @@ export const clearAuthCookies = (res) => {
 
     res.clearCookie('access_token', cookieOptions);
     res.clearCookie('refresh_token', cookieOptions);
-    res.clearCookie('session_id', cookieOptions);
+    res.clearCookie('session_id', {
+        httpOnly: false,
+        secure: isProduction,
+        sameSite: isProduction ? 'none' : 'lax',
+        path: '/'
+    });
 };

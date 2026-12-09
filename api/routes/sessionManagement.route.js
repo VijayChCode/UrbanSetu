@@ -1,5 +1,6 @@
 import express from 'express';
 import { verifyToken } from '../utils/verify.js';
+import { setSessionIdCookie } from '../utils/jwtUtils.js';
 import {
   getUserActiveSessions,
   revokeSessionFromDB,
@@ -22,16 +23,20 @@ router.get('/my-sessions', verifyToken, async (req, res, next) => {
     const userId = req.user._id;
     const sessions = await getUserActiveSessions(userId);
 
-    // Mark current session
-    const currentSessionId = req.headers['x-session-id'] || req.cookies.session_id;
+    // Mark current session (verified JWT req.sessionId is authoritative even if cookie expired)
+    const currentSessionId = req.sessionId || req.headers['x-session-id'] || req.cookies.session_id;
+    if (!req.cookies.session_id && currentSessionId) {
+      setSessionIdCookie(res, currentSessionId);
+    }
     const sessionsWithCurrent = sessions.map(session => ({
       ...session,
-      isCurrent: session.sessionId === currentSessionId
+      isCurrent: Boolean(currentSessionId && session.sessionId === currentSessionId)
     }));
 
     res.json({
       success: true,
       sessions: sessionsWithCurrent,
+      currentSessionId: currentSessionId || null,
       sessionLimit: req.user.role === 'user' ? 5 : req.user.role === 'admin' ? 2 : 1
     });
   } catch (error) {
@@ -92,7 +97,7 @@ router.post('/revoke-session', verifyToken, async (req, res, next) => {
 router.post('/revoke-all-sessions', verifyToken, async (req, res, next) => {
   try {
     const userId = req.user._id;
-    const currentSessionId = req.headers['x-session-id'] || req.cookies.session_id;
+    const currentSessionId = req.sessionId || req.headers['x-session-id'] || req.cookies.session_id;
     const { count: sessionCount, revokedSessionIds } = await revokeAllOtherUserSessionsFromDB(userId, currentSessionId, req.app.get('io'));
 
     // Fetch user for email
@@ -556,7 +561,7 @@ router.delete('/admin/audit-logs', verifyToken, async (req, res, next) => {
 router.post('/update-activity', verifyToken, async (req, res, next) => {
   try {
     const userId = req.user._id;
-    const sessionId = req.headers['x-session-id'] || req.cookies.session_id;
+    const sessionId = req.sessionId || req.headers['x-session-id'] || req.cookies.session_id;
 
     if (sessionId) {
       await updateSessionActivityInDB(userId, sessionId);

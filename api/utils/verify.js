@@ -96,6 +96,7 @@ export const verifyToken = async (req, res, next) => {
     }
 
     req.user = user;
+    req.sessionId = decoded.sessionId;
     next();
   } catch (error) {
     if (error.name === 'JsonWebTokenError') {
@@ -167,6 +168,7 @@ export const optionalAuth = async (req, res, next) => {
       path: '/'
     });
     req.user = user;
+    req.sessionId = decoded.sessionId;
     console.log('optionalAuth - User authenticated:', { id: user._id, role: user.role, email: user.email });
     next();
   } catch (error) {

@@ -9,9 +9,39 @@ export const getAuthToken = () => {
   return localStorage.getItem("accessToken");
 };
 
+export const getSessionId = () => {
+  try {
+    const stored = localStorage.getItem("sessionId");
+    if (stored) return stored;
+
+    if (typeof document !== 'undefined') {
+      const match = document.cookie.split('; ').find((row) => row.startsWith('session_id='));
+      if (match) {
+        const fromCookie = decodeURIComponent(match.split('=')[1]);
+        if (fromCookie) {
+          localStorage.setItem("sessionId", fromCookie);
+          return fromCookie;
+        }
+      }
+    }
+
+    const token = getAuthToken();
+    if (token && token.includes('.')) {
+      const payload = JSON.parse(atob(token.split('.')[1]));
+      if (payload?.sessionId) {
+        localStorage.setItem("sessionId", payload.sessionId);
+        return payload.sessionId;
+      }
+    }
+  } catch {
+    // Ignore malformed cookies or tokens
+  }
+  return null;
+};
+
 export const createAuthenticatedFetchOptions = (options = {}) => {
   const token = getAuthToken();
-  const sessionId = localStorage.getItem("sessionId");
+  const sessionId = getSessionId();
 
   return {
     ...options,
@@ -45,6 +75,9 @@ export const refreshAccessToken = async () => {
         // Save rotated refresh token so the old one doesn't get reused
         if (data.refreshToken) {
           localStorage.setItem("refreshToken", data.refreshToken);
+        }
+        if (data.sessionId) {
+          localStorage.setItem("sessionId", data.sessionId);
         }
         return data.token;
       }

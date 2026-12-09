@@ -9,10 +9,10 @@ export const getActiveSessions = async (req, res, next) => {
         const sessions = getUserSessions(userId);
         
         // Mark current session
-        const currentSessionId = req.cookies.session_id;
+        const currentSessionId = req.sessionId || req.headers['x-session-id'] || req.cookies.session_id;
         const sessionsWithCurrent = sessions.map(session => ({
             ...session,
-            isCurrent: session.sessionId === currentSessionId
+            isCurrent: Boolean(currentSessionId && session.sessionId === currentSessionId)
         }));
         
         res.status(200).json({
@@ -59,7 +59,7 @@ export const revokeSessionById = async (req, res, next) => {
 export const revokeAllOtherSessions = async (req, res, next) => {
     try {
         const userId = req.user._id;
-        const currentSessionId = req.cookies.session_id;
+        const currentSessionId = req.sessionId || req.headers['x-session-id'] || req.cookies.session_id;
         
         const sessions = getUserSessions(userId);
         const otherSessions = sessions.filter(s => s.sessionId !== currentSessionId);
@@ -84,7 +84,7 @@ export const revokeAllOtherSessions = async (req, res, next) => {
 // Update session activity (called on each request)
 export const updateActivity = async (req, res, next) => {
     try {
-        const sessionId = req.cookies.session_id;
+        const sessionId = req.sessionId || req.headers['x-session-id'] || req.cookies.session_id;
         if (sessionId) {
             updateSessionActivity(sessionId);
         }

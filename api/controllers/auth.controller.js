@@ -5,7 +5,7 @@ import crypto from 'crypto';
 import { errorHandler } from "../utils/error.js";
 import jwt from 'jsonwebtoken'
 import { generateOTP, sendSignupOTPEmail, sendLoginOTPEmail, sendPasswordResetSuccessEmail, sendPasswordChangeSuccessEmail, sendWelcomeEmail, sendReferralBonusEmail, sendReferredWelcomeEmail } from "../utils/emailService.js";
-import { generateTokenPair, setSecureCookies, clearAuthCookies, verifyRefreshToken, generateAccessToken } from "../utils/jwtUtils.js";
+import { generateTokenPair, setSecureCookies, setSessionIdCookie, clearAuthCookies, verifyRefreshToken, generateAccessToken } from "../utils/jwtUtils.js";
 import { trackFailedAttempt, clearFailedAttempts, logSecurityEvent, sendAdminAlert, isAccountLocked, checkSuspiciousSignup, getAccountLockRemainingMs } from "../middleware/security.js";
 import {
     createEnhancedSession,
@@ -428,14 +428,8 @@ export const SignIn = async (req, res, next) => {
         // Generate token pair with sessionId
         const { accessToken, refreshToken } = generateTokenPair({ id: validUser._id, sessionId: session.sessionId });
 
-        // Set secure cookies
-        setSecureCookies(res, accessToken, refreshToken);
-        res.cookie('session_id', session.sessionId, {
-            httpOnly: false,
-            secure: true,
-            sameSite: 'none',
-            path: '/'
-        });
+        // Set secure cookies (including 90d session_id cookie)
+        setSecureCookies(res, accessToken, refreshToken, session.sessionId);
 
         // Respond immediately with JSON payload (unblocking frontend client)
         res.status(200).json({
@@ -619,14 +613,8 @@ export const Google = async (req, res, next) => {
             // Generate token pair with sessionId
             const { accessToken, refreshToken } = generateTokenPair({ id: validUser._id, sessionId: session.sessionId });
 
-            // Set secure cookies
-            setSecureCookies(res, accessToken, refreshToken);
-            res.cookie('session_id', session.sessionId, {
-                httpOnly: false,
-                secure: true,
-                sameSite: 'none',
-                path: '/'
-            });
+            // Set secure cookies (including 90d session_id cookie)
+            setSecureCookies(res, accessToken, refreshToken, session.sessionId);
 
             // Respond immediately with JSON payload (unblocking frontend client)
             res.status(200).json({
@@ -902,15 +890,8 @@ export const Google = async (req, res, next) => {
             // Enforce role-based session limits
             await enforceSessionLimits(newUser._id, newUser.role, req.app.get('io'));
 
-            // Set secure cookies
-            setSecureCookies(res, accessToken, refreshToken);
-            // Expose session id for cross-origin
-            res.cookie('session_id', session.sessionId, {
-                httpOnly: false,
-                secure: true,
-                sameSite: 'none',
-                path: '/'
-            });
+            // Set secure cookies & expose 90d session id for cross-origin
+            setSecureCookies(res, accessToken, refreshToken, session.sessionId);
 
             // Log session action (Audit Log)
             await logSessionAction(
@@ -1136,8 +1117,8 @@ export const verifyAuth = async (req, res, next) => {
                     sessionId: refreshDecoded.sessionId
                 });
 
-                // Set new cookies
-                setSecureCookies(res, newAccessToken, newRefreshToken);
+                // Set new cookies (and keep session_id cookie alive across browser restarts)
+                setSecureCookies(res, newAccessToken, newRefreshToken, refreshDecoded.sessionId);
 
                 // Sliding window: extend session expiry by 90 days on every successful refresh
                 User.findOneAndUpdate(
@@ -1146,7 +1127,10 @@ export const verifyAuth = async (req, res, next) => {
                 ).catch(err => console.error('Session renewal error:', err));
 
                 // Return sanitized user data (strip sensitive fields)
-                return res.status(200).json(sanitizeUserForVerify(user));
+                return res.status(200).json({
+                    ...sanitizeUserForVerify(user),
+                    sessionId: refreshDecoded.sessionId
+                });
 
             } catch (refreshError) {
                 // Both tokens failed
@@ -1164,8 +1148,16 @@ export const verifyAuth = async (req, res, next) => {
             return res.status(200).json({ authenticated: false, message: "User not found" });
         }
 
+        // Heal missing session_id cookie when access token has a valid sessionId
+        if (!req.cookies.session_id && decoded.sessionId) {
+            setSessionIdCookie(res, decoded.sessionId);
+        }
+
         // Return sanitized user data (strip sensitive fields)
-        res.status(200).json(sanitizeUserForVerify(user));
+        res.status(200).json({
+            ...sanitizeUserForVerify(user),
+            ...(decoded.sessionId ? { sessionId: decoded.sessionId } : {})
+        });
     } catch (error) {
         // Fallback error handler
         return res.status(200).json({ authenticated: false, message: "Authentication failed" });
@@ -1815,8 +1807,8 @@ export const verifyLoginOTP = async (req, res, next) => {
         // Clear OTP from store
         loginOtpStore.delete(emailLower);
 
-        // Set secure cookies
-        setSecureCookies(res, accessToken, refreshToken);
+        // Set secure cookies (including 90d session_id cookie)
+        setSecureCookies(res, accessToken, refreshToken, session.sessionId);
 
         // Respond immediately with JSON payload (unblocking frontend client)
         res.status(200).json({
@@ -2075,7 +2067,7 @@ export const RefreshToken = async (req, res, next) => {
             sessionId: decoded.sessionId
         });
 
-        setSecureCookies(res, newAccessToken, newRefreshToken);
+        setSecureCookies(res, newAccessToken, newRefreshToken, decoded.sessionId);
 
         // Sliding window: extend session expiry by 90 days on every successful refresh
         User.findOneAndUpdate(
@@ -2085,7 +2077,8 @@ export const RefreshToken = async (req, res, next) => {
 
         res.status(200).json({
             token: newAccessToken,
-            refreshToken: newRefreshToken
+            refreshToken: newRefreshToken,
+            sessionId: decoded.sessionId
         });
 
     } catch (error) {
