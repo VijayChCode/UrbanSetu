@@ -483,71 +483,71 @@ const DeviceManagement = () => {
               sessions.map((session) => {
                 const isCurrentSession = Boolean(session.isCurrent || (currentSessionId && session.sessionId === currentSessionId));
                 return (
-                <div
-                  key={session.sessionId}
-                  className={`px-6 py-6 transition-colors duration-200 ${isCurrentSession ? 'bg-blue-50/30 dark:bg-blue-900/10' : 'hover:bg-gray-50 dark:hover:bg-gray-700/50'}`}
-                >
-                  <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-                    <div className="flex items-start gap-5">
-                      <div className={`flex-shrink-0 p-4 rounded-xl ${isCurrentSession ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400' : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400'}`}>
-                        {getDeviceIcon(session.device)}
+                  <div
+                    key={session.sessionId}
+                    className={`px-6 py-6 transition-colors duration-200 ${isCurrentSession ? 'bg-blue-50/30 dark:bg-blue-900/10' : 'hover:bg-gray-50 dark:hover:bg-gray-700/50'}`}
+                  >
+                    <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+                      <div className="flex items-start gap-5">
+                        <div className={`flex-shrink-0 p-4 rounded-xl ${isCurrentSession ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400' : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400'}`}>
+                          {getDeviceIcon(session.device)}
+                        </div>
+
+                        <div className="flex-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2 mb-1">
+                            <h3 className="text-base font-bold text-gray-900 dark:text-white">
+                              {session.device}
+                            </h3>
+                            {isCurrentSession && (
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300 border border-green-200 dark:border-green-800 shadow-sm">
+                                <span className="w-1.5 h-1.5 bg-green-500 rounded-full mr-1.5 animate-pulse"></span>
+                                Current Session
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-1 mt-2 text-sm text-gray-500 dark:text-gray-400">
+                            <div className="flex items-center gap-2">
+                              <FaGlobe className="text-gray-400 dark:text-gray-500 text-xs" />
+                              <span>{session.ip} • {session.location || 'Unknown Location'}</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <FaClock className="text-gray-400 dark:text-gray-500 text-xs" />
+                              <span>Last active: {formatDate(session.lastActive)}</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <FaCalendarAlt className="text-gray-400 dark:text-gray-500 text-xs" />
+                              <span>Signed in: {formatDate(session.loginTime)}</span>
+                            </div>
+                          </div>
+                        </div>
                       </div>
 
-                      <div className="flex-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2 mb-1">
-                          <h3 className="text-base font-bold text-gray-900 dark:text-white">
-                            {session.device}
-                          </h3>
-                          {isCurrentSession && (
-                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300 border border-green-200 dark:border-green-800 shadow-sm">
-                              <span className="w-1.5 h-1.5 bg-green-500 rounded-full mr-1.5 animate-pulse"></span>
-                              Current Device
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-1 mt-2 text-sm text-gray-500 dark:text-gray-400">
-                          <div className="flex items-center gap-2">
-                            <FaGlobe className="text-gray-400 dark:text-gray-500 text-xs" />
-                            <span>{session.ip} • {session.location || 'Unknown Location'}</span>
+                      <div className="flex-shrink-0 w-full md:w-auto pl-16 md:pl-0">
+                        {!isCurrentSession && (
+                          <button
+                            onClick={() => setSessionToRevoke(session.sessionId)}
+                            disabled={revokingSession === session.sessionId}
+                            className="w-full md:w-auto inline-flex items-center justify-center px-4 py-2 border border-gray-200 dark:border-gray-600 shadow-sm text-sm font-medium rounded-lg text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600 hover:text-red-600 dark:hover:text-red-400 hover:border-red-200 dark:hover:border-red-900 focus:outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            {revokingSession === session.sessionId ? (
+                              <>
+                                <UrbanSetuSpinner size="sm" className="mr-2" />
+                                Revoking...
+                              </>
+                            ) : (
+                              'Revoke Access'
+                            )}
+                          </button>
+                        )}
+                        {isCurrentSession && (
+                          <div className="text-sm text-green-600 dark:text-green-400 font-medium flex items-center gap-1 bg-green-50 dark:bg-green-900/20 px-3 py-1.5 rounded-lg border border-green-100 dark:border-green-800">
+                            <FaCheckCircle /> Active Now
                           </div>
-                          <div className="flex items-center gap-2">
-                            <FaClock className="text-gray-400 dark:text-gray-500 text-xs" />
-                            <span>Last active: {formatDate(session.lastActive)}</span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <FaCalendarAlt className="text-gray-400 dark:text-gray-500 text-xs" />
-                            <span>Signed in: {formatDate(session.loginTime)}</span>
-                          </div>
-                        </div>
+                        )}
                       </div>
-                    </div>
-
-                    <div className="flex-shrink-0 w-full md:w-auto pl-16 md:pl-0">
-                      {!isCurrentSession && (
-                        <button
-                          onClick={() => setSessionToRevoke(session.sessionId)}
-                          disabled={revokingSession === session.sessionId}
-                          className="w-full md:w-auto inline-flex items-center justify-center px-4 py-2 border border-gray-200 dark:border-gray-600 shadow-sm text-sm font-medium rounded-lg text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600 hover:text-red-600 dark:hover:text-red-400 hover:border-red-200 dark:hover:border-red-900 focus:outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          {revokingSession === session.sessionId ? (
-                            <>
-                              <UrbanSetuSpinner size="sm" className="mr-2" />
-                              Revoking...
-                            </>
-                          ) : (
-                            'Revoke Access'
-                          )}
-                        </button>
-                      )}
-                      {isCurrentSession && (
-                        <div className="text-sm text-green-600 dark:text-green-400 font-medium flex items-center gap-1 bg-green-50 dark:bg-green-900/20 px-3 py-1.5 rounded-lg border border-green-100 dark:border-green-800">
-                          <FaCheckCircle /> Active Now
-                        </div>
-                      )}
                     </div>
                   </div>
-                </div>
                 );
               })
             )}

@@ -293,7 +293,7 @@ connectToMongoDB().then(() => {
   initializeTrendingEmailScheduler();
   startReferralReminderScheduler();
   initializeYearInReviewScheduler();
-  initializeTermsUpdateScheduler();
+  initializeTermsUpdateScheduler(() => app.get('io'));
   startCoinExpiryScheduler();
   startMonthlyLeaderboardScheduler();
   // Initialize Cloudinary multi-account pool and start monthly reset scheduler

@@ -66,6 +66,7 @@ import { useSoundEffects } from './components/SoundEffects';
 import RoutePlannerAdmin from './pages/RoutePlannerAdmin';
 import MediaPreviewGlobal from './components/MediaPreviewGlobal';
 import GlobalReminderListener from './components/GlobalReminderListener';
+import PolicyConsentGate from './components/PolicyConsentGate';
 
 // Lazy load all pages
 const PublicHome = lazy(() => import('./pages/PublicHome'));
@@ -338,9 +339,9 @@ function normalizeRoute(path, role) {
 
   // List of base routes that have public-facing versions
   const publicBases = [
-    "about", "blogs", "blog", "guides", "guide", "faqs", "search", "terms", "privacy", 
-    "cookie-policy", "listing", "home", "contact", "setuai", "ai", "community-guidelines", 
-    "community", "help-center", "agents", "market-trends", "error-codes", "view", "download", 
+    "about", "blogs", "blog", "guides", "guide", "faqs", "search", "terms", "privacy",
+    "cookie-policy", "listing", "home", "contact", "setuai", "ai", "community-guidelines",
+    "community", "help-center", "agents", "market-trends", "error-codes", "view", "download",
     "updates", "status"
   ];
 
@@ -584,7 +585,7 @@ function AppRoutes({ bootstrapped, upcomingConfig }) {
   const isYearPath = location.pathname.includes('/year/');
   const hideHeaderRoutes = ["/appointments"];
 
-  const shouldHideFooter = 
+  const shouldHideFooter =
     isYearPath ||
     ['/sign-in', '/sign-up', '/forgot-password', '/user/change-password', '/admin/change-password', '/account-conflict'].some(path => location.pathname.startsWith(path)) ||
     location.pathname === '/community' ||
@@ -661,7 +662,7 @@ function AppRoutes({ bootstrapped, upcomingConfig }) {
         if (isTransfer) {
           try {
             syncSettingsFromUser(data);
-          } catch (e) {}
+          } catch (e) { }
           reconnectSocket();
 
           if (hasSessionConflict) {
@@ -759,12 +760,12 @@ function AppRoutes({ bootstrapped, upcomingConfig }) {
                       existingEmail = user?.currentUser?.email || '';
                     }
                   }
-                } catch (e) {}
+                } catch (e) { }
 
                 // If user IDs/emails differ, ask for confirmation
                 const transferPayload = JSON.parse(atob(transferToken.split('.')[1]));
                 const isDifferentUser = (existingId && transferPayload.id && existingId !== transferPayload.id) ||
-                                        (existingEmail && data.email && existingEmail.toLowerCase() !== data.email.toLowerCase());
+                  (existingEmail && data.email && existingEmail.toLowerCase() !== data.email.toLowerCase());
 
                 if (isDifferentUser) {
                   // Conflict! Set pending transfer and flag to render page + modal
@@ -837,7 +838,7 @@ function AppRoutes({ bootstrapped, upcomingConfig }) {
       localStorage.removeItem('sessionId');
       localStorage.removeItem('refreshToken');
       localStorage.setItem('logout', Date.now().toString());
-      
+
       document.cookie = 'access_token=; Max-Age=0; path=/; SameSite=None; Secure';
       document.cookie = 'refresh_token=; Max-Age=0; path=/; SameSite=None; Secure';
       document.cookie = 'session_id=; Max-Age=0; path=/; SameSite=None; Secure';
@@ -1296,7 +1297,7 @@ function AppRoutes({ bootstrapped, upcomingConfig }) {
               </p>
             </div>
           </div>
-          <button 
+          <button
             onClick={handleDismissBanner}
             className="absolute right-2 top-2 sm:top-1/2 sm:-translate-y-1/2 text-amber-300 hover:text-white transition-colors duration-200 p-1 hover:bg-white/10 rounded-full shrink-0"
             title="Dismiss notice"
@@ -1347,7 +1348,7 @@ function AppRoutes({ bootstrapped, upcomingConfig }) {
             </div>
 
             <h2 className="text-2xl font-black text-white mb-3">Switch Session?</h2>
-            
+
             <p className="text-slate-400 text-sm leading-relaxed mb-6">
               A session transfer was requested from a backup server. You are already logged in on this device.
             </p>
@@ -1405,6 +1406,7 @@ function AppRoutes({ bootstrapped, upcomingConfig }) {
         </div>
       )}
       <CookieConsent />
+      <PolicyConsentGate sessionChecked={sessionChecked} />
       <VisitorTracker />
       <GoogleOneTap />
       <SitemapNav />
@@ -1427,7 +1429,7 @@ function AppRoutes({ bootstrapped, upcomingConfig }) {
             <Route path="/help-center/article/:slug" element={<ArticleViewRedirect />} />
             <Route path="/error-codes" element={currentUser ? <Navigate to={(currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? "/admin/error-codes" : "/user/error-codes"} /> : <ErrorCodes />} />
             <Route path="/reminders" element={currentUser ? <Navigate to={(currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? "/admin/reminders" : "/user/reminders"} /> : <Navigate to="/sign-in?redirect=/reminders" />} />
-            <Route path="/" element={<PublicHome bootstrapped={bootstrapped} sessionChecked={sessionChecked} />} />
+            <Route path="/" element={<PublicHome bootstrap ped={bootstrapped} sessionChecked={sessionChecked} />} />
             <Route path="/home" element={<PublicHome bootstrapped={bootstrapped} sessionChecked={sessionChecked} />} />
             <Route path="/about" element={currentUser ? <Navigate to="/user/about" /> : <PublicAbout bootstrapped={bootstrapped} sessionChecked={sessionChecked} />} />
             <Route path="/blogs" element={currentUser ? <Navigate to="/user/blogs" /> : <PublicBlogs bootstrapped={bootstrapped} sessionChecked={sessionChecked} />} />

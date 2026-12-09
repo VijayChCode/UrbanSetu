@@ -33,6 +33,7 @@ import Route from "../models/Route.js";
 import CalculationHistory from "../models/calculationHistory.model.js";
 import Subscription from "../models/subscription.model.js";
 import VisitorLog from "../models/visitorLog.model.js";
+import { evaluateUserPolicyStatus, recordPolicyAcceptance } from "../utils/policyConsent.js";
 import { getDeviceInfo } from "../utils/sessionManager.js";
 
 
@@ -1529,6 +1530,65 @@ export const toggleUserSubscription = async (req, res, next) => {
             success: true,
             message: `User subscription ${isSubscribed ? 'enabled' : 'disabled'} successfully`,
             user
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// Get current user's Terms & Privacy policy acceptance status
+export const getPolicyStatus = async (req, res, next) => {
+    try {
+        const user = await User.findById(req.user.id).select('annualTermsSent quarterlyTermsSent policyConsent role createdAt');
+        if (!user) {
+            return next(errorHandler(404, 'User not found'));
+        }
+
+        const policyStatus = evaluateUserPolicyStatus(user);
+        res.status(200).json({
+            success: true,
+            policyConsent: user.policyConsent || null,
+            policyStatus
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// Record user's acceptance of updated Annual / Quarterly Terms & Privacy Policy
+export const acceptPolicyUpdate = async (req, res, next) => {
+    try {
+        const { version } = req.body || {};
+        const result = await recordPolicyAcceptance(req.user.id, { version, req });
+
+        if (result.notFound) {
+            return next(errorHandler(404, 'User not found'));
+        }
+        if (result.invalidVersion) {
+            return next(errorHandler(400, 'Invalid or missing policy version'));
+        }
+
+        try {
+            await AuditLog.create({
+                userId: req.user.id,
+                action: 'policy_consent_accepted',
+                details: {
+                    version: result.policyConsent?.lastAcceptedVersion,
+                    type: result.policyConsent?.lastAcceptedType,
+                    alreadyAccepted: result.alreadyAccepted
+                },
+                ip: req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip,
+                userAgent: req.get('User-Agent')
+            });
+        } catch (auditErr) {
+            console.warn('Policy consent audit log warning:', auditErr?.message);
+        }
+
+        res.status(200).json({
+            success: true,
+            alreadyAccepted: result.alreadyAccepted,
+            policyConsent: result.policyConsent,
+            policyStatus: result.policyStatus
         });
     } catch (error) {
         next(error);

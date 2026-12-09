@@ -1,5 +1,5 @@
 import express from 'express'
-import { test, updateUser, deleteUser, getUserListings, getUserSummary, getUserByEmail, changePassword, getApprovedAdmins, transferDefaultAdminRights, deleteUserAfterTransfer, verifyPassword, getAllUsersForAutocomplete, getUserByEmailForAssignment, checkEmailAvailability, checkMobileAvailability, exportData, searchUsers, downloadExportData, unsubscribeUser, toggleUserSubscription, submitUnsubscribeReason, verifyUnsubscribeToken } from '../controllers/user.controller.js'
+import { test, updateUser, deleteUser, getUserListings, getUserSummary, getUserByEmail, changePassword, getApprovedAdmins, transferDefaultAdminRights, deleteUserAfterTransfer, verifyPassword, getAllUsersForAutocomplete, getUserByEmailForAssignment, checkEmailAvailability, checkMobileAvailability, exportData, searchUsers, downloadExportData, unsubscribeUser, toggleUserSubscription, submitUnsubscribeReason, verifyUnsubscribeToken, getPolicyStatus, acceptPolicyUpdate } from '../controllers/user.controller.js'
 
 import { verifyToken } from '../utils/verify.js'
 import { dataExportRateLimit } from '../middleware/rateLimiter.js'
@@ -264,6 +264,10 @@ router.get('/count', async (req, res) => {
   }
 });
 
+
+// Terms & Privacy periodic consent routes
+router.get("/policy-status", verifyToken, getPolicyStatus);
+router.post("/accept-policy", verifyToken, acceptPolicyUpdate);
 
 // Admin Search Route
 router.get("/search", verifyToken, searchUsers);

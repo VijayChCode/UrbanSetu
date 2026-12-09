@@ -338,6 +338,47 @@ const userSchema = new mongoose.Schema({
     type: [String], // Array of quarter keys (e.g., '2026-Q1') for Quarterly Terms updates
     default: []
   },
+  policyConsent: {
+    lastAcceptedVersion: {
+      type: String,
+      default: null
+    },
+    lastAcceptedType: {
+      type: String,
+      enum: ['annual', 'quarterly', 'initial', null],
+      default: null
+    },
+    lastAcceptedAt: {
+      type: Date,
+      default: null
+    },
+    acceptedVersions: [
+      {
+        _id: false,
+        version: {
+          type: String,
+          required: true
+        },
+        type: {
+          type: String,
+          enum: ['annual', 'quarterly', 'initial'],
+          required: true
+        },
+        acceptedAt: {
+          type: Date,
+          default: Date.now
+        },
+        ip: {
+          type: String,
+          default: null
+        },
+        userAgent: {
+          type: String,
+          default: null
+        }
+      }
+    ]
+  },
   festivalGreetingsSent: [{
     year: Number,
     festivalId: String,

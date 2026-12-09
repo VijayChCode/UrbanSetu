@@ -6,6 +6,7 @@ import { errorHandler } from "../utils/error.js";
 import jwt from 'jsonwebtoken'
 import { generateOTP, sendSignupOTPEmail, sendLoginOTPEmail, sendPasswordResetSuccessEmail, sendPasswordChangeSuccessEmail, sendWelcomeEmail, sendReferralBonusEmail, sendReferredWelcomeEmail } from "../utils/emailService.js";
 import { generateTokenPair, setSecureCookies, setSessionIdCookie, clearAuthCookies, verifyRefreshToken, generateAccessToken } from "../utils/jwtUtils.js";
+import { buildInitialPolicyConsent, evaluateUserPolicyStatus } from "../utils/policyConsent.js";
 import { trackFailedAttempt, clearFailedAttempts, logSecurityEvent, sendAdminAlert, isAccountLocked, checkSuspiciousSignup, getAccountLockRemainingMs } from "../middleware/security.js";
 import {
     createEnhancedSession,
@@ -210,6 +211,8 @@ export const SignUp = async (req, res, next) => {
             }
         }
 
+        const initialPolicyConsent = buildInitialPolicyConsent(req);
+
         const newUser = new User({
             username,
             email: emailLower,
@@ -218,7 +221,8 @@ export const SignUp = async (req, res, next) => {
             address: address ? address.trim() : undefined,
             role,
             adminApprovalStatus,
-            'gamification.referredBy': resolvedReferredBy
+            'gamification.referredBy': resolvedReferredBy,
+            ...(initialPolicyConsent ? { policyConsent: initialPolicyConsent } : {})
         })
 
         await newUser.save();
@@ -445,6 +449,8 @@ export const SignIn = async (req, res, next) => {
             address: validUser.address,
             gender: validUser.gender,
             settings: validUser.settings,
+            policyConsent: validUser.policyConsent || null,
+            policyStatus: evaluateUserPolicyStatus(validUser),
             token: accessToken,
             refreshToken,
             sessionId: session.sessionId,
@@ -630,6 +636,8 @@ export const Google = async (req, res, next) => {
                 address: validUser.address,
                 gender: validUser.gender,
                 settings: validUser.settings,
+                policyConsent: validUser.policyConsent || null,
+                policyStatus: evaluateUserPolicyStatus(validUser),
                 token: accessToken,
                 refreshToken,
                 sessionId: session.sessionId,
@@ -960,6 +968,8 @@ export const Google = async (req, res, next) => {
                 address: newUser.address,
                 gender: newUser.gender,
                 settings: newUser.settings,
+                policyConsent: newUser.policyConsent || null,
+                policyStatus: evaluateUserPolicyStatus(newUser),
                 token: accessToken, // Keep for backward compatibility
                 refreshToken, // Send for cross-domain storage
                 isNewUser: true,
@@ -1210,6 +1220,8 @@ function sanitizeUserForVerify(user) {
             activeContractsAsTenant: userObj.rentalProfile?.activeContractsAsTenant ?? 0,
             verifiedLandlord: userObj.rentalProfile?.verifiedLandlord ?? false,
         },
+        policyConsent: userObj.policyConsent || null,
+        policyStatus: evaluateUserPolicyStatus(userObj),
     };
 }
 
@@ -1828,6 +1840,8 @@ export const verifyLoginOTP = async (req, res, next) => {
             address: user.address,
             gender: user.gender,
             settings: user.settings,
+            policyConsent: user.policyConsent || null,
+            policyStatus: evaluateUserPolicyStatus(user),
             username: user.username,
             email: user.email
         });

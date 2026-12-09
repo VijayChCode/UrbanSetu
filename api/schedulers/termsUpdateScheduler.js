@@ -1,6 +1,7 @@
 import cron from 'node-cron';
 import User from '../models/user.model.js';
 import { sendAnnualTermsUpdateEmail, sendQuarterlyTermsUpdateEmail } from '../utils/emailService.js';
+import { buildAnnualCycle, buildQuarterlyCycle } from '../utils/policyConsent.js';
 
 let isAnnualBatchRunning = false;
 let isQuarterlyBatchRunning = false;
@@ -22,7 +23,7 @@ export const getQuarterInfo = (date = new Date()) => {
  * Sends Annual Terms & Conditions update emails in batches to active users
  * who have not yet received the notice for the specified year.
  */
-export const sendAnnualTermsUpdateBatch = async (year = new Date().getFullYear(), limit = 100) => {
+export const sendAnnualTermsUpdateBatch = async (year = new Date().getFullYear(), limit = 100, io = null) => {
     if (isAnnualBatchRunning) {
         console.log(`[TermsUpdate] Annual batch already in progress for ${year}, skipping overlapping run.`);
         return { skipped: true };
@@ -56,6 +57,13 @@ export const sendAnnualTermsUpdateBatch = async (year = new Date().getFullYear()
                         { _id: user._id },
                         { $addToSet: { annualTermsSent: year } }
                     );
+                    if (io) {
+                        const cycle = buildAnnualCycle(year);
+                        io.to(user._id.toString()).emit('policyUpdateRequired', {
+                            version: cycle?.version || `annual-${year}`,
+                            type: 'annual'
+                        });
+                    }
                     successCount++;
                     await new Promise((resolve) => setTimeout(resolve, 500));
                 } else {
@@ -83,8 +91,9 @@ export const sendAnnualTermsUpdateBatch = async (year = new Date().getFullYear()
  * who have not yet received the notice for the given quarterKey (e.g. '2026-Q1').
  */
 export const sendQuarterlyTermsUpdateBatch = async (
-    { quarterLabel, quarterKey, year } = getQuarterInfo(),
-    limit = 100
+    { quarterNumber, quarterLabel, quarterKey, year } = getQuarterInfo(),
+    limit = 100,
+    io = null
 ) => {
     if (isQuarterlyBatchRunning) {
         console.log(`[TermsUpdate] Quarterly batch already in progress for ${quarterKey}, skipping overlapping run.`);
@@ -119,6 +128,14 @@ export const sendQuarterlyTermsUpdateBatch = async (
                         { _id: user._id },
                         { $addToSet: { quarterlyTermsSent: quarterKey } }
                     );
+                    if (io) {
+                        const parsedQ = quarterNumber || parseInt(String(quarterLabel || '').replace('Q', ''), 10);
+                        const cycle = buildQuarterlyCycle(year, parsedQ);
+                        io.to(user._id.toString()).emit('policyUpdateRequired', {
+                            version: cycle?.version || `quarterly-${quarterKey}`,
+                            type: 'quarterly'
+                        });
+                    }
                     successCount++;
                     await new Promise((resolve) => setTimeout(resolve, 500));
                 } else {
@@ -145,14 +162,14 @@ export const sendQuarterlyTermsUpdateBatch = async (
  * Initializes automated Annual (December 15-17) and Quarterly (Jan/Apr/Jul/Oct 5-7)
  * Terms & Conditions update schedulers.
  */
-export const initializeTermsUpdateScheduler = () => {
+export const initializeTermsUpdateScheduler = (getIo = null) => {
     // Annual Terms & Conditions update: runs hourly across 3 days in December (Dec 15, 16, 17)
     // Multi-day hourly batching + per-user annualTermsSent tracking guarantees full coverage without duplicates.
     cron.schedule(
         '15 * 15-17 12 *',
         async () => {
             const currentYear = new Date().getFullYear();
-            await sendAnnualTermsUpdateBatch(currentYear);
+            await sendAnnualTermsUpdateBatch(currentYear, 100, typeof getIo === 'function' ? getIo() : null);
         },
         {
             scheduled: true,
@@ -165,7 +182,7 @@ export const initializeTermsUpdateScheduler = () => {
         '30 * 5-7 1,4,7,10 *',
         async () => {
             const quarterInfo = getQuarterInfo(new Date());
-            await sendQuarterlyTermsUpdateBatch(quarterInfo);
+            await sendQuarterlyTermsUpdateBatch(quarterInfo, 100, typeof getIo === 'function' ? getIo() : null);
         },
         {
             scheduled: true,
