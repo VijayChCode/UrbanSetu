@@ -412,7 +412,7 @@ export default function Watchlist() {
     });
 
   if (loading) {
-    return <SavedPropertiesSkeleton />;
+    return <SavedPropertiesSkeleton variant="watchlist" />;
   }
 
 

@@ -339,7 +339,7 @@ const WishList = () => {
   };
 
   if (loading) {
-    return <SavedPropertiesSkeleton />;
+    return <SavedPropertiesSkeleton variant="wishlist" />;
   }
 
   return (

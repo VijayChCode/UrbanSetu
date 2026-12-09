@@ -5,6 +5,7 @@ import { authenticatedFetch } from '../../utils/csrf';
 import { helpCategories } from '../../utils/helpCategories';
 import ConfirmationModal from '../../components/ConfirmationModal';
 import { usePageTitle } from '../../hooks/usePageTitle';
+import { AdminHelpCenterRowsSkeleton, AdminHelpCenterStatusBar } from '../../components/skeletons/HelpCenterSkeleton';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
@@ -246,6 +247,7 @@ const AdminHelpCenter = () => {
 
             {/* Table */}
             <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm overflow-hidden border border-gray-100 dark:border-gray-700">
+                {loading && <AdminHelpCenterStatusBar />}
                 <div className="overflow-x-auto">
                     <table className="w-full text-left">
                         <thead className="bg-gray-50 dark:bg-gray-700/50 text-gray-600 dark:text-gray-300 uppercase text-xs font-semibold">
@@ -259,7 +261,7 @@ const AdminHelpCenter = () => {
                         </thead>
                         <tbody key={currentPage} className="divide-y divide-gray-100 dark:divide-gray-700">
                             {loading ? (
-                                <tr><td colSpan="5" className="text-center py-8">Loading...</td></tr>
+                                <AdminHelpCenterRowsSkeleton rows={5} />
                             ) : filteredArticles.length > 0 ? (
                                 paginatedArticles.map((article, index) => (
                                     <tr 

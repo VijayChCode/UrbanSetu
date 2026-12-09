@@ -605,7 +605,7 @@ const PublicGuides = () => {
     };
 
     if (loading && guides.length === 0 && featuredGuides.length === 0) {
-        return <PublicBlogsSkeleton />;
+        return <PublicBlogsSkeleton variant="guides" />;
     }
 
     return (

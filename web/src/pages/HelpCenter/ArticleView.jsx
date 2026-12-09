@@ -9,6 +9,7 @@ import { authenticatedFetch } from '../../utils/auth';
 import { getErrorCode } from '../../utils/errorRegistry';
 import SEO from '../../components/SEO';
 import GuestSignInModal from '../../components/GuestSignInModal';
+import { ArticleViewSkeleton } from '../../components/skeletons/HelpCenterSkeleton';
 
 const ArticleView = () => {
     const { currentUser } = useSelector((state) => state.user);
@@ -84,36 +85,7 @@ const ArticleView = () => {
     };
 
     if (loading) {
-        return (
-            <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-12 px-4 sm:px-6 lg:px-8 transition-colors duration-300">
-                <div className="max-w-4xl mx-auto animate-pulse">
-                    {/* Back Link Skeleton */}
-                    <div className="h-4 w-32 bg-gray-200 dark:bg-gray-700 rounded mb-6"></div>
-
-                    <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
-                        <div className="p-8 sm:p-12">
-                            {/* Title Skeleton */}
-                            <div className="h-10 bg-gray-200 dark:bg-gray-700 rounded w-3/4 mb-6"></div>
-
-                            {/* Meta Row Skeleton */}
-                            <div className="flex gap-4 mb-8">
-                                <div className="h-6 w-24 bg-gray-200 dark:bg-gray-700 rounded-full"></div>
-                                <div className="h-6 w-32 bg-gray-200 dark:bg-gray-700 rounded"></div>
-                            </div>
-
-                            {/* Content Skeleton - Multiple lines */}
-                            <div className="space-y-4">
-                                <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-full"></div>
-                                <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-full"></div>
-                                <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-5/6"></div>
-                                <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-full"></div>
-                                <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-4/5"></div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        );
+        return <ArticleViewSkeleton />;
     }
 
     if (error || !article) {
