@@ -1,10 +1,10 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
     FaHome, FaCity, FaHeart, FaStar, FaCoins, FaRocket, FaFlag,
-    FaChevronRight, FaChevronLeft, FaShareAlt, FaChartLine, FaUsers,
+    FaShareAlt, FaChartLine, FaUsers,
     FaShieldAlt, FaDownload, FaCalendarAlt, FaBuilding, FaMagic,
     FaFire, FaStamp, FaHandshake, FaTimes, FaCloud,
     FaComments, FaTools, FaCalculator, FaPenNib, FaTruck,
@@ -36,11 +36,17 @@ const YearInReview = ({ isAdmin = false }) => {
     const [isShareOpen, setIsShareOpen] = useState(false);
     const [error, setError] = useState(null);
     const [isMuted, setIsMuted] = useState(false);
+    const [isHolding, setIsHolding] = useState(false);
+    const [slideProgress, setSlideProgress] = useState(0);
     const flashbackRef = useRef(null);
     const audioRef = useRef(null);
     const isMutedRef = useRef(false);
     const hasAttemptedFullscreenRef = useRef(false);
     const fullscreenBlockedRef = useRef(false);
+    const holdTimerRef = useRef(null);
+    const isHoldingRef = useRef(false);
+    const suppressNextClickRef = useRef(false);
+    const cachedShareUrlsRef = useRef({});
 
     useEffect(() => {
         const fetchData = async () => {
@@ -117,11 +123,55 @@ const YearInReview = ({ isAdmin = false }) => {
         isMutedRef.current = isMuted;
         if (audioRef.current) {
             audioRef.current.muted = isMuted;
-            if (!isMuted && audioRef.current.paused) {
+            if (!isMuted && !isHoldingRef.current && audioRef.current.paused) {
                 audioRef.current.play().catch(() => {});
             }
         }
     }, [isMuted]);
+
+    // Hold-to-pause audio & slide progress handlers
+    const endHold = useCallback(() => {
+        if (holdTimerRef.current) {
+            clearTimeout(holdTimerRef.current);
+            holdTimerRef.current = null;
+        }
+        if (isHoldingRef.current) {
+            isHoldingRef.current = false;
+            setIsHolding(false);
+            if (audioRef.current && !isMutedRef.current && audioRef.current.paused) {
+                audioRef.current.play().catch(() => {});
+            }
+        }
+    }, []);
+
+    const handleHoldStart = (e) => {
+        if (!isReviewAvailable || isShareOpen) return;
+        if (e.button !== undefined && e.button !== 0) return;
+        if (e.target.closest('button, a, input, [role="button"]')) return;
+
+        if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+        holdTimerRef.current = setTimeout(() => {
+            holdTimerRef.current = null;
+            isHoldingRef.current = true;
+            suppressNextClickRef.current = true;
+            setIsHolding(true);
+            if (audioRef.current && !audioRef.current.paused) {
+                audioRef.current.pause();
+            }
+        }, 140);
+    };
+
+    useEffect(() => {
+        window.addEventListener('pointerup', endHold);
+        window.addEventListener('pointercancel', endHold);
+        window.addEventListener('blur', endHold);
+        return () => {
+            window.removeEventListener('pointerup', endHold);
+            window.removeEventListener('pointercancel', endHold);
+            window.removeEventListener('blur', endHold);
+            if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+        };
+    }, [endHold]);
 
     // Auto-play background melody when flashback is available
     useEffect(() => {
@@ -427,6 +477,10 @@ const YearInReview = ({ isAdmin = false }) => {
     const slides = Object.entries(slideContent).map(([key, val]) => ({ id: key, ...val }));
 
     const nextSlide = () => {
+        if (suppressNextClickRef.current) {
+            suppressNextClickRef.current = false;
+            return;
+        }
         if (fullscreenBlockedRef.current) {
             fullscreenBlockedRef.current = false;
             requestReviewFullscreen();
@@ -435,12 +489,51 @@ const YearInReview = ({ isAdmin = false }) => {
     };
 
     const prevSlide = () => {
+        if (suppressNextClickRef.current) {
+            suppressNextClickRef.current = false;
+            return;
+        }
         if (fullscreenBlockedRef.current) {
             fullscreenBlockedRef.current = false;
             requestReviewFullscreen();
         }
         setCurrentSlide(prev => (prev > 0 ? prev - 1 : prev));
     };
+
+    // Reset slide progress when slide changes
+    useEffect(() => {
+        setSlideProgress(0);
+    }, [currentSlide]);
+
+    // Controlled slide auto-advance timer (freezes while holding, downloading, uploading, or sharing)
+    useEffect(() => {
+        if (!isReviewAvailable || isHolding || isDownloading || isUploading || isShareOpen) return;
+
+        const slideDurationMs = 6000;
+        const tickMs = 50;
+        const step = (tickMs / slideDurationMs) * 100;
+
+        const interval = setInterval(() => {
+            setSlideProgress(prev => Math.min(100, prev + step));
+        }, tickMs);
+
+        return () => clearInterval(interval);
+    }, [isReviewAvailable, isHolding, isDownloading, isUploading, isShareOpen, currentSlide]);
+
+    // Advance slide cleanly when progress reaches 100%
+    useEffect(() => {
+        if (
+            slideProgress >= 100 &&
+            isReviewAvailable &&
+            !isHolding &&
+            !isDownloading &&
+            !isUploading &&
+            !isShareOpen &&
+            currentSlide < slides.length - 1
+        ) {
+            setCurrentSlide(prev => (prev < slides.length - 1 ? prev + 1 : prev));
+        }
+    }, [slideProgress, isReviewAvailable, isHolding, isDownloading, isUploading, isShareOpen, currentSlide, slides.length]);
 
     const toggleMute = (e) => {
         e?.stopPropagation();
@@ -469,6 +562,17 @@ const YearInReview = ({ isAdmin = false }) => {
     const handleShare = async (e) => {
         e?.stopPropagation();
         if (!flashbackRef.current || isUploading) return;
+
+        const slideKey = `${year}_${currentData?.id || currentSlide}`;
+        const cachedEmbedUrl = cachedShareUrlsRef.current[slideKey];
+        if (cachedEmbedUrl) {
+            setShareUrl(cachedEmbedUrl);
+            setIsShareOpen(true);
+            return;
+        }
+
+        const shareTitle = `${currentUser?.username ? `${currentUser.username}'s ` : ''}UrbanSetu ${year} Flashback`;
+
         setIsUploading(true);
         setShareUrl('');
         try {
@@ -485,19 +589,37 @@ const YearInReview = ({ isAdmin = false }) => {
             const res = await authenticatedFetch(`${API_BASE_URL}/api/year-in-review/upload`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ image: base64Image, year }),
+                body: JSON.stringify({ image: base64Image, year, title: shareTitle }),
             });
 
             const json = await res.json();
-            if (res.ok && json?.imageUrl) {
-                setShareUrl(json.imageUrl);
+            if (res.ok && json?.token) {
+                const embedUrl = `${window.location.origin}/i/${json.token}`;
+                cachedShareUrlsRef.current[slideKey] = embedUrl;
+                setShareUrl(embedUrl);
+            } else if (res.ok && json?.imageUrl) {
+                const shareRes = await authenticatedFetch(`${API_BASE_URL}/api/image/share`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ imageUrl: json.imageUrl, title: shareTitle })
+                });
+                const shareJson = await shareRes.json().catch(() => ({}));
+                if (shareRes.ok && shareJson?.token) {
+                    const embedUrl = `${window.location.origin}/i/${shareJson.token}`;
+                    cachedShareUrlsRef.current[slideKey] = embedUrl;
+                    setShareUrl(embedUrl);
+                } else {
+                    toast.error('Failed to generate embed share link.');
+                    setShareUrl(null);
+                }
             } else {
-                toast.error('Cloudinary upload failed. Sharing direct link instead.');
-                setShareUrl(window.location.href);
+                toast.error('Failed to upload flashback image.');
+                setShareUrl(null);
             }
         } catch (error) {
             console.error('Share upload failed:', error);
-            setShareUrl(window.location.href);
+            toast.error('Failed to generate share link. Please try again.');
+            setShareUrl(null);
             setIsShareOpen(true);
         } finally {
             setIsUploading(false);
@@ -583,7 +705,13 @@ const YearInReview = ({ isAdmin = false }) => {
     }
 
     return (
-        <div ref={flashbackRef} className={`fixed inset-0 z-[1000] bg-gradient-to-br ${currentData.color} text-white flex flex-col overflow-hidden transition-all duration-1000 font-inter`}>
+        <div
+            ref={flashbackRef}
+            onPointerDown={handleHoldStart}
+            onPointerUp={endHold}
+            onPointerCancel={endHold}
+            className={`fixed inset-0 z-[1000] bg-gradient-to-br ${currentData.color} text-white flex flex-col overflow-hidden transition-all duration-1000 font-inter select-none`}
+        >
             {/* Dynamic Background Effects */}
             <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none">
                 <motion.div
@@ -607,12 +735,9 @@ const YearInReview = ({ isAdmin = false }) => {
             <div data-html2canvas-ignore="true" className="absolute top-0 left-0 right-0 p-4 flex gap-1 z-50">
                 {slides.map((_, idx) => (
                     <div key={idx} className="h-1.5 flex-1 bg-white/10 rounded-full overflow-hidden backdrop-blur-md">
-                        <motion.div
-                            className="h-full bg-white shadow-[0_0_15px_rgba(255,255,255,0.6)]"
-                            initial={{ width: "0%" }}
-                            animate={{ width: idx < currentSlide ? "100%" : (idx === currentSlide ? "100%" : "0%") }}
-                            transition={{ duration: idx === currentSlide ? 6 : 0.4, ease: "linear" }}
-                            onAnimationComplete={() => { if (idx === currentSlide && !isDownloading && !isUploading && !isShareOpen) nextSlide(); }}
+                        <div
+                            className="h-full bg-white shadow-[0_0_15px_rgba(255,255,255,0.6)] transition-[width] duration-75 ease-linear"
+                            style={{ width: idx < currentSlide ? '100%' : idx === currentSlide ? `${slideProgress}%` : '0%' }}
                         />
                     </div>
                 ))}
@@ -623,32 +748,6 @@ const YearInReview = ({ isAdmin = false }) => {
                 <div className="w-[30%] h-full cursor-left-arrow pointer-events-auto" onClick={prevSlide} />
                 <div className="w-[70%] h-full cursor-right-arrow pointer-events-auto" onClick={nextSlide} />
             </div>
-
-            {/* Laptop / Desktop Clickable Side Arrows */}
-            {currentSlide > 0 && (
-                <button
-                    type="button"
-                    data-html2canvas-ignore="true"
-                    onClick={(e) => { e.stopPropagation(); prevSlide(); }}
-                    aria-label="Previous slide"
-                    title="Previous slide (Left Arrow)"
-                    className="hidden md:flex fixed left-5 top-1/2 -translate-y-1/2 z-[55] w-11 h-11 rounded-full bg-white/10 hover:bg-white/25 border border-white/15 backdrop-blur-xl items-center justify-center text-white/85 hover:text-white transition-all hover:scale-110 active:scale-95 shadow-lg"
-                >
-                    <FaChevronLeft className="text-base -ml-0.5" />
-                </button>
-            )}
-            {currentSlide < slides.length - 1 && (
-                <button
-                    type="button"
-                    data-html2canvas-ignore="true"
-                    onClick={(e) => { e.stopPropagation(); nextSlide(); }}
-                    aria-label="Next slide"
-                    title="Next slide (Right Arrow)"
-                    className="hidden md:flex fixed right-5 top-1/2 -translate-y-1/2 z-[55] w-11 h-11 rounded-full bg-white/10 hover:bg-white/25 border border-white/15 backdrop-blur-xl items-center justify-center text-white/85 hover:text-white transition-all hover:scale-110 active:scale-95 shadow-lg"
-                >
-                    <FaChevronRight className="text-base ml-0.5" />
-                </button>
-            )}
 
             {/* Branding Overlay - Premium Style */}
             <div className="absolute inset-0 z-10 flex items-center justify-center opacity-[0.03] pointer-events-none select-none">
@@ -661,7 +760,14 @@ const YearInReview = ({ isAdmin = false }) => {
                     <div className="w-9 h-9 sm:w-10 sm:h-10 bg-white/10 backdrop-blur-xl border border-white/20 rounded-xl flex items-center justify-center shrink-0">
                         <span className="font-black text-xs text-white">US</span>
                     </div>
-                    <span className="font-black tracking-[0.2em] text-[10px] sm:text-xs uppercase opacity-70 truncate">UrbanSetu</span>
+                    <div className="flex flex-col leading-tight min-w-0">
+                        <span className="font-black tracking-[0.2em] text-[10px] sm:text-xs uppercase opacity-75 truncate">UrbanSetu</span>
+                        {currentUser?.username && (
+                            <span className="text-[11px] sm:text-xs font-semibold text-white/90 truncate max-w-[140px] sm:max-w-[220px]">
+                                {currentUser.username}
+                            </span>
+                        )}
+                    </div>
                 </div>
                 <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto shrink-0">
                     <button
@@ -772,10 +878,12 @@ const YearInReview = ({ isAdmin = false }) => {
                 </AnimatePresence>
             </div>
 
-            {/* Footer / Brand Indicator */}
-            <div data-html2canvas-ignore="true" className="absolute bottom-10 left-0 right-0 flex justify-center items-center flex-col gap-2 z-50">
-                <p className="text-[10px] font-black tracking-widest uppercase opacity-20">Verified Story • {year}</p>
-                <div className="flex gap-1.5">
+            {/* Footer / User Attribution (included in shared/downloaded images) */}
+            <div className="absolute bottom-10 left-0 right-0 flex justify-center items-center flex-col gap-2 z-50 pointer-events-none">
+                <p className="text-[10px] font-black tracking-widest uppercase opacity-40 px-4 text-center">
+                    {currentUser?.username ? `${currentUser.username} • ` : ''}Verified Story • {year}
+                </p>
+                <div data-html2canvas-ignore="true" className="flex gap-1.5">
                     {slides.map((_, idx) => (
                         <div key={idx} className={`h-1 rounded-full transition-all duration-500 ${idx === currentSlide ? 'bg-indigo-400 w-10' : 'bg-white/10 w-2'}`} />
                     ))}
