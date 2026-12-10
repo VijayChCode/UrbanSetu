@@ -2,12 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { useSelector } from 'react-redux';
 import { useNavigate, Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { FaCreditCard, FaSearch, FaTimes, FaCheckCircle, FaClock, FaTimesCircle, FaHome, FaUser, FaMoneyBillWave, FaCheck, FaBan, FaDownload, FaFile, FaSync } from 'react-icons/fa';
+import { FaCreditCard, FaSearch, FaTimes, FaCheckCircle, FaClock, FaTimesCircle, FaHome, FaUser, FaMoneyBillWave, FaCheck, FaBan, FaDownload, FaFile, FaSync, FaExternalLinkAlt } from 'react-icons/fa';
 import UrbanSetuSpinner from '../components/UrbanSetuSpinner';
 import { usePageTitle } from '../hooks/usePageTitle';
 import LoanStatusDisplay from '../components/loans/LoanStatusDisplay';
 import AdminRentalLoansSkeleton from '../components/skeletons/AdminRentalLoansSkeleton';
 import { authenticatedFetch } from '../utils/auth';
+import { socket } from '../utils/socket';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
@@ -17,7 +18,9 @@ const STATUS_COLORS = {
   disbursed: 'bg-green-100 text-green-700 border-green-200 dark:bg-green-900/30 dark:text-green-300 dark:border-green-800',
   rejected: 'bg-red-100 text-red-700 border-red-200 dark:bg-red-900/30 dark:text-red-300 dark:border-red-800',
   repaid: 'bg-purple-100 text-purple-700 border-purple-200 dark:bg-purple-900/30 dark:text-purple-300 dark:border-purple-800',
-  defaulted: 'bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-900/30 dark:text-orange-300 dark:border-orange-800'
+  defaulted: 'bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-900/30 dark:text-orange-300 dark:border-orange-800',
+  settled: 'bg-teal-100 text-teal-700 border-teal-200 dark:bg-teal-900/30 dark:text-teal-300 dark:border-teal-800',
+  written_off: 'bg-gray-200 text-gray-800 border-gray-300 dark:bg-gray-700 dark:text-gray-200 dark:border-gray-600'
 };
 
 const STATUS_LABELS = {
@@ -26,7 +29,9 @@ const STATUS_LABELS = {
   disbursed: 'Disbursed',
   rejected: 'Rejected',
   repaid: 'Repaid',
-  defaulted: 'Defaulted'
+  defaulted: 'Defaulted',
+  settled: 'Settled',
+  written_off: 'Written Off'
 };
 
 const LOAN_TYPE_LABELS = {
@@ -94,6 +99,37 @@ export default function AdminRentalLoans() {
     if (loans.length === 0) {
       fetchAllLoans();
     }
+
+    const handleLoanSync = (payload) => {
+      if (!payload) return;
+      const updatedLoan = payload.loan || payload;
+      if (updatedLoan?._id) {
+        setLoans((prev) => prev.map((l) => (l._id === updatedLoan._id ? updatedLoan : l)));
+        setSelectedLoan((prev) => (prev?._id === updatedLoan._id ? updatedLoan : prev));
+      } else {
+        fetchAllLoans(false);
+      }
+    };
+
+    const handleUserSuspended = (payload) => {
+      const targetUserId = payload?.userId;
+      if (!targetUserId) return;
+      setLoans((prev) =>
+        prev.map((l) =>
+          (l.userId?._id === targetUserId || l.userId === targetUserId)
+            ? { ...l, userId: typeof l.userId === 'object' ? { ...l.userId, status: 'suspended' } : l.userId }
+            : l
+        )
+      );
+    };
+
+    socket.on('rentalLoanUpdated', handleLoanSync);
+    socket.on('account_suspended', handleUserSuspended);
+
+    return () => {
+      socket.off('rentalLoanUpdated', handleLoanSync);
+      socket.off('account_suspended', handleUserSuspended);
+    };
   }, [currentUser, navigate]);
 
   const fetchAllLoans = async (showLoading = true) => {
@@ -318,9 +354,15 @@ export default function AdminRentalLoans() {
         setShowWriteOffModal(false);
         setWriteOffNotes('');
         setWriteOffAmount('');
-        fetchAllLoans();
+        if (data.loan?._id) {
+          setLoans((prev) => prev.map((l) => (l._id === data.loan._id ? data.loan : l)));
+          if (selectedLoan?._id === data.loan._id) {
+            setSelectedLoan(data.loan);
+          }
+        }
+        await fetchAllLoans(false);
       } else {
-        toast.error(data.message);
+        toast.error(data.message || 'Failed to update loan');
       }
     } catch (error) {
       console.error(error);
@@ -339,10 +381,31 @@ export default function AdminRentalLoans() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        toast.success(data.message);
+        toast.success(data.message || 'User suspended successfully');
+        const blockedUserId = data.user?._id || selectedLoan.userId?._id || selectedLoan.userId;
+        if (blockedUserId) {
+          setLoans((prev) =>
+            prev.map((l) =>
+              (l.userId?._id === blockedUserId || l.userId === blockedUserId)
+                ? {
+                    ...l,
+                    userId: typeof l.userId === 'object'
+                      ? { ...l.userId, status: 'suspended', suspendedAt: data.user?.suspendedAt || new Date().toISOString() }
+                      : l.userId
+                  }
+                : l
+            )
+          );
+          setSelectedLoan((prev) =>
+            prev?._id === selectedLoan._id && typeof prev.userId === 'object'
+              ? { ...prev, userId: { ...prev.userId, status: 'suspended', suspendedAt: data.user?.suspendedAt || new Date().toISOString() } }
+              : prev
+          );
+        }
         setShowBlockUserModal(false);
+        await fetchAllLoans(false);
       } else {
-        toast.error(data.message);
+        toast.error(data.message || 'Failed to block user');
       }
     } catch (error) {
       console.error(error);
@@ -488,6 +551,8 @@ export default function AdminRentalLoans() {
               <option value="rejected">Rejected</option>
               <option value="repaid">Repaid</option>
               <option value="defaulted">Defaulted</option>
+              <option value="settled">Settled</option>
+              <option value="written_off">Written Off</option>
             </select>
             <select
               value={loanTypeFilter}
@@ -643,15 +708,27 @@ export default function AdminRentalLoans() {
                           >
                             <FaMoneyBillWave /> Settle/Write-off
                           </button>
-                          <button
-                            onClick={() => {
-                              setSelectedLoan(loan);
-                              setShowBlockUserModal(true);
-                            }}
-                            className="px-4 py-2 bg-red-800 text-white rounded-lg hover:bg-red-900 flex items-center justify-center gap-2"
-                          >
-                            <FaBan /> Block User
-                          </button>
+                          {loan.userId?.status === 'suspended' ? (
+                            <button
+                              onClick={() => navigate('/admin/management')}
+                              title="Reactivating/unblocking accounts is managed in Account Management"
+                              className="px-4 py-2 bg-red-950/80 border border-red-500/40 text-red-200 rounded-lg hover:bg-red-900 flex items-center justify-center gap-2 text-sm font-medium"
+                            >
+                              <FaBan className="text-red-400" />
+                              <span>User Blocked · Unblock in Management</span>
+                              <FaExternalLinkAlt className="text-xs opacity-80" />
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() => {
+                                setSelectedLoan(loan);
+                                setShowBlockUserModal(true);
+                              }}
+                              className="px-4 py-2 bg-red-800 text-white rounded-lg hover:bg-red-900 flex items-center justify-center gap-2"
+                            >
+                              <FaBan /> Block User
+                            </button>
+                          )}
                         </>
                       )}
                     </div>
@@ -1003,16 +1080,22 @@ export default function AdminRentalLoans() {
               <div className="flex gap-3 justify-center">
                 <button
                   onClick={() => setShowLegalNoticeModal(false)}
-                  className="px-4 py-2 bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-300"
+                  disabled={actionLoading === 'legal_notice'}
+                  className="px-4 py-2 bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-300 disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={handleSendLegalNotice}
                   disabled={actionLoading === 'legal_notice'}
-                  className="px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 flex items-center gap-2 disabled:opacity-50"
+                  className="px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 flex items-center justify-center gap-2 disabled:opacity-50"
                 >
-                  {actionLoading === 'legal_notice' ? <UrbanSetuSpinner size="xs" isBright={true} /> : 'Send Notice'}
+                  {actionLoading === 'legal_notice' ? (
+                    <>
+                      <UrbanSetuSpinner size="xs" isBright={true} />
+                      <span>Sending...</span>
+                    </>
+                  ) : 'Send Notice'}
                 </button>
               </div>
             </div>
@@ -1066,7 +1149,8 @@ export default function AdminRentalLoans() {
                 <div className="flex gap-3 mt-6">
                   <button
                     onClick={() => setShowWriteOffModal(false)}
-                    className="flex-1 px-4 py-2 bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-300"
+                    disabled={actionLoading === 'write_off'}
+                    className="flex-1 px-4 py-2 bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-300 disabled:opacity-50"
                   >
                     Cancel
                   </button>
@@ -1075,7 +1159,12 @@ export default function AdminRentalLoans() {
                     disabled={actionLoading === 'write_off'}
                     className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 flex items-center justify-center gap-2 disabled:opacity-50"
                   >
-                    {actionLoading === 'write_off' ? <UrbanSetuSpinner size="xs" isBright={true} /> : 'Confirm'}
+                    {actionLoading === 'write_off' ? (
+                      <>
+                        <UrbanSetuSpinner size="xs" isBright={true} />
+                        <span>Confirming...</span>
+                      </>
+                    ) : 'Confirm'}
                   </button>
                 </div>
               </div>
@@ -1092,21 +1181,27 @@ export default function AdminRentalLoans() {
               <FaBan className="text-5xl text-red-600 mx-auto mb-4" />
               <h2 className="text-xl font-bold text-gray-800 dark:text-white mb-2">Block User?</h2>
               <p className="text-gray-600 dark:text-gray-300 mb-6">
-                Are you sure you want to suspend <strong>{selectedLoan.userId?.username}</strong>? This will define them as 'Suspended' and prevent further access.
+                Are you sure you want to suspend <strong>{selectedLoan.userId?.username}</strong>? This will suspend their account completely, revoke active sessions, and restrict unblocking to Account Management.
               </p>
               <div className="flex gap-3 justify-center">
                 <button
                   onClick={() => setShowBlockUserModal(false)}
-                  className="px-4 py-2 bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-300"
+                  disabled={actionLoading === 'block_user'}
+                  className="px-4 py-2 bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-300 disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={handleBlockUser}
                   disabled={actionLoading === 'block_user'}
-                  className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 flex items-center gap-2 disabled:opacity-50"
+                  className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 flex items-center justify-center gap-2 disabled:opacity-50"
                 >
-                  {actionLoading === 'block_user' ? <UrbanSetuSpinner size="xs" isBright={true} /> : 'Block User'}
+                  {actionLoading === 'block_user' ? (
+                    <>
+                      <UrbanSetuSpinner size="xs" isBright={true} />
+                      <span>Blocking...</span>
+                    </>
+                  ) : 'Block User'}
                 </button>
               </div>
             </div>

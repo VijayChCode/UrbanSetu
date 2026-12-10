@@ -12,6 +12,7 @@ import UserRentalContractsSkeleton from '../components/skeletons/UserRentalContr
 import MilestoneProgress from "../components/SetuCoins/MilestoneProgress";
 import axios from 'axios';
 import { authenticatedFetch } from '../utils/auth';
+import { socket } from '../utils/socket';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 const PUBLIC_APP_URL = import.meta.env.VITE_PUBLIC_APP_URL || (typeof window !== 'undefined' ? window.location.origin : 'https://urbansetu.vercel.app');
@@ -93,21 +94,28 @@ export default function RentalContracts() {
       }
 
       if (contractId || paymentConfirmed) {
-        // Refresh contracts when payment status is updated
+        // Refresh contracts and loans when payment status is updated
         fetchContracts(false); // Silent refresh
+        fetchLoans();
         if (!updatedGamification) {
           fetchGamification();
         }
       }
     };
 
-    // Listen for both payment status events
+    const handleLoanSync = () => {
+      fetchLoans();
+    };
+
+    // Listen for both payment status events and live loan status updates
     window.addEventListener('paymentStatusUpdated', handlePaymentUpdate);
     window.addEventListener('rentalPaymentStatusUpdated', handlePaymentUpdate);
+    socket.on('rentalLoanUpdated', handleLoanSync);
 
     return () => {
       window.removeEventListener('paymentStatusUpdated', handlePaymentUpdate);
       window.removeEventListener('rentalPaymentStatusUpdated', handlePaymentUpdate);
+      socket.off('rentalLoanUpdated', handleLoanSync);
     };
   }, []);
 
@@ -931,18 +939,31 @@ export default function RentalContracts() {
 
                               if (contractLoan) {
                                 const isRepaid = contractLoan.status === 'repaid';
+                                const isSettled = contractLoan.status === 'settled';
+                                const isWrittenOff = contractLoan.status === 'written_off';
+                                const isDefaulted = contractLoan.status === 'defaulted';
                                 const isDisbursed = contractLoan.status === 'disbursed';
-                                const hasOverdue = contractLoan.emiSchedule?.some(e => e.status === 'overdue');
+                                const isClosed = isRepaid || isSettled || isWrittenOff;
+                                const hasOverdue = !isClosed && contractLoan.emiSchedule?.some(e => e.status === 'overdue');
 
                                 return (
                                   <div className="flex flex-col gap-2 col-span-1 sm:col-span-2">
                                     <div className={`px-4 py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 border-2 ${isRepaid ? 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-900/20 dark:text-purple-300 dark:border-purple-800' :
-                                      hasOverdue ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-900/20 dark:text-red-300 dark:border-red-800' :
-                                        isDisbursed ? 'bg-green-50 text-green-700 border-green-200 dark:bg-green-900/20 dark:text-green-300 dark:border-green-800' :
-                                          'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-900/20 dark:text-blue-300 dark:border-blue-800'
+                                      isSettled ? 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-900/20 dark:text-teal-300 dark:border-teal-800' :
+                                        isWrittenOff ? 'bg-gray-100 text-gray-700 border-gray-300 dark:bg-gray-700/60 dark:text-gray-200 dark:border-gray-600' :
+                                          isDefaulted ? 'bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-900/20 dark:text-orange-300 dark:border-orange-800' :
+                                            hasOverdue ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-900/20 dark:text-red-300 dark:border-red-800' :
+                                              isDisbursed ? 'bg-green-50 text-green-700 border-green-200 dark:bg-green-900/20 dark:text-green-300 dark:border-green-800' :
+                                                'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-900/20 dark:text-blue-300 dark:border-blue-800'
                                       }`}>
                                       {isRepaid ? (
                                         <><FaCheckCircle /> Loan Fully Repaid</>
+                                      ) : isSettled ? (
+                                        <><FaCheckCircle /> Loan Settled</>
+                                      ) : isWrittenOff ? (
+                                        <><FaTimesCircle /> Loan Written Off</>
+                                      ) : isDefaulted ? (
+                                        <><FaTimesCircle /> Loan Defaulted</>
                                       ) : hasOverdue ? (
                                         <><FaClock /> Loan EMI Overdue!</>
                                       ) : isDisbursed ? (

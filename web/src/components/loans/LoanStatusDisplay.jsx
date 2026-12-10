@@ -123,6 +123,10 @@ export default function LoanStatusDisplay({ loan, currentUser, onUpdate, STATUS_
         return <FaCheckCircle className="text-green-600" />;
       case 'repaid':
         return <FaCheckCircle className="text-purple-600" />;
+      case 'settled':
+        return <FaCheckCircle className="text-teal-600" />;
+      case 'written_off':
+        return <FaTimesCircle className="text-gray-600" />;
       case 'pending':
         return <FaClock className="text-yellow-600" />;
       case 'rejected':

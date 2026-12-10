@@ -9,6 +9,7 @@ import LoanStatusDisplay from '../components/loans/LoanStatusDisplay';
 import UserRentalLoansSkeleton from '../components/skeletons/UserRentalLoansSkeleton';
 import { authenticatedFetch } from '../utils/auth';
 import PaymentModal from '../components/PaymentModal';
+import { socket } from '../utils/socket';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
@@ -18,7 +19,9 @@ const STATUS_COLORS = {
   disbursed: 'bg-green-100 text-green-700 border-green-200 dark:bg-green-900/30 dark:text-green-300 dark:border-green-800',
   rejected: 'bg-red-100 text-red-700 border-red-200 dark:bg-red-900/30 dark:text-red-300 dark:border-red-800',
   repaid: 'bg-purple-100 text-purple-700 border-purple-200 dark:bg-purple-900/30 dark:text-purple-300 dark:border-purple-800',
-  defaulted: 'bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-900/30 dark:text-orange-300 dark:border-orange-800'
+  defaulted: 'bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-900/30 dark:text-orange-300 dark:border-orange-800',
+  settled: 'bg-teal-100 text-teal-700 border-teal-200 dark:bg-teal-900/30 dark:text-teal-300 dark:border-teal-800',
+  written_off: 'bg-gray-200 text-gray-800 border-gray-300 dark:bg-gray-700 dark:text-gray-200 dark:border-gray-600'
 };
 
 const STATUS_LABELS = {
@@ -27,7 +30,9 @@ const STATUS_LABELS = {
   disbursed: 'Disbursed',
   rejected: 'Rejected',
   repaid: 'Fully Repaid',
-  defaulted: 'Defaulted'
+  defaulted: 'Defaulted',
+  settled: 'Settled',
+  written_off: 'Written Off'
 };
 
 const LOAN_TYPE_LABELS = {
@@ -72,6 +77,21 @@ export default function RentalLoans() {
       fetchLoans();
     }
     fetchContracts();
+
+    const handleLoanSync = (payload) => {
+      const updatedLoan = payload?.loan || payload;
+      if (updatedLoan?._id) {
+        setLoans((prev) => prev.map((l) => (l._id === updatedLoan._id ? updatedLoan : l)));
+        setSelectedLoan((prev) => (prev?._id === updatedLoan._id ? updatedLoan : prev));
+      } else {
+        fetchLoans();
+      }
+    };
+
+    socket.on('rentalLoanUpdated', handleLoanSync);
+    return () => {
+      socket.off('rentalLoanUpdated', handleLoanSync);
+    };
   }, [currentUser?._id, navigate]);
 
   // Handle URL parameters
@@ -177,13 +197,13 @@ export default function RentalLoans() {
     // Check for existing active loan for this contract
     const existingLoan = loans.find(l =>
       (l.contractId?._id === contract._id || l.contractId === contract._id) &&
-      ['pending', 'approved', 'disbursed'].includes(l.status)
+      ['pending', 'approved', 'disbursed', 'defaulted'].includes(l.status)
     );
 
     if (existingLoan) {
       toast.warning(`You already have an active loan for this contract (${existingLoan.status}).`);
-      // If disbursed, maybe show loan details instead?
-      if (existingLoan.status === 'disbursed' || existingLoan.status === 'approved') {
+      // If disbursed or defaulted, show loan details instead
+      if (['disbursed', 'approved', 'defaulted'].includes(existingLoan.status)) {
         handleViewLoan(existingLoan);
       }
       return;
@@ -302,6 +322,8 @@ export default function RentalLoans() {
               <option value="rejected">Rejected</option>
               <option value="repaid">Repaid</option>
               <option value="defaulted">Defaulted</option>
+              <option value="settled">Settled</option>
+              <option value="written_off">Written Off</option>
             </select>
             <select
               value={filters.loanType}
@@ -335,7 +357,7 @@ export default function RentalLoans() {
               const available = contracts.filter(contract => {
                 const hasActiveLoan = loans.some(loan =>
                   (loan.contractId?._id?.toString() === contract._id || loan.contractId?.toString() === contract._id) &&
-                  ['pending', 'approved', 'disbursed'].includes(loan.status)
+                  ['pending', 'approved', 'disbursed', 'defaulted'].includes(loan.status)
                 );
                 return !hasActiveLoan;
               });

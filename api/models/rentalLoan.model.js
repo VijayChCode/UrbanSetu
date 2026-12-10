@@ -203,8 +203,10 @@ rentalLoanSchema.pre('save', async function (next) {
     this.loanId = `LOAN-${timestamp}-${random}`;
   }
 
-  // Calculate total remaining based on unpaid EMIs
-  if (this.emiSchedule && this.emiSchedule.length > 0) {
+  // Keep totalRemaining at 0 for terminal/closed loan states, otherwise derive from unpaid EMIs
+  if (['repaid', 'settled', 'written_off', 'rejected'].includes(this.status)) {
+    this.totalRemaining = 0;
+  } else if (this.emiSchedule && this.emiSchedule.length > 0) {
     this.totalRemaining = this.emiSchedule.reduce((sum, emi) => {
       // If completed, don't count towards remaining
       if (emi.status === 'completed') return sum;
@@ -275,12 +277,17 @@ rentalLoanSchema.virtual('nextEMIDue').get(function () {
 
 // Method to refresh overdue status and calculate penalties
 rentalLoanSchema.methods.refreshOverdueStatus = async function () {
+  // Never revert or mutate closed/terminal or un-disbursed loans
+  if (!['disbursed', 'defaulted'].includes(this.status)) {
+    return false;
+  }
+
   const now = new Date();
   now.setHours(0, 0, 0, 0);
   let modified = false;
 
   // Populate contract if not already populated to get late fee percentage
-  if (!this.populated('contractId') && !this.contractId.lateFeePercentage) {
+  if (!this.populated('contractId') && this.contractId && !this.contractId.lateFeePercentage) {
     await this.populate('contractId', 'lateFeePercentage');
   }
 
@@ -312,9 +319,9 @@ rentalLoanSchema.methods.refreshOverdueStatus = async function () {
     }
   }
 
-  // Update loan status to 'defaulted' if more than 3 EMIs are overdue
+  // Update loan status to 'defaulted' only if currently 'disbursed' and 3+ EMIs are overdue
   const overdueCount = this.emiSchedule.filter(emi => emi.status === 'overdue').length;
-  if (overdueCount >= 3 && this.status !== 'defaulted') {
+  if (overdueCount >= 3 && this.status === 'disbursed') {
     this.status = 'defaulted';
     this.defaultedAt = new Date();
     this.defaultReason = 'Multiple overdue EMI payments';

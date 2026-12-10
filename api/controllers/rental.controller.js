@@ -10,6 +10,8 @@ import Booking from "../models/booking.model.js";
 import Listing from "../models/listing.model.js";
 import User from "../models/user.model.js";
 import TrustDocument from "../models/trustDocument.model.js";
+import AuditLog from "../models/auditLog.model.js";
+import { revokeAllUserSessionsFromDB } from "../utils/sessionManager.js";
 import { errorHandler } from "../utils/error.js";
 import { generateRentLockContractPDF } from "../utils/contractPDFGenerator.js";
 import {
@@ -39,7 +41,8 @@ import {
   sendAutoDebitEnabledEmail,
   sendAutoDebitScheduleUpdatedEmail,
   sendAutoDebitEditedEmail,
-  sendAutoDebitRemovedEmail
+  sendAutoDebitRemovedEmail,
+  sendAccountSuspensionEmail
 } from "../utils/emailService.js";
 import { markListingUnderContract, markListingAsRented, releaseListingLock } from "../utils/listingAvailability.js";
 import { generateAgreementHash, simulateOnChainTxHash } from "../utils/agreementHashing.js";
@@ -3275,11 +3278,11 @@ export const applyForRentalLoan = async (req, res, next) => {
       return res.status(403).json({ message: "Unauthorized. Only tenant can apply for rental loan." });
     }
 
-    // Check if loan already exists for this contract and loan type
+    // Check if loan already exists for this contract and loan type (include defaulted loans)
     const existingLoan = await RentalLoan.findOne({
       contractId: contract._id,
       loanType,
-      status: { $in: ['pending', 'approved', 'disbursed'] }
+      status: { $in: ['pending', 'approved', 'disbursed', 'defaulted'] }
     });
 
     if (existingLoan) {
@@ -3375,7 +3378,7 @@ export const getRentalLoan = async (req, res, next) => {
     const userId = req.user.id;
 
     const loan = await RentalLoan.findById(loanId)
-      .populate('userId', 'username email avatar')
+      .populate('userId', 'username email avatar status suspendedAt lockReason')
       .populate({
         path: 'contractId',
         select: 'contractId listingId bookingId',
@@ -3669,7 +3672,7 @@ export const listRentalLoans = async (req, res, next) => {
     }
 
     const loans = await RentalLoan.find(query)
-      .populate('userId', 'username email avatar')
+      .populate('userId', 'username email avatar status suspendedAt lockReason')
       .populate({
         path: 'contractId',
         select: 'contractId listingId tenantId landlordId status lockDuration startDate endDate lockedRentAmount rentLockPlan bookingId',
@@ -4360,22 +4363,36 @@ export const writeOffLoan = async (req, res, next) => {
       return res.status(403).json({ message: "Unauthorized." });
     }
 
-    const loan = await RentalLoan.findById(loanId).populate('userId');
+    const loan = await RentalLoan.findById(loanId).populate('userId', 'username email avatar status');
     if (!loan) {
       return res.status(404).json({ message: "Loan not found." });
     }
 
+    if (['settled', 'written_off', 'repaid'].includes(loan.status)) {
+      return res.status(400).json({ message: `Loan is already marked as ${loan.status}.` });
+    }
+
     const newStatus = action === 'settle' ? 'settled' : 'written_off';
+    const numericAmount = amount !== undefined && amount !== '' ? Number(amount) : NaN;
 
     loan.status = newStatus;
     if (newStatus === 'settled') {
       loan.repaidAt = new Date(); // Treat as repaid/closed
+      if (!Number.isNaN(numericAmount) && numericAmount > 0) {
+        loan.totalPaid = (loan.totalPaid || 0) + numericAmount;
+      }
+      if (Array.isArray(loan.emiSchedule)) {
+        const now = new Date();
+        loan.emiSchedule.forEach((emi) => {
+          if (emi.status !== 'completed') {
+            emi.status = 'completed';
+            emi.paidAt = emi.paidAt || now;
+          }
+        });
+      }
     }
 
-    // Update totalRemaining if settled? Maybe set to 0?
-    if (newStatus === 'settled' || newStatus === 'written_off') {
-      loan.totalRemaining = 0; // Debt is cleared/gone
-    }
+    loan.totalRemaining = 0;
 
     if (notes) {
       loan.defaultReason = (loan.defaultReason ? loan.defaultReason + " | " : "") + `${action === 'settle' ? 'Settlement' : 'Write-off'} Note: ${notes}`;
@@ -4383,25 +4400,55 @@ export const writeOffLoan = async (req, res, next) => {
 
     await loan.save();
 
-    // Send Email
-    await sendLoanSettlementEmail(loan.userId.email, {
-      userName: loan.userId.username,
-      loanId: loan.loanId,
-      status: newStatus === 'settled' ? 'Settled' : 'Written Off',
-      amount: amount ? `₹${amount.toLocaleString()}` : 'N/A'
-    });
+    const populatedLoan = await RentalLoan.findById(loan._id)
+      .populate('userId', 'username email avatar status suspendedAt lockReason')
+      .populate({
+        path: 'contractId',
+        select: 'contractId listingId tenantId landlordId status lockDuration startDate endDate lockedRentAmount rentLockPlan bookingId',
+        populate: {
+          path: 'listingId',
+          select: 'name address city state imageUrls sellerId userRef'
+        }
+      })
+      .populate('approvedBy', 'username')
+      .populate('rejectedBy', 'username');
+
+    // Notify open clients cleanly across user & admin views
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('rentalLoanUpdated', {
+        loanId: loan._id.toString(),
+        loanCode: loan.loanId,
+        status: newStatus,
+        loan: populatedLoan
+      });
+    }
+
+    // Send Email (non-blocking on failure)
+    if (loan.userId?.email) {
+      try {
+        await sendLoanSettlementEmail(loan.userId.email, {
+          userName: loan.userId.username,
+          loanId: loan.loanId,
+          status: newStatus === 'settled' ? 'Settled' : 'Written Off',
+          amount: !Number.isNaN(numericAmount) ? `₹${numericAmount.toLocaleString('en-IN')}` : 'N/A'
+        });
+      } catch (emailErr) {
+        console.error('Failed to send loan settlement email:', emailErr);
+      }
+    }
 
     res.json({
       success: true,
-      message: `Loan has been marked as ${newStatus}.`,
-      loan
+      message: `Loan has been marked as ${newStatus === 'settled' ? 'settled' : 'written off'}.`,
+      loan: populatedLoan || loan
     });
   } catch (error) {
     next(error);
   }
 };
 
-// Block User for Loan Default
+// Block User for Loan Default (Full account suspension matching Account Management; reactivation only via Admin Management)
 export const blockLoanUser = async (req, res, next) => {
   try {
     const { loanId } = req.params;
@@ -4418,23 +4465,100 @@ export const blockLoanUser = async (req, res, next) => {
       return res.status(404).json({ message: "Loan not found." });
     }
 
-    const userToBlockId = loan.userId._id || loan.userId;
+    const userToBlockId = loan.userId?._id || loan.userId;
     const userToBlock = await User.findById(userToBlockId);
 
     if (!userToBlock) {
       return res.status(404).json({ message: "User not found." });
     }
 
+    if (userToBlock.role === 'rootadmin') {
+      return res.status(403).json({ message: "Root admin account cannot be suspended." });
+    }
+
+    if (userToBlock.status === 'suspended') {
+      return res.status(400).json({
+        message: "User account is already suspended. Reactivate or unblock from Account Management."
+      });
+    }
+
+    const reasonText = `Loan Default: ${loan.loanId}`;
     userToBlock.status = 'suspended';
     userToBlock.suspendedAt = new Date();
     userToBlock.suspendedBy = userId;
-    userToBlock.lockReason = `Loan Default: ${loan.loanId}`;
+    userToBlock.suspensionReason = reasonText;
+    userToBlock.lockReason = reasonText;
 
     await userToBlock.save();
 
+    const io = req.app.get('io');
+
+    // Revoke all active sessions so suspended user is logged out everywhere immediately
+    try {
+      await revokeAllUserSessionsFromDB(userToBlock._id, io);
+    } catch (sessErr) {
+      console.error('Failed revoking sessions for loan-suspended user:', sessErr);
+    }
+
+    // Emit socket events matching AdminManagement suspension flow
+    if (io) {
+      io.emit('account_suspended', {
+        userId: userToBlock._id.toString(),
+        username: userToBlock.username,
+        email: userToBlock.email,
+        status: userToBlock.status,
+        type: userToBlock.role === 'admin' ? 'admin' : 'user',
+        suspendedAt: userToBlock.suspendedAt,
+        suspendedBy: userId
+      });
+      io.to(userToBlock._id.toString()).emit('force_signout', {
+        userId: userToBlock._id.toString(),
+        action: 'suspend',
+        message: 'Your account has been suspended due to loan default. You have been signed out.'
+      });
+    }
+
+    // Send suspension notification email (non-blocking)
+    if (userToBlock.email) {
+      try {
+        await sendAccountSuspensionEmail(userToBlock.email, {
+          username: userToBlock.username,
+          role: userToBlock.role,
+          reason: reasonText,
+          suspendedBy: admin.username || admin.email,
+          suspendedAt: userToBlock.suspendedAt,
+          isSuspension: true
+        });
+      } catch (emailErr) {
+        console.error('Failed to send loan suspension email:', emailErr);
+      }
+    }
+
+    try {
+      await AuditLog.create({
+        userId: userToBlock._id,
+        action: 'account_suspended_loan_default',
+        details: {
+          loanId: loan.loanId,
+          suspendedBy: admin.username || admin.email,
+          reason: reasonText
+        },
+        ip: req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip,
+        userAgent: req.get('User-Agent')
+      });
+    } catch (auditErr) {
+      console.warn('Audit log failed for loan user suspension:', auditErr?.message);
+    }
+
     res.json({
       success: true,
-      message: `User ${userToBlock.username} has been blocked/suspended.`
+      message: `User ${userToBlock.username} has been completely suspended. They can only be unblocked from Account Management.`,
+      user: {
+        _id: userToBlock._id,
+        status: userToBlock.status,
+        suspendedAt: userToBlock.suspendedAt,
+        lockReason: userToBlock.lockReason
+      }
     });
   } catch (error) {
     next(error);
