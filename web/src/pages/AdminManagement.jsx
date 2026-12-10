@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from "react";
 import { useSelector, useDispatch } from "react-redux";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from 'react-toastify';
 import { FaHome, FaUser, FaUserShield, FaEnvelope, FaTimes, FaCalendarAlt, FaCheckCircle, FaBan, FaTrash, FaUserLock, FaPhone, FaList, FaCalendar, FaArrowDown, FaSearch, FaLock, FaExclamationCircle, FaCoins, FaComments, FaMapMarkedAlt, FaChartLine, FaCreditCard, FaHeart, FaEye, FaClock, FaUnlockAlt, FaSync } from "react-icons/fa";
 import { getErrorCode } from "../utils/errorRegistry";
@@ -21,6 +21,7 @@ export default function AdminManagement() {
   const { currentUser } = useSelector((state) => state.user);
   const isRootOrDefault = currentUser?.isDefaultAdmin || currentUser?.role === 'rootadmin';
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const dispatch = useDispatch();
   const [users, setUsers] = useState([]);
   const [admins, setAdmins] = useState([]);
@@ -1290,6 +1291,21 @@ export default function AdminManagement() {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
+  // Sync ?auth=true query param while password authentication modal is open
+  useEffect(() => {
+    if (showPasswordModal) {
+      if (searchParams.get('auth') !== 'true') {
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.set('auth', 'true');
+        setSearchParams(nextParams, { replace: true });
+      }
+    } else if (searchParams.has('auth')) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('auth');
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [showPasswordModal, searchParams, setSearchParams]);
+
   // Autofocus management password when modal opens (Desktop only)
   useEffect(() => {
     if (showPasswordModal && !isMobile && passwordInputRef.current) {
@@ -1407,6 +1423,11 @@ export default function AdminManagement() {
         setShowPasswordModal(false);
         setManagementPassword("");
         setManagementPasswordError("");
+        if (searchParams.has('auth')) {
+          const nextParams = new URLSearchParams(searchParams);
+          nextParams.delete('auth');
+          setSearchParams(nextParams, { replace: true });
+        }
       } else {
         const data = await res.json();
         // Track wrong attempts locally (allow up to 3 attempts before logout)
