@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 
 
 import { usePageTitle } from '../hooks/usePageTitle';
@@ -6,6 +6,14 @@ import ContactSupportWrapper from '../components/ContactSupportWrapper';
 export default function UserTerms() {
   // Set page title
   usePageTitle("User Terms & Conditions - Legal Information");
+
+  useEffect(() => {
+    if (window.location.hash === '#blockchain-trust-layer') {
+      setTimeout(() => {
+        document.getElementById('blockchain-trust-layer')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 100);
+    }
+  }, []);
 
   return (
     <div className="max-w-4xl mx-auto py-10 px-4 transition-colors duration-300">
@@ -103,6 +111,15 @@ export default function UserTerms() {
           <li><strong>Tickets:</strong> Use the Help Center to raise tickets for issues. Providing clear evidence accelerates resolution.</li>
           <li><strong>AI Assistance:</strong> Our AI chatbot offers immediate help. For complex issues, request human intervention.</li>
           <li><strong>Respect:</strong> Maintain respectful communication with our support team. Abuse is not tolerated.</li>
+        </ul>
+
+        <h2 id="blockchain-trust-layer" className="text-2xl font-semibold mt-8 mb-4 text-blue-600 dark:text-blue-300 transition-colors scroll-mt-24">14. Blockchain Trust Layer &amp; Web3 Verification</h2>
+        <ul className="list-disc ml-6 space-y-3">
+          <li><strong>Optional MetaMask Linking:</strong> You may optionally connect a compatible Web3 wallet (such as MetaMask on Polygon or Ethereum) from your Profile page. Linking requires only a zero-fee, off-chain EIP-191 cryptographic signature (<code>personal_sign</code>) to prove address ownership—no gas fees or crypto transfers are ever requested.</li>
+          <li><strong>1-to-1 Wallet Uniqueness:</strong> Each wallet address may only be linked to one UrbanSetu account at a time. You can unlink or switch wallets at any time using the Disconnect option on your Profile.</li>
+          <li><strong>Dynamic Trust Score (0–100):</strong> Your Trust Score reflects platform reliability across four factors: verified wallet link (+10 pts), on-time rent payment streak (+2 pts per month, up to +40 pts), verified identity/landlord status (+20 pts), and SetuCoins loyalty badges (+5 pts per badge, up to +30 pts), reduced by any persistent Sentinel AI policy violation penalties.</li>
+          <li><strong>Rental Screening &amp; Priority:</strong> Properties may configure a recommended minimum Trust Score. Higher scores highlight verified reliability, while UrbanSetu security enforcement governs final eligibility.</li>
+          <li><strong>Agreement Fingerprints &amp; Escrow References:</strong> Activated Rent-Lock contracts generate a deterministic SHA-256 cryptographic hash of core agreement terms for tamper-evident verification in Rent Wallet. Associated Polygon transaction references and Smart Escrow records operate in a zero-gas simulated ledger mode and do not custody cryptocurrency on public blockchains.</li>
         </ul>
 
         <p className="mt-6 text-sm text-gray-600 dark:text-gray-400 transition-colors">Last updated: {new Date().toLocaleDateString(`en-IN`, {

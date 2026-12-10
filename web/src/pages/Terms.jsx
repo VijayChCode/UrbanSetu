@@ -1,10 +1,18 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { usePageTitle } from '../hooks/usePageTitle';
 import ContactSupportWrapper from '../components/ContactSupportWrapper';
 import SEO from '../components/SEO';
 export default function Terms() {
   // Set page title
   usePageTitle("Terms & Conditions - Legal Information");
+
+  useEffect(() => {
+    if (window.location.hash === '#blockchain-trust-layer') {
+      setTimeout(() => {
+        document.getElementById('blockchain-trust-layer')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 100);
+    }
+  }, []);
 
   return (
     <div className="max-w-4xl mx-auto py-10 px-4 transition-colors duration-300">
@@ -246,6 +254,13 @@ export default function Terms() {
           <li><strong>Ticket System:</strong> Users may submit detailed support tickets for technical issues, disputes, or general inquiries. Accurate information must be provided for effective resolution.</li>
           <li><strong>AI Support:</strong> Our AI support chatbot provides instant assistance for common queries. Users should verify critical information with human support or official documentation.</li>
           <li><strong>Conduct:</strong> Abusive, threatening, or harassing behavior towards support staff or AI systems will result in immediate account suspension.</li>
+        </ul>
+
+        <h2 id="blockchain-trust-layer" className="text-2xl font-semibold mt-8 mb-4 text-blue-600 dark:text-blue-300 transition-colors scroll-mt-24">29. Blockchain Trust Layer &amp; Web3 Identity</h2>
+        <ul className="list-disc ml-6 space-y-3">
+          <li><strong>Voluntary Wallet Verification:</strong> Account holders may connect a compatible Web3 wallet (MetaMask on Polygon or Ethereum) using a zero-fee EIP-191 <code>personal_sign</code> challenge. Each wallet address binds 1-to-1 with a single UrbanSetu account and may be disconnected anytime.</li>
+          <li><strong>Trust Score Framework (0–100):</strong> The Trust Score combines wallet verification (+10 pts), rental payment streak (+2 pts/month up to +40 pts), verified identity/landlord status (+20 pts), and SetuCoins loyalty badges (+5 pts/badge up to +30 pts), less any Sentinel AI security penalties.</li>
+          <li><strong>Cryptographic Integrity &amp; Simulated Ledger:</strong> Activated Rent-Lock contracts generate a real SHA-256 fingerprint of core agreement terms, while associated Polygon ledger hashes and Smart Escrow transaction identifiers are zero-gas simulated references that do not hold cryptocurrency funds.</li>
         </ul>
 
         <div className="mt-8 p-6 bg-blue-50 dark:bg-blue-900/30 rounded-lg border border-blue-200 dark:border-blue-800 transition-colors">

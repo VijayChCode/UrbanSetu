@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 
 
 import { usePageTitle } from '../hooks/usePageTitle';
@@ -6,6 +6,14 @@ import ContactSupportWrapper from '../components/ContactSupportWrapper';
 export default function AdminTerms() {
   // Set page title
   usePageTitle("Admin Terms & Conditions - Legal Information");
+
+  useEffect(() => {
+    if (window.location.hash === '#blockchain-trust-layer') {
+      setTimeout(() => {
+        document.getElementById('blockchain-trust-layer')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 100);
+    }
+  }, []);
 
   return (
     <div className="max-w-4xl mx-auto py-10 px-4 transition-colors duration-300">
@@ -115,6 +123,12 @@ export default function AdminTerms() {
           <li><strong>SLA Compliance:</strong> Admins must address assigned support tickets within the defined Service Level Agreement timelines.</li>
           <li><strong>Professionalism:</strong> All support responses must be professional, accurate, and helpful. Rude or dismissive behavior is prohibited.</li>
           <li><strong>Ticket Resolution:</strong> Tickets should only be closed when the issue is resolved or escalated appropriately.</li>
+        </ul>
+
+        <h2 id="blockchain-trust-layer" className="text-2xl font-semibold mt-8 mb-4 text-blue-600 dark:text-blue-300 transition-colors scroll-mt-24">15. Blockchain Trust Layer &amp; Integrity Oversight</h2>
+        <ul className="list-disc ml-6 space-y-3">
+          <li><strong>Trust Score Governance:</strong> User Trust Scores (0–100) combine MetaMask verification (+10 pts), rental streak (+2/mo up to +40 pts), landlord verification (+20 pts), and SetuCoins badges (+5/badge up to +30 pts), minus Sentinel AI penalties. Admins must not manually alter scores outside verified compliance or dispute workflows.</li>
+          <li><strong>Agreement Fingerprints &amp; Escrow Proof:</strong> Rent-Lock contracts store deterministic SHA-256 agreement hashes and zero-gas simulated Polygon escrow/ledger references for dispute verification and auditability.</li>
         </ul>
 
         <p className="mt-6 text-sm text-gray-600 dark:text-gray-400 transition-colors">Last updated: {new Date().toLocaleDateString(`en-IN`, {

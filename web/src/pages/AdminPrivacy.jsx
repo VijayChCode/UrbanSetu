@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 
 
 import { usePageTitle } from '../hooks/usePageTitle';
@@ -6,6 +6,14 @@ import ContactSupportWrapper from '../components/ContactSupportWrapper';
 export default function AdminPrivacy() {
   // Set page title
   usePageTitle("Admin Privacy Policy - Data Protection");
+
+  useEffect(() => {
+    if (window.location.hash === '#blockchain-trust-privacy') {
+      setTimeout(() => {
+        document.getElementById('blockchain-trust-privacy')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 100);
+    }
+  }, []);
 
   return (
     <div className="max-w-4xl mx-auto py-10 px-4 transition-colors duration-300">
@@ -96,6 +104,12 @@ export default function AdminPrivacy() {
         <ul className="list-disc ml-6 space-y-3">
           <li><strong>User Tickets:</strong> Admins view user-submitted tickets and attachments to assist with resolution.</li>
           <li><strong>Chat Logs:</strong> Admins may review chat logs for dispute resolution or quality assurance. Confidentiality must be maintained.</li>
+        </ul>
+
+        <h2 id="blockchain-trust-privacy" className="text-2xl font-semibold mt-8 mb-4 text-blue-600 dark:text-blue-300 transition-colors scroll-mt-24">14. Blockchain Trust Layer &amp; Web3 Records</h2>
+        <ul className="list-disc ml-6 space-y-3">
+          <li><strong>Audit Scope:</strong> Stored Web3 metadata includes public wallet addresses, network labels, Trust Scores, Sentinel AI penalty counters, and SHA-256 contract fingerprints. Private keys and seed phrases are never accessible or stored.</li>
+          <li><strong>Dispute Audits:</strong> Admins may inspect Rent-Lock SHA-256 fingerprints and escrow records strictly for contract dispute resolution and fraud audits.</li>
         </ul>
 
         <div className="mt-8 p-6 bg-gray-50 dark:bg-gray-900 rounded-lg border border-gray-200 dark:border-gray-800 transition-colors">

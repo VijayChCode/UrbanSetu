@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 
 
 import { usePageTitle } from '../hooks/usePageTitle';
@@ -6,6 +6,14 @@ import ContactSupportWrapper from '../components/ContactSupportWrapper';
 export default function UserPrivacy() {
   // Set page title
   usePageTitle("User Privacy Policy - Data Protection");
+
+  useEffect(() => {
+    if (window.location.hash === '#blockchain-trust-privacy') {
+      setTimeout(() => {
+        document.getElementById('blockchain-trust-privacy')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 100);
+    }
+  }, []);
 
   return (
     <div className="max-w-4xl mx-auto py-10 px-4 transition-colors duration-300">
@@ -89,6 +97,13 @@ export default function UserPrivacy() {
         <ul className="list-disc ml-6 space-y-3">
           <li><strong>Tickets:</strong> Support tickets and chat logs are stored to resolve issues and improve service quality.</li>
           <li><strong>AI Training:</strong> Anonymized interaction data helps train our AI to provide better support in the future.</li>
+        </ul>
+
+        <h2 id="blockchain-trust-privacy" className="text-2xl font-semibold mt-8 mb-4 text-blue-600 dark:text-blue-300 transition-colors scroll-mt-24">13. Blockchain &amp; Web3 Wallet Data</h2>
+        <ul className="list-disc ml-6 space-y-3">
+          <li><strong>Public Wallet Metadata:</strong> When you connect MetaMask, we store only your normalized public wallet address, active network identifier (Polygon/Ethereum), linking timestamp, and Trust Score (0–100) along with any Sentinel AI security penalty deductions.</li>
+          <li><strong>Zero Private-Key Access:</strong> UrbanSetu verifies ownership strictly via your browser's one-time EIP-191 <code>personal_sign</code> signature and never collects, views, or stores private keys, seed phrases, token balances, or spending approvals.</li>
+          <li><strong>Contract Hashes &amp; Unlinking:</strong> Signed Rent-Lock agreements store a deterministic SHA-256 fingerprint of core contract terms. Disconnecting your wallet immediately clears your stored wallet address and recalculates your Trust Score.</li>
         </ul>
 
         <div className="mt-8 p-6 bg-gray-50 dark:bg-gray-900 rounded-lg border border-gray-200 dark:border-gray-800 transition-colors">

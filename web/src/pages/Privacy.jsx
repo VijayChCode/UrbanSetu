@@ -1,10 +1,18 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { usePageTitle } from '../hooks/usePageTitle';
 import ContactSupportWrapper from '../components/ContactSupportWrapper';
 import SEO from '../components/SEO';
 export default function Privacy() {
   // Set page title
   usePageTitle("Privacy Policy - Data Protection");
+
+  useEffect(() => {
+    if (window.location.hash === '#blockchain-trust-privacy') {
+      setTimeout(() => {
+        document.getElementById('blockchain-trust-privacy')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 100);
+    }
+  }, []);
 
   return (
     <div className="max-w-4xl mx-auto py-10 px-4 transition-colors duration-300">
@@ -163,6 +171,13 @@ export default function Privacy() {
           <li><strong>Ticket Data:</strong> Information you submit via support tickets (descriptions, screenshots, logs) is stored securely to resolve your issues and track support history.</li>
           <li><strong>AI Interactions:</strong> Conversations with our AI support bot are processed to provide real-time answers. These logs are anonymized and used to improve AI accuracy and service quality.</li>
           <li><strong>Quality Assurance:</strong> Human support staff may review ticket and chat history to ensure service quality and compliance with our policies.</li>
+        </ul>
+
+        <h2 id="blockchain-trust-privacy" className="text-2xl font-semibold mt-8 mb-4 text-blue-600 dark:text-blue-300 transition-colors scroll-mt-24">21. Blockchain Trust Layer &amp; Web3 Data</h2>
+        <ul className="list-disc ml-6 space-y-3">
+          <li><strong>Stored Wallet Data:</strong> When you voluntarily link a Web3 wallet, we store your public lowercase wallet address, detected network label (Polygon/Ethereum), linking timestamp, Trust Score (0–100), and Sentinel AI violation penalty points.</li>
+          <li><strong>Non-Custodial Security:</strong> Ownership is proven via an off-chain EIP-191 <code>personal_sign</code> signature verified cryptographically on our server. UrbanSetu never accesses private keys, seed phrases, balances, or transaction signing permissions.</li>
+          <li><strong>Removal:</strong> Disconnecting your wallet from your Profile immediately unsets your stored wallet address and updates your Trust Score.</li>
         </ul>
 
         <div className="mt-8 p-6 bg-blue-50 dark:bg-blue-900/30 rounded-lg border border-blue-200 dark:border-blue-800 transition-colors">

@@ -1,5 +1,7 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { Link } from 'react-router-dom';
+import { useSelector } from 'react-redux';
 import {
   FaShieldAlt,
   FaCheckCircle,
@@ -13,6 +15,7 @@ import {
   FaKey,
   FaWallet,
   FaChartLine,
+  FaExternalLinkAlt,
 } from 'react-icons/fa';
 
 export default function BlockchainTrustInfoModal({
@@ -22,6 +25,11 @@ export default function BlockchainTrustInfoModal({
   onConnectWallet,
   walletConnecting = false,
 }) {
+  const { currentUser } = useSelector((state) => state.user);
+  const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'rootadmin';
+  const termsUrl = isAdmin ? '/admin/terms#blockchain-trust-layer' : '/user/terms#blockchain-trust-layer';
+  const privacyUrl = isAdmin ? '/admin/privacy#blockchain-trust-privacy' : '/user/privacy#blockchain-trust-privacy';
+
   useEffect(() => {
     const handleEsc = (e) => {
       if (e.key === 'Escape') onClose();
@@ -275,27 +283,46 @@ export default function BlockchainTrustInfoModal({
         </div>
 
         {/* Footer */}
-        <div className="p-4 md:px-7 bg-slate-50 dark:bg-gray-900/60 border-t border-slate-100 dark:border-gray-700 flex items-center justify-end gap-3 shrink-0">
-          {!isLinked && onConnectWallet && (
+        <div className="p-4 md:px-7 bg-slate-50 dark:bg-gray-900/60 border-t border-slate-100 dark:border-gray-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <Link
+              to={termsUrl}
+              onClick={onClose}
+              className="text-indigo-600 dark:text-indigo-400 hover:underline font-bold inline-flex items-center gap-1"
+            >
+              Read full policy in Terms <FaExternalLinkAlt size={10} />
+            </Link>
+            <span className="text-gray-300 dark:text-gray-600">•</span>
+            <Link
+              to={privacyUrl}
+              onClick={onClose}
+              className="text-indigo-600 dark:text-indigo-400 hover:underline font-semibold inline-flex items-center gap-1"
+            >
+              Web3 Data Privacy
+            </Link>
+          </div>
+          <div className="flex items-center justify-end gap-3">
+            {!isLinked && onConnectWallet && (
+              <button
+                type="button"
+                disabled={walletConnecting}
+                onClick={() => {
+                  onClose();
+                  onConnectWallet();
+                }}
+                className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-md transition-all flex items-center gap-2 disabled:opacity-60"
+              >
+                <FaHandshake /> Connect Wallet Now
+              </button>
+            )}
             <button
               type="button"
-              disabled={walletConnecting}
-              onClick={() => {
-                onClose();
-                onConnectWallet();
-              }}
-              className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-md transition-all flex items-center gap-2 disabled:opacity-60"
+              onClick={onClose}
+              className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 dark:bg-gray-700 dark:hover:bg-gray-600 text-white text-xs font-bold transition-colors"
             >
-              <FaHandshake /> Connect Wallet Now
+              Got it
             </button>
-          )}
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 dark:bg-gray-700 dark:hover:bg-gray-600 text-white text-xs font-bold transition-colors"
-          >
-            Got it
-          </button>
+          </div>
         </div>
       </div>
     </div>
