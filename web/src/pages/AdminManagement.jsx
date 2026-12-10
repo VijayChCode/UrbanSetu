@@ -5,8 +5,8 @@ import { toast } from 'react-toastify';
 import { FaHome, FaUser, FaUserShield, FaEnvelope, FaTimes, FaCalendarAlt, FaCheckCircle, FaBan, FaTrash, FaUserLock, FaPhone, FaList, FaCalendar, FaArrowDown, FaSearch, FaLock, FaExclamationCircle, FaCoins, FaComments, FaMapMarkedAlt, FaChartLine, FaCreditCard, FaHeart, FaEye, FaClock, FaUnlockAlt, FaSync } from "react-icons/fa";
 import { getErrorCode } from "../utils/errorRegistry";
 import { socket } from "../utils/socket";
-import { signoutUserStart, signoutUserSuccess, signoutUserFailure } from "../redux/user/userSlice";
 import { authenticatedFetch } from "../utils/auth";
+import { useSignout } from "../hooks/useSignout";
 
 import { usePageTitle } from '../hooks/usePageTitle';
 import { isMobileDevice } from '../utils/mobileUtils';
@@ -23,6 +23,7 @@ export default function AdminManagement() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const dispatch = useDispatch();
+  const { signout } = useSignout();
   const [users, setUsers] = useState([]);
   const [admins, setAdmins] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -1438,23 +1439,16 @@ export default function AdminManagement() {
 
         if (next >= 3) {
           localStorage.removeItem('adminMgmtPwAttempts');
-          // Sign out and redirect on third wrong attempt
           toast.error("Too many incorrect attempts. You've been signed out for security.");
-          dispatch(signoutUserStart());
-          try {
-            const signoutRes = await authenticatedFetch(`${API_BASE_URL}/api/auth/signout`);
-            const signoutData = await signoutRes.json();
-            if (signoutData.success === false) {
-              dispatch(signoutUserFailure(signoutData.message));
-            } else {
-              dispatch(signoutUserSuccess(signoutData));
+          // Trigger global SignoutModal & strict token/persistor/cookie/socket cleanup via useSignout
+          await signout({
+            showToast: false,
+            navigateTo: "/sign-in",
+            delay: 0,
+            onError: async () => {
+              await signout({ forceLocal: true, showToast: false, navigateTo: "/sign-in" });
             }
-          } catch (err) {
-            dispatch(signoutUserFailure(err.message));
-          }
-          setTimeout(() => {
-            navigate('/sign-in');
-          }, 800);
+          });
           return;
         } else {
           // Keep modal open and show remaining attempts
