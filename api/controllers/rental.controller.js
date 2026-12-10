@@ -3389,6 +3389,8 @@ export const getRentalLoan = async (req, res, next) => {
       })
       .populate('approvedBy', 'username')
       .populate('rejectedBy', 'username')
+      .populate('settledBy', 'username')
+      .populate('writtenOffBy', 'username')
       .populate('emiSchedule.paymentId');
 
     if (!loan) {
@@ -3683,6 +3685,8 @@ export const listRentalLoans = async (req, res, next) => {
       })
       .populate('approvedBy', 'username')
       .populate('rejectedBy', 'username')
+      .populate('settledBy', 'username')
+      .populate('writtenOffBy', 'username')
       .sort({ createdAt: -1 });
 
     res.json({
@@ -4374,15 +4378,22 @@ export const writeOffLoan = async (req, res, next) => {
 
     const newStatus = action === 'settle' ? 'settled' : 'written_off';
     const numericAmount = amount !== undefined && amount !== '' ? Number(amount) : NaN;
+    const cleanedNotes = typeof notes === 'string' ? notes.trim() : '';
 
     loan.status = newStatus;
     if (newStatus === 'settled') {
-      loan.repaidAt = new Date(); // Treat as repaid/closed
+      const now = new Date();
+      loan.repaidAt = now; // Treat as repaid/closed
+      loan.settledAt = now;
+      loan.settledBy = userId;
+      loan.settlementAmount = !Number.isNaN(numericAmount) ? numericAmount : (loan.totalRemaining || 0);
+      if (cleanedNotes) {
+        loan.settlementNotes = cleanedNotes;
+      }
       if (!Number.isNaN(numericAmount) && numericAmount > 0) {
         loan.totalPaid = (loan.totalPaid || 0) + numericAmount;
       }
       if (Array.isArray(loan.emiSchedule)) {
-        const now = new Date();
         loan.emiSchedule.forEach((emi) => {
           if (emi.status !== 'completed') {
             emi.status = 'completed';
@@ -4390,12 +4401,19 @@ export const writeOffLoan = async (req, res, next) => {
           }
         });
       }
+    } else {
+      loan.writtenOffAt = new Date();
+      loan.writtenOffBy = userId;
+      loan.writtenOffAmount = !Number.isNaN(numericAmount) ? numericAmount : (loan.totalRemaining || 0);
+      if (cleanedNotes) {
+        loan.writeOffReason = cleanedNotes;
+      }
     }
 
     loan.totalRemaining = 0;
 
-    if (notes) {
-      loan.defaultReason = (loan.defaultReason ? loan.defaultReason + " | " : "") + `${action === 'settle' ? 'Settlement' : 'Write-off'} Note: ${notes}`;
+    if (cleanedNotes) {
+      loan.defaultReason = (loan.defaultReason ? loan.defaultReason + " | " : "") + `${action === 'settle' ? 'Settlement' : 'Write-off'} Note: ${cleanedNotes}`;
     }
 
     await loan.save();
@@ -4411,7 +4429,9 @@ export const writeOffLoan = async (req, res, next) => {
         }
       })
       .populate('approvedBy', 'username')
-      .populate('rejectedBy', 'username');
+      .populate('rejectedBy', 'username')
+      .populate('settledBy', 'username')
+      .populate('writtenOffBy', 'username');
 
     // Notify open clients cleanly across user & admin views
     const io = req.app.get('io');

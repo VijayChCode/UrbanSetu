@@ -176,6 +176,21 @@ export default function LoanStatusDisplay({ loan, currentUser, onUpdate, STATUS_
                 Disbursed on: {formatDate(loan.disbursedAt)}
               </div>
             )}
+            {loan.defaultedAt && (
+              <div className="text-sm mt-1 dark:text-gray-300">
+                Defaulted on: {formatDate(loan.defaultedAt)}
+              </div>
+            )}
+            {(loan.settledAt || (loan.status === 'settled' && loan.repaidAt)) && (
+              <div className="text-sm mt-1 dark:text-gray-300">
+                Settled on: {formatDate(loan.settledAt || loan.repaidAt)}
+              </div>
+            )}
+            {loan.writtenOffAt && (
+              <div className="text-sm mt-1 dark:text-gray-300">
+                Written off on: {formatDate(loan.writtenOffAt)}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -241,6 +256,72 @@ export default function LoanStatusDisplay({ loan, currentUser, onUpdate, STATUS_
         <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4">
           <h4 className="font-semibold text-red-800 dark:text-red-300 mb-2">Rejection Reason</h4>
           <p className="text-sm text-red-700 dark:text-red-400">{loan.rejectionReason}</p>
+        </div>
+      )}
+
+      {/* Settlement Details & Admin Notes */}
+      {loan.status === 'settled' && (() => {
+        const legacySettlementMatch = loan.defaultReason?.match(/Settlement Note:\s*(.+)$/i);
+        const displayNotes = loan.settlementNotes || legacySettlementMatch?.[1] || loan.defaultReason;
+        return (
+          <div className="bg-teal-50 dark:bg-teal-900/20 border border-teal-200 dark:border-teal-800 rounded-lg p-4 space-y-2">
+            <h4 className="font-semibold text-teal-800 dark:text-teal-300">Settlement Details</h4>
+            {loan.settlementAmount !== undefined && loan.settlementAmount !== null && (
+              <div className="flex justify-between text-sm">
+                <span className="text-teal-700 dark:text-teal-400">Settlement Amount:</span>
+                <span className="font-semibold text-teal-900 dark:text-teal-200">{formatCurrency(loan.settlementAmount)}</span>
+              </div>
+            )}
+            {loan.settledBy?.username && (
+              <div className="flex justify-between text-sm">
+                <span className="text-teal-700 dark:text-teal-400">Settled By:</span>
+                <span className="font-semibold text-teal-900 dark:text-teal-200">{loan.settledBy.username}</span>
+              </div>
+            )}
+            {displayNotes && (
+              <div className="pt-1">
+                <p className="text-xs font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-400 mb-1">Notes / Reason</p>
+                <p className="text-sm text-teal-900 dark:text-teal-200 whitespace-pre-wrap">{displayNotes}</p>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* Write-off Details & Admin Notes */}
+      {loan.status === 'written_off' && (() => {
+        const legacyWriteOffMatch = loan.defaultReason?.match(/Write-off Note:\s*(.+)$/i);
+        const displayReason = loan.writeOffReason || legacyWriteOffMatch?.[1] || loan.defaultReason;
+        return (
+          <div className="bg-gray-100 dark:bg-gray-700/40 border border-gray-300 dark:border-gray-600 rounded-lg p-4 space-y-2">
+            <h4 className="font-semibold text-gray-800 dark:text-gray-200">Write-off Details</h4>
+            {loan.writtenOffAmount !== undefined && loan.writtenOffAmount !== null && (
+              <div className="flex justify-between text-sm">
+                <span className="text-gray-600 dark:text-gray-400">Amount Written Off:</span>
+                <span className="font-semibold text-gray-900 dark:text-gray-100">{formatCurrency(loan.writtenOffAmount)}</span>
+              </div>
+            )}
+            {loan.writtenOffBy?.username && (
+              <div className="flex justify-between text-sm">
+                <span className="text-gray-600 dark:text-gray-400">Processed By:</span>
+                <span className="font-semibold text-gray-900 dark:text-gray-100">{loan.writtenOffBy.username}</span>
+              </div>
+            )}
+            {displayReason && (
+              <div className="pt-1">
+                <p className="text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-400 mb-1">Notes / Reason</p>
+                <p className="text-sm text-gray-800 dark:text-gray-200 whitespace-pre-wrap">{displayReason}</p>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* Default Reason / History Note */}
+      {loan.status === 'defaulted' && loan.defaultReason && (
+        <div className="bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded-lg p-4">
+          <h4 className="font-semibold text-orange-800 dark:text-orange-300 mb-2">Default Reason / Notes</h4>
+          <p className="text-sm text-orange-700 dark:text-orange-400 whitespace-pre-wrap">{loan.defaultReason}</p>
         </div>
       )}
 

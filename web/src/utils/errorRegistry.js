@@ -40,7 +40,7 @@ const ERROR_PATTERNS = [
   { pattern: /too many incorrect attempts|locked/i, code: ERROR_CODES.ERR_AUTH_LOCKED },
   { pattern: /required|select at least one|fill required/i, code: ERROR_CODES.ERR_VAL_REQUIRED },
   { pattern: /upload failed|uploading failed|ai audited|image is required/i, code: ERROR_CODES.ERR_VAL_UPLOAD },
-  { pattern: /metamask|wallet/i, code: ERROR_CODES.ERR_WEB3_METAMASK },
+  { pattern: /metamask|wallet|ethereum|web3|signature request|user rejected/i, code: ERROR_CODES.ERR_WEB3_METAMASK },
   { pattern: /failed to fetch|network error|offline|connection/i, code: ERROR_CODES.ERR_NET_CONNECT },
   { pattern: /timeout|timed out/i, code: ERROR_CODES.ERR_NET_TIMEOUT },
   { pattern: /failed to load|unable to load|loading error|fetch sessions|fetch details/i, code: ERROR_CODES.ERR_API_LOAD_FAIL }

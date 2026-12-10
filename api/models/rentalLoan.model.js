@@ -177,6 +177,24 @@ const rentalLoanSchema = new mongoose.Schema({
   defaultedAt: Date,
   defaultReason: String,
 
+  // Settlement & Write-off
+  settledAt: Date,
+  settlementAmount: Number,
+  settlementNotes: String,
+  settledBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
+  },
+  writtenOffAt: Date,
+  writtenOffAmount: Number,
+  writeOffReason: String,
+  writtenOffBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
+  },
+
   createdAt: {
     type: Date,
     default: Date.now

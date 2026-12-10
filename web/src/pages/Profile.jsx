@@ -1520,26 +1520,36 @@ export default function Profile() {
   };
 
   const handleConnectWallet = async () => {
-    if (!window.ethereum) {
-      toast.error("MetaMask or compatible wallet not found. Please install a wallet extension.");
+    const provider =
+      window.ethereum?.providers?.find((p) => p.isMetaMask && !p.isBraveWallet) ||
+      window.ethereum?.providers?.find((p) => p.isMetaMask) ||
+      window.ethereum;
+
+    if (!provider) {
+      toast.error("MetaMask or compatible Web3 wallet not found. Please install a wallet extension.");
       window.open('https://metamask.io/download/', '_blank');
       return;
     }
 
+    let stage = 'connect';
     try {
       setWalletConnecting(true);
-      // 1. Request account access
-      const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+
+      // 1. Check existing unlocked/authorized accounts first, otherwise request permission
+      let accounts = await provider.request({ method: 'eth_accounts' }).catch(() => []);
+      if (!accounts || accounts.length === 0) {
+        accounts = await provider.request({ method: 'eth_requestAccounts' });
+      }
       const walletAddress = accounts?.[0];
       if (!walletAddress) {
-        toast.error("No wallet account selected.");
+        toast.error("No MetaMask wallet account selected. Please unlock MetaMask and try again.");
         return;
       }
 
       // Detect active network
       let detectedNetwork = 'polygon';
       try {
-        const chainId = await window.ethereum.request({ method: 'eth_chainId' });
+        const chainId = await provider.request({ method: 'eth_chainId' });
         if (chainId === '0x1' || chainId === '0xaa36a7' || chainId === '0x5') {
           detectedNetwork = 'ethereum';
         }
@@ -1548,13 +1558,33 @@ export default function Profile() {
       }
 
       // 2. Sign a message to prove cryptographic ownership
+      stage = 'sign';
       const message = `Welcome to UrbanSetu! Sign this message to link your account (${currentUser._id}) to this wallet: ${walletAddress.toLowerCase()}`;
-      const signature = await window.ethereum.request({
-        method: 'personal_sign',
-        params: [message, walletAddress],
-      });
+      let signature;
+      try {
+        signature = await provider.request({
+          method: 'personal_sign',
+          params: [message, walletAddress],
+        });
+      } catch (signError) {
+        // Some injected wallet versions expect hex-encoded UTF-8 data for personal_sign (-32602)
+        if (signError?.code === -32602) {
+          const hexMessage =
+            '0x' +
+            Array.from(new TextEncoder().encode(message))
+              .map((b) => b.toString(16).padStart(2, '0'))
+              .join('');
+          signature = await provider.request({
+            method: 'personal_sign',
+            params: [hexMessage, walletAddress],
+          });
+        } else {
+          throw signError;
+        }
+      }
 
       // 3. Send to backend for signature verification & persistence
+      stage = 'verify';
       const res = await authenticatedFetch(`${API_BASE_URL}/api/user/link-wallet`, {
         method: 'POST',
         headers: {
@@ -1577,13 +1607,18 @@ export default function Profile() {
         toast.error(data.message || "Failed to link wallet");
       }
     } catch (error) {
-      console.error("Wallet Connection Error:", error);
-      if (error.code === 4001) {
-        toast.error("Connection or signature request denied.");
-      } else if (error.code === -32002) {
-        toast.info("MetaMask request already pending. Please check your MetaMask extension.");
+      if (error?.code === 4001) {
+        console.warn("MetaMask request cancelled by user or wallet locked:", error.message);
+        if (stage === 'connect') {
+          toast.error("MetaMask wallet request was cancelled or MetaMask is locked. Please unlock MetaMask and approve the connection.");
+        } else {
+          toast.error("MetaMask wallet signature request was cancelled. Please approve the signature to link your wallet.");
+        }
+      } else if (error?.code === -32002) {
+        toast.info("MetaMask wallet request is already pending. Check your MetaMask extension icon or open MetaMask tab.");
       } else {
-        toast.error("An error occurred during wallet connection.");
+        console.error("Wallet Connection Error:", error);
+        toast.error("MetaMask wallet connection failed. Please ensure your wallet extension is unlocked and try again.");
       }
     } finally {
       setWalletConnecting(false);
