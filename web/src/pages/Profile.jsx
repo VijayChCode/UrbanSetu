@@ -513,6 +513,14 @@ export default function Profile() {
   const [showBadgeModal, setShowBadgeModal] = useState(false);
   const [referralCodeCopied, setReferralCodeCopied] = useState(false);
   const [flashbackStatus, setFlashbackStatus] = useState({ available: false, year: null, route: null, isAdmin: false });
+  const [walletConnecting, setWalletConnecting] = useState(false);
+  const [walletDisconnecting, setWalletDisconnecting] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [avatarError, setAvatarError] = useState('');
+  const [dicebearAvatar, setDicebearAvatar] = useState({
+    style: 'avataaars',
+    filters: {},
+  });
 
   // Handle mobile state updates
   useEffect(() => {
@@ -1418,6 +1426,13 @@ export default function Profile() {
     fetchLatestUser();
   }, []);
 
+  // Failsafe: if in edit mode and loading, reset loading (must stay above early returns)
+  useEffect(() => {
+    if (isEditing && loading) {
+      setLoading(false);
+    }
+  }, [isEditing, loading]);
+
   // Fallback render if profile data is missing or incomplete
   if (!currentUser || !currentUser.username || !currentUser.email) {
     return <div className="text-center text-red-600 mt-10">Profile data is missing or could not be loaded. Please refresh or sign in again.</div>;
@@ -1443,16 +1458,6 @@ export default function Profile() {
       </div>
     );
   }
-
-  // Failsafe: if in edit mode and loading, reset loading
-  useEffect(() => {
-    if (isEditing && loading) {
-      setLoading(false);
-    }
-  }, [isEditing, loading]);
-
-  const [uploadingAvatar, setUploadingAvatar] = useState(false);
-  const [avatarError, setAvatarError] = useState('');
 
   const handleAvatarUpload = async (e) => {
     const file = e.target.files[0];
@@ -1501,11 +1506,6 @@ export default function Profile() {
     }
   };
 
-  const [dicebearAvatar, setDicebearAvatar] = useState({
-    style: 'avataaars',
-    filters: {},
-  });
-
   const buildDicebearUrl = () => {
     const base = `https://api.dicebear.com/9.x/${dicebearAvatar.style}/svg`;
     const params = Object.entries(dicebearAvatar.filters)
@@ -1527,19 +1527,34 @@ export default function Profile() {
     }
 
     try {
-      setLoading(true);
+      setWalletConnecting(true);
       // 1. Request account access
       const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
-      const walletAddress = accounts[0];
+      const walletAddress = accounts?.[0];
+      if (!walletAddress) {
+        toast.error("No wallet account selected.");
+        return;
+      }
 
-      // 2. Sign a message to prove ownership
-      const message = `Welcome to UrbanSetu! Sign this message to link your account to this wallet: ${walletAddress.toLowerCase()}`;
+      // Detect active network
+      let detectedNetwork = 'polygon';
+      try {
+        const chainId = await window.ethereum.request({ method: 'eth_chainId' });
+        if (chainId === '0x1' || chainId === '0xaa36a7' || chainId === '0x5') {
+          detectedNetwork = 'ethereum';
+        }
+      } catch {
+        // Fallback to default polygon label
+      }
+
+      // 2. Sign a message to prove cryptographic ownership
+      const message = `Welcome to UrbanSetu! Sign this message to link your account (${currentUser._id}) to this wallet: ${walletAddress.toLowerCase()}`;
       const signature = await window.ethereum.request({
         method: 'personal_sign',
         params: [message, walletAddress],
       });
 
-      // 3. Send to backend
+      // 3. Send to backend for signature verification & persistence
       const res = await authenticatedFetch(`${API_BASE_URL}/api/user/link-wallet`, {
         method: 'POST',
         headers: {
@@ -1548,13 +1563,14 @@ export default function Profile() {
         body: JSON.stringify({
           walletAddress,
           signature,
-          message
+          message,
+          network: detectedNetwork
         })
       });
 
       const data = await res.json();
 
-      if (data.success) {
+      if (res.ok && data.success) {
         toast.success("Blockchain Wallet linked successfully!");
         dispatch(updateUserSuccess(data.user));
       } else {
@@ -1564,11 +1580,34 @@ export default function Profile() {
       console.error("Wallet Connection Error:", error);
       if (error.code === 4001) {
         toast.error("Connection or signature request denied.");
+      } else if (error.code === -32002) {
+        toast.info("MetaMask request already pending. Please check your MetaMask extension.");
       } else {
         toast.error("An error occurred during wallet connection.");
       }
     } finally {
-      setLoading(false);
+      setWalletConnecting(false);
+    }
+  };
+
+  const handleDisconnectWallet = async () => {
+    try {
+      setWalletDisconnecting(true);
+      const res = await authenticatedFetch(`${API_BASE_URL}/api/user/unlink-wallet`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        toast.success(data.message || "Blockchain Wallet disconnected.");
+        dispatch(updateUserSuccess(data.user));
+      } else {
+        toast.error(data.message || "Failed to disconnect wallet");
+      }
+    } catch (error) {
+      console.error("Wallet Disconnect Error:", error);
+      toast.error("Failed to disconnect wallet.");
+    } finally {
+      setWalletDisconnecting(false);
     }
   };
 
@@ -1877,14 +1916,45 @@ export default function Profile() {
 
                   {!currentUser.blockchain?.walletAddress ? (
                     <button
+                      type="button"
                       onClick={handleConnectWallet}
-                      className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2 rounded-lg transition-all active:scale-95 shadow-md shadow-indigo-200 dark:shadow-none w-full sm:w-auto justify-center"
+                      disabled={walletConnecting}
+                      className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2 rounded-lg transition-all active:scale-95 shadow-md shadow-indigo-200 dark:shadow-none w-full sm:w-auto justify-center disabled:opacity-60 disabled:cursor-not-allowed"
                     >
-                      <FaHandshake /> Connect Wallet
+                      {walletConnecting ? (
+                        <>
+                          <UrbanSetuSpinner size="xs" isBright={true} />
+                          <span>Connecting...</span>
+                        </>
+                      ) : (
+                        <>
+                          <FaHandshake /> Connect Wallet
+                        </>
+                      )}
                     </button>
                   ) : (
-                    <div className="flex items-center gap-2 px-3 py-1.5 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 rounded-lg text-xs font-bold">
-                      <FaCheck /> Verified on Polygon
+                    <div className="flex items-center gap-2 flex-wrap justify-center sm:justify-end">
+                      <div className="flex items-center gap-2 px-3 py-1.5 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 rounded-lg text-xs font-bold">
+                        <FaCheck /> Verified on {currentUser.blockchain.network === 'ethereum' ? 'Ethereum' : 'Polygon'}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleDisconnectWallet}
+                        disabled={walletDisconnecting}
+                        className="flex items-center gap-1.5 px-3 py-1.5 bg-red-50 hover:bg-red-100 dark:bg-red-900/20 dark:hover:bg-red-900/40 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800/50 rounded-lg text-xs font-bold transition-colors disabled:opacity-60"
+                        title="Unlink wallet from this account"
+                      >
+                        {walletDisconnecting ? (
+                          <>
+                            <UrbanSetuSpinner size="xs" />
+                            <span>Disconnecting...</span>
+                          </>
+                        ) : (
+                          <>
+                            <FaTimes /> Disconnect
+                          </>
+                        )}
+                      </button>
                     </div>
                   )}
                 </div>

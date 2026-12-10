@@ -164,10 +164,17 @@ class SentinelSecurityService {
             user.policyViolations = (user.policyViolations || 0) + 1;
             user.lastViolationAt = new Date();
 
-            // Apply trust decay
-            if (user.blockchain && user.blockchain.trustScore) {
-                user.blockchain.trustScore = Math.max(0, user.blockchain.trustScore - penaltyPoints);
+            // Apply persistent trust decay penalty
+            if (!user.blockchain) {
+                user.blockchain = {
+                    network: 'none',
+                    linkedAt: null,
+                    trustScore: 0,
+                    penaltyPoints: 0
+                };
             }
+            user.blockchain.penaltyPoints = (user.blockchain.penaltyPoints || 0) + Math.max(0, Number(penaltyPoints) || 0);
+            user.blockchain.trustScore = Math.max(0, (user.blockchain.trustScore || 0) - penaltyPoints);
 
             await user.save();
 

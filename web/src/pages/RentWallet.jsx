@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate, useLocation, Link, useSearchParams } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { toast } from 'react-toastify';
-import { FaWallet, FaCalendarAlt, FaHistory, FaCog, FaMoneyBillWave, FaExclamationTriangle, FaCheckCircle, FaClock, FaDownload, FaTrophy, FaArrowRight, FaAward, FaRegGem, FaShieldAlt, FaDove, FaHandshake, FaFire, FaCoins, FaInfoCircle, FaTools, FaHome, FaExternalLinkAlt, FaLock } from "react-icons/fa";
+import { FaWallet, FaCalendarAlt, FaHistory, FaCog, FaMoneyBillWave, FaExclamationTriangle, FaCheckCircle, FaClock, FaDownload, FaTrophy, FaArrowRight, FaAward, FaRegGem, FaShieldAlt, FaDove, FaHandshake, FaFire, FaCoins, FaInfoCircle, FaTools, FaHome, FaExternalLinkAlt, FaLock, FaCopy, FaTimes } from "react-icons/fa";
 import { usePageTitle } from '../hooks/usePageTitle';
 import PaymentSchedule from '../components/rental/PaymentSchedule';
 import AutoDebitSettings from '../components/rental/AutoDebitSettings';
@@ -45,6 +45,7 @@ export default function RentWallet() {
   });
 
   const [activeTab, setActiveTab] = useState('overview'); // 'overview', 'schedule', 'history', 'settings'
+  const [proofModal, setProofModal] = useState(null);
 
   const nextPayment = useMemo(() => {
     if (!wallet?.paymentSchedule) return null;
@@ -622,8 +623,17 @@ export default function RentWallet() {
                     <span className="text-gray-500 dark:text-gray-400 flex items-center gap-1 italic">
                       <FaShieldAlt className="text-indigo-500" /> Protected by UrbanSetu Smart Contract
                     </span>
-                    <button 
-                      onClick={() => window.open(`https://polygonscan.com/tx/${wallet.escrow.lockTxHash}`, '_blank')}
+                    <button
+                      type="button"
+                      onClick={() => setProofModal({
+                        title: 'Smart Escrow Ledger Record',
+                        subtitle: 'Cryptographic escrow reference recorded by UrbanSetu for your security deposit.',
+                        network: 'Polygon (Simulated Ledger)',
+                        txHash: wallet.escrow.lockTxHash,
+                        address: wallet.escrow.escrowAddress,
+                        timestamp: wallet.escrow.lockedAt,
+                        status: wallet.escrow.status
+                      })}
                       className="text-indigo-600 dark:text-indigo-400 hover:underline font-bold flex items-center gap-1"
                     >
                       View Tx <FaExternalLinkAlt size={8} />
@@ -656,8 +666,17 @@ export default function RentWallet() {
                   </p>
                 </div>
                 <div className="flex items-center justify-between">
-                  <button 
-                    onClick={() => window.open(`https://polygonscan.com/tx/${contract.blockchainProof.onChainTxHash}`, '_blank')}
+                  <button
+                    type="button"
+                    onClick={() => setProofModal({
+                      title: 'Agreement Proof Verification',
+                      subtitle: 'Deterministic SHA-256 fingerprint of your signed rental contract terms.',
+                      network: contract.blockchainProof.network === 'ethereum' ? 'Ethereum' : 'Polygon (Simulated On-Chain Ref)',
+                      hash: contract.blockchainProof.agreementHash,
+                      txHash: contract.blockchainProof.onChainTxHash,
+                      timestamp: contract.blockchainProof.timestamp || contract.updatedAt,
+                      status: 'immutable'
+                    })}
                     className="text-xs font-bold text-indigo-300 hover:text-white transition-colors flex items-center gap-1 underline underline-offset-2"
                   >
                     View Ledger Proof <FaExternalLinkAlt size={10} />
@@ -771,6 +790,117 @@ export default function RentWallet() {
         onClose={() => setShowSetuCoinInfo(false)} 
         headerClass="from-indigo-600 via-purple-600 to-blue-700"
       />
+
+      {/* Blockchain Proof Inspection Modal */}
+      {proofModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-lg w-full p-6 border border-gray-200 dark:border-gray-700">
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <div>
+                <h3 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                  <FaShieldAlt className="text-indigo-500" />
+                  {proofModal.title}
+                </h3>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{proofModal.subtitle}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setProofModal(null)}
+                className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 p-1"
+              >
+                <FaTimes />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="flex items-center justify-between p-2.5 bg-indigo-50 dark:bg-indigo-900/20 rounded-lg border border-indigo-100 dark:border-indigo-800">
+                <span className="text-gray-600 dark:text-gray-300 font-semibold">Network Layer</span>
+                <span className="font-bold text-indigo-700 dark:text-indigo-300">{proofModal.network}</span>
+              </div>
+
+              {proofModal.hash && (
+                <div className="p-3 bg-gray-50 dark:bg-gray-900/50 rounded-lg border border-gray-200 dark:border-gray-700">
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">SHA-256 Fingerprint</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(proofModal.hash);
+                        toast.success('Fingerprint copied!');
+                      }}
+                      className="text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 font-semibold"
+                    >
+                      <FaCopy size={10} /> Copy
+                    </button>
+                  </div>
+                  <p className="font-mono break-all text-gray-800 dark:text-gray-200">{proofModal.hash}</p>
+                </div>
+              )}
+
+              {proofModal.address && (
+                <div className="p-3 bg-gray-50 dark:bg-gray-900/50 rounded-lg border border-gray-200 dark:border-gray-700">
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Escrow Contract Reference</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(proofModal.address);
+                        toast.success('Contract address copied!');
+                      }}
+                      className="text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 font-semibold"
+                    >
+                      <FaCopy size={10} /> Copy
+                    </button>
+                  </div>
+                  <p className="font-mono break-all text-gray-800 dark:text-gray-200">{proofModal.address}</p>
+                </div>
+              )}
+
+              {proofModal.txHash && (
+                <div className="p-3 bg-gray-50 dark:bg-gray-900/50 rounded-lg border border-gray-200 dark:border-gray-700">
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Transaction Reference</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(proofModal.txHash);
+                        toast.success('Transaction hash copied!');
+                      }}
+                      className="text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 font-semibold"
+                    >
+                      <FaCopy size={10} /> Copy
+                    </button>
+                  </div>
+                  <p className="font-mono break-all text-gray-800 dark:text-gray-200">{proofModal.txHash}</p>
+                </div>
+              )}
+
+              <div className="p-2.5 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/60 rounded-lg text-[11px] text-amber-800 dark:text-amber-300">
+                The SHA-256 contract hash is computed cryptographically in real time; the transaction reference is currently a simulated ledger entry rather than a live mainnet broadcast.
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 mt-5">
+              {proofModal.txHash && (
+                <button
+                  type="button"
+                  onClick={() => window.open(`https://polygonscan.com/tx/${proofModal.txHash}`, '_blank')}
+                  className="px-3 py-2 text-xs font-semibold text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-700 rounded-lg hover:bg-indigo-50 dark:hover:bg-indigo-900/30 flex items-center gap-1.5"
+                >
+                  Check PolygonScan <FaExternalLinkAlt size={10} />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setProofModal(null)}
+                className="px-4 py-2 text-xs font-bold bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

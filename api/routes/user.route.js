@@ -10,6 +10,7 @@ import DeletedAccount from '../models/deletedAccount.model.js'
 import AccountRevocation from '../models/accountRevocation.model.js'
 import { errorHandler } from '../utils/error.js'
 import { calculateAndUpdateTrustScore } from '../utils/blockchainTrust.js'
+import { recoverPersonalMessageSigner, isValidEthereumAddress } from '../utils/ethereumVerify.js'
 import { validateRecaptcha } from '../middleware/recaptcha.js';
 
 const router = express.Router()
@@ -281,10 +282,26 @@ router.patch("/toggle-subscription/:id", verifyToken, toggleUserSubscription);
 // Blockchain Wallet Routes
 router.post("/link-wallet", verifyToken, async (req, res, next) => {
   try {
-    const { walletAddress, signature, message } = req.body;
+    const { walletAddress, signature, message, network } = req.body;
 
     if (!walletAddress || !signature || !message) {
       return next(errorHandler(400, "Wallet address, signature and message are required"));
+    }
+
+    if (!isValidEthereumAddress(walletAddress)) {
+      return next(errorHandler(400, "Invalid wallet address format"));
+    }
+
+    const normalizedAddress = walletAddress.toLowerCase();
+
+    if (!message.toLowerCase().includes(normalizedAddress)) {
+      return next(errorHandler(400, "Signed message must reference the wallet address being linked"));
+    }
+
+    // Cryptographically verify EIP-191 personal_sign ownership
+    const recoveredSigner = recoverPersonalMessageSigner(message, signature);
+    if (!recoveredSigner || recoveredSigner !== normalizedAddress) {
+      return next(errorHandler(401, "Wallet signature verification failed. Please sign with the selected MetaMask account."));
     }
 
     const user = await User.findById(req.user.id);
@@ -292,11 +309,23 @@ router.post("/link-wallet", verifyToken, async (req, res, next) => {
       return next(errorHandler(404, "User not found"));
     }
 
+    // Check if another user already linked this wallet address
+    const existingOwner = await User.findOne({
+      'blockchain.walletAddress': normalizedAddress,
+      _id: { $ne: user._id }
+    }).select('_id');
+
+    if (existingOwner) {
+      return next(errorHandler(409, "This wallet address is already linked to another UrbanSetu account."));
+    }
+
+    const validNetwork = ['polygon', 'ethereum'].includes(network) ? network : 'polygon';
+
     // Update user blockchain data
     user.blockchain = {
-      ...user.blockchain,
-      walletAddress: walletAddress.toLowerCase(),
-      network: 'polygon', // Default to polygon as per our plan
+      ...(user.blockchain?.toObject ? user.blockchain.toObject() : user.blockchain),
+      walletAddress: normalizedAddress,
+      network: validNetwork,
       linkedAt: new Date()
     };
 
@@ -312,6 +341,42 @@ router.post("/link-wallet", verifyToken, async (req, res, next) => {
     res.status(200).json({
       success: true,
       message: "Wallet linked and Trust Score calculated!",
+      trustScore: newTrustScore,
+      user: rest
+    });
+  } catch (error) {
+    if (error?.code === 11000) {
+      return next(errorHandler(409, "This wallet address is already linked to another account."));
+    }
+    next(error);
+  }
+});
+
+router.delete("/unlink-wallet", verifyToken, async (req, res, next) => {
+  try {
+    const updated = await User.findByIdAndUpdate(
+      req.user.id,
+      {
+        $unset: { 'blockchain.walletAddress': '' },
+        $set: {
+          'blockchain.network': 'none',
+          'blockchain.linkedAt': null
+        }
+      },
+      { new: true }
+    );
+
+    if (!updated) {
+      return next(errorHandler(404, "User not found"));
+    }
+
+    const newTrustScore = await calculateAndUpdateTrustScore(updated._id);
+    const refreshedUser = await User.findById(updated._id);
+    const { password, ...rest } = refreshedUser._doc;
+
+    res.status(200).json({
+      success: true,
+      message: "Blockchain wallet disconnected.",
       trustScore: newTrustScore,
       user: rest
     });

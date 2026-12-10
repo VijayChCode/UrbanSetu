@@ -40,20 +40,24 @@ export const calculateAndUpdateTrustScore = async (userId) => {
             score += badgePoints;
         }
 
-        // Update the user model
+        // Apply accumulated Sentinel security penalty deductions
+        const penalty = Math.max(0, Number(user.blockchain?.penaltyPoints) || 0);
+        const finalScore = Math.max(0, Math.min(100, score - penalty));
+
+        // Update the user model (omit walletAddress when unlinked so sparse unique index ignores it)
         if (!user.blockchain) {
             user.blockchain = {
-                walletAddress: null,
                 network: 'none',
                 linkedAt: null,
-                trustScore: 0
+                trustScore: 0,
+                penaltyPoints: 0
             };
         }
 
-        user.blockchain.trustScore = score;
+        user.blockchain.trustScore = finalScore;
         await user.save();
 
-        return score;
+        return finalScore;
     } catch (error) {
         console.error("Error calculating Trust Score:", error);
         return 0;
