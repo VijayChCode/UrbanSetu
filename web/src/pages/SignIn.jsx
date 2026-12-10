@@ -56,6 +56,7 @@ export default function SignIn({ bootstrapped, sessionChecked }) {
     const [recaptchaToken, setRecaptchaToken] = useState(null);
     const [recaptchaError, setRecaptchaError] = useState("");
     const [showRecaptcha, setShowRecaptcha] = useState(false);
+    const [serverRequiresCaptcha, setServerRequiresCaptcha] = useState(false);
     const [recaptchaKey, setRecaptchaKey] = useState(0); // force remount on expire/used
     const [otpRecaptchaToken, setOtpRecaptchaToken] = useState(null);
     const [otpRecaptchaError, setOtpRecaptchaError] = useState("");
@@ -268,6 +269,8 @@ export default function SignIn({ bootstrapped, sessionChecked }) {
     // Clear legacy global key and sync reCAPTCHA state for the currently entered email
     useEffect(() => {
         localStorage.removeItem('failedLoginAttempts');
+        setServerRequiresCaptcha(false);
+        setRecaptchaToken(null);
         const failedAttempts = getEmailFailedAttempts(formData.email);
         if (failedAttempts >= 3) {
             setShowRecaptcha(true);
@@ -342,12 +345,10 @@ export default function SignIn({ bootstrapped, sessionChecked }) {
         }
     };
 
-    // reCAPTCHA handlers
+    // reCAPTCHA handlers (keep widget mounted so onExpire/re-verification always work cleanly)
     const handleRecaptchaVerify = (token) => {
         setRecaptchaToken(token);
         setRecaptchaError("");
-        // Hide after a brief delay to show the tick
-        setTimeout(() => setShowRecaptcha(false), 1000);
     };
 
     const handleRecaptchaExpire = () => {
@@ -374,12 +375,10 @@ export default function SignIn({ bootstrapped, sessionChecked }) {
         setRecaptchaKey((k) => k + 1);
     };
 
-    // OTP reCAPTCHA handlers
+    // OTP reCAPTCHA handlers (keep widget mounted until OTP is actually sent)
     const handleOtpRecaptchaVerify = (token) => {
         setOtpRecaptchaToken(token);
         setOtpRecaptchaError("");
-        // Hide after a brief delay to show the tick
-        setTimeout(() => setShowOtpRecaptcha(false), 1000);
     };
 
     const handleOtpRecaptchaExpire = () => {
@@ -405,9 +404,9 @@ export default function SignIn({ bootstrapped, sessionChecked }) {
         setOtpRecaptchaKey((k) => k + 1);
     };
 
-    // Check if reCAPTCHA should be shown for the entered email (only after 3+ failed attempts for that account)
+    // Check if reCAPTCHA should be required for the entered email (server mandate or 3+ local failures)
     const checkRecaptchaRequirement = () => {
-        return getEmailFailedAttempts(formData.email) >= 3;
+        return serverRequiresCaptcha || getEmailFailedAttempts(formData.email) >= 3;
     };
 
     const handleEmailContinue = (e) => {
@@ -472,6 +471,7 @@ export default function SignIn({ bootstrapped, sessionChecked }) {
         setAuthInProgress('otp');
 
         try {
+            const usedOtpToken = Boolean(otpRecaptchaToken);
             const requestBody = {
                 email: otpData.email,
                 ...(otpRecaptchaToken && { recaptchaToken: otpRecaptchaToken })
@@ -527,21 +527,29 @@ export default function SignIn({ bootstrapped, sessionChecked }) {
             const data = await res.json();
 
             if (data.success === false) {
+                const msgLower = (data.message || '').toLowerCase();
+                if (usedOtpToken) {
+                    resetOtpRecaptcha();
+                }
                 // Handle reCAPTCHA errors
-                if (data.message && data.message.toLowerCase().includes("too many failed attempts")) {
+                if (msgLower.includes("too many failed attempts")) {
                     // Clear captcha UI and show clear lockout message
                     setOtpRecaptchaError("Too many failed attempts. Please try again in 15 minutes.");
                     setShowOtpRecaptcha(false);
-                } else if (data.message && data.message.includes("reCAPTCHA")) {
-                    setOtpRecaptchaError(data.message);
-                    // Force remount to ensure widget appears reliably
-                    setOtpRecaptchaKey((k) => k + 1);
+                } else if (msgLower.includes("recaptcha")) {
+                    setOtpRequiresCaptcha(true);
+                    resetOtpRecaptcha();
+                    setOtpRecaptchaError(data.message || "Please complete the reCAPTCHA verification below.");
                     setShowOtpRecaptcha(true);
                 } else if (data.requiresCaptcha) {
                     setOtpRequiresCaptcha(true);
                     setShowOtpRecaptcha(true);
                     setOtpRecaptchaError("reCAPTCHA verification is now required due to multiple attempts.");
                 } else {
+                    if (otpRequiresCaptcha && usedOtpToken) {
+                        setShowOtpRecaptcha(true);
+                        setOtpRecaptchaError("Please verify reCAPTCHA again before requesting a new OTP.");
+                    }
                     dispatch(signInFailure(data.message));
                 }
                 return;
@@ -662,6 +670,8 @@ export default function SignIn({ bootstrapped, sessionChecked }) {
         setAuthInProgress('password');
 
 
+        const usedRecaptchaToken = Boolean(recaptchaToken);
+
         try {
             const apiUrl = `${API_BASE_URL}/api/auth/signin`;
             const res = await authenticatedFetch(apiUrl, {
@@ -695,31 +705,44 @@ export default function SignIn({ bootstrapped, sessionChecked }) {
                         }
                     }
                 } catch (_) { }
-                // Increment failed attempts per email to keep captcha logic isolated per account
-                incrementEmailFailedAttempts(formData.email);
+                // Increment failed attempts per email and consume/reset single-use reCAPTCHA token
+                if (usedRecaptchaToken) {
+                    resetRecaptcha();
+                }
+                const newAttempts = incrementEmailFailedAttempts(formData.email);
+                if (serverRequiresCaptcha || newAttempts >= 3) {
+                    setShowRecaptcha(true);
+                }
                 dispatch(signInFailure(friendlyMessage));
                 return;
             }
             const data = await res.json();
 
-            //
-
             if (data.success === false) {
-                // Handle reCAPTCHA errors
-                if (data.message.includes("reCAPTCHA")) {
-                    setRecaptchaError("reCAPTCHA verification is required due to multiple failed attempts or requests");
-                    // Force full reset + remount so checkbox returns reliably
+                const msgLower = (data.message || '').toLowerCase();
+                // Google reCAPTCHA tokens are single-use; clear used token whenever a submission fails
+                if (usedRecaptchaToken) {
                     resetRecaptcha();
-                    setRecaptchaKey((k) => k + 1);
+                }
+
+                // Handle reCAPTCHA errors (works even in Incognito/new browsers where localStorage starts at 0)
+                if (msgLower.includes("recaptcha")) {
+                    setServerRequiresCaptcha(true);
+                    resetRecaptcha();
                     setShowRecaptcha(true);
+                    setRecaptchaError(data.message || "reCAPTCHA verification is required. Please verify below and try again.");
                 } else {
                     // Increment failed attempts counter strictly for this email
                     const newAttempts = incrementEmailFailedAttempts(formData.email);
 
-                    // Show reCAPTCHA once 3 failed attempts are reached for this email
-                    if (newAttempts >= 3) {
+                    // Keep widget visible & ready once 3 failed attempts are reached or server requires captcha
+                    if (serverRequiresCaptcha || newAttempts >= 3) {
                         setShowRecaptcha(true);
-                        setRecaptchaError("reCAPTCHA verification is now required due to multiple failed attempts.");
+                        setRecaptchaError(
+                            usedRecaptchaToken
+                                ? "Please verify reCAPTCHA again before your next attempt."
+                                : "reCAPTCHA verification is now required due to multiple failed attempts."
+                        );
                     }
                 }
                 dispatch(signInFailure(data.message));
@@ -728,6 +751,7 @@ export default function SignIn({ bootstrapped, sessionChecked }) {
 
             // Clear failed attempts for this email on successful login
             clearEmailFailedAttempts(formData.email);
+            setServerRequiresCaptcha(false);
             setShowRecaptcha(false);
             setRecaptchaToken(null);
             setRecaptchaError("");
@@ -983,7 +1007,7 @@ export default function SignIn({ bootstrapped, sessionChecked }) {
                                     )}
 
                                     {/* reCAPTCHA Widget */}
-                                    {showRecaptcha && checkRecaptchaRequirement() && (
+                                    {showRecaptcha && (
                                         <div className="flex justify-center animate-fade-in">
                                             <RecaptchaWidget
                                                 key={recaptchaKey}
