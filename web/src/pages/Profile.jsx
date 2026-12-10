@@ -38,6 +38,7 @@ import { usePageTitle } from '../hooks/usePageTitle';
 import { useSignout } from '../hooks/useSignout';
 import { useSeasonalTheme, useAllSeasonalThemes } from "../hooks/useSeasonalTheme.jsx";
 import ThemeDetailModal from "../components/ThemeDetailModal";
+import BlockchainTrustInfoModal from "../components/BlockchainTrustInfoModal";
 
 const THEME_DECORATIONS = {
   'santa-hat': { icon: '🎅', animate: 'animate-wiggle', size: 'text-2xl', pos: '-top-3 -right-2' },
@@ -503,6 +504,7 @@ export default function Profile() {
 
   const navigate = useNavigate();
   const [showThemeInfo, setShowThemeInfo] = useState(false);
+  const [showBlockchainInfo, setShowBlockchainInfo] = useState(false);
 
   // SetuCoins State
   const [coinData, setCoinData] = useState({ balance: 0, streak: 0, expiryDate: null, frozenCoins: 0, rank: null, badges: [], referralCode: null, loading: true, error: null });
@@ -1940,7 +1942,18 @@ export default function Profile() {
                       <FaShieldAlt />
                     </div>
                     <div>
-                      <p className="text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-widest">Blockchain Trust Layer</p>
+                      <div className="flex items-center gap-1.5">
+                        <p className="text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-widest">Blockchain Trust Layer</p>
+                        <button
+                          type="button"
+                          onClick={() => setShowBlockchainInfo(true)}
+                          className="text-indigo-500 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-200 transition-colors p-0.5 rounded-full hover:bg-indigo-100 dark:hover:bg-indigo-900/40"
+                          title="What is Blockchain Trust Layer? Learn end-to-end details"
+                          aria-label="Learn about Blockchain Trust Layer"
+                        >
+                          <FaInfoCircle className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                       <h4 className="text-sm font-black text-gray-800 dark:text-white">
                         {currentUser.blockchain?.walletAddress
                           ? `Linked: ${currentUser.blockchain.walletAddress.slice(0, 6)}...${currentUser.blockchain.walletAddress.slice(-4)}`
@@ -3261,6 +3274,15 @@ export default function Profile() {
         badge={selectedBadge}
         isOpen={showBadgeModal}
         onClose={() => setShowBadgeModal(false)}
+      />
+
+      {/* Blockchain Trust Layer Information Modal */}
+      <BlockchainTrustInfoModal
+        isOpen={showBlockchainInfo}
+        onClose={() => setShowBlockchainInfo(false)}
+        blockchainData={currentUser.blockchain}
+        onConnectWallet={handleConnectWallet}
+        walletConnecting={walletConnecting}
       />
     </div>
   );
