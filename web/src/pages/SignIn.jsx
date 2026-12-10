@@ -222,14 +222,61 @@ export default function SignIn({ bootstrapped, sessionChecked }) {
         navigate({ search: params.toString() }, { replace: true });
     };
 
-    // Check for existing failed attempts on component mount
+    const FAILED_ATTEMPTS_STORAGE_KEY = 'failedLoginAttemptsByEmail';
+
+    const getStoredAttemptsMap = () => {
+        try {
+            const raw = localStorage.getItem(FAILED_ATTEMPTS_STORAGE_KEY);
+            return raw ? JSON.parse(raw) : {};
+        } catch {
+            return {};
+        }
+    };
+
+    const getEmailFailedAttempts = (email) => {
+        const key = String(email || '').trim().toLowerCase();
+        if (!key) return 0;
+        const map = getStoredAttemptsMap();
+        return Number(map[key] || 0);
+    };
+
+    const incrementEmailFailedAttempts = (email) => {
+        const key = String(email || '').trim().toLowerCase();
+        if (!key) return 0;
+        const map = getStoredAttemptsMap();
+        const nextCount = Number(map[key] || 0) + 1;
+        map[key] = nextCount;
+        localStorage.setItem(FAILED_ATTEMPTS_STORAGE_KEY, JSON.stringify(map));
+        return nextCount;
+    };
+
+    const clearEmailFailedAttempts = (email) => {
+        localStorage.removeItem('failedLoginAttempts');
+        const key = String(email || '').trim().toLowerCase();
+        if (!key) return;
+        const map = getStoredAttemptsMap();
+        if (key in map) {
+            delete map[key];
+            if (Object.keys(map).length === 0) {
+                localStorage.removeItem(FAILED_ATTEMPTS_STORAGE_KEY);
+            } else {
+                localStorage.setItem(FAILED_ATTEMPTS_STORAGE_KEY, JSON.stringify(map));
+            }
+        }
+    };
+
+    // Clear legacy global key and sync reCAPTCHA state for the currently entered email
     useEffect(() => {
-        const failedAttempts = parseInt(localStorage.getItem('failedLoginAttempts') || '0');
+        localStorage.removeItem('failedLoginAttempts');
+        const failedAttempts = getEmailFailedAttempts(formData.email);
         if (failedAttempts >= 3) {
             setShowRecaptcha(true);
             setRecaptchaError("reCAPTCHA verification is required due to multiple failed attempts.");
+        } else {
+            setShowRecaptcha(false);
+            setRecaptchaError("");
         }
-    }, []);
+    }, [formData.email]);
 
     // Autofocus email field on mount (desktop only)
     useEffect(() => {
@@ -358,11 +405,9 @@ export default function SignIn({ bootstrapped, sessionChecked }) {
         setOtpRecaptchaKey((k) => k + 1);
     };
 
-    // Check if reCAPTCHA should be shown (only after 3+ failed attempts)
+    // Check if reCAPTCHA should be shown for the entered email (only after 3+ failed attempts for that account)
     const checkRecaptchaRequirement = () => {
-        // Only show reCAPTCHA if there are 3+ failed attempts
-        const failedAttempts = parseInt(localStorage.getItem('failedLoginAttempts') || '0');
-        return failedAttempts >= 3;
+        return getEmailFailedAttempts(formData.email) >= 3;
     };
 
     const handleEmailContinue = (e) => {
@@ -650,10 +695,8 @@ export default function SignIn({ bootstrapped, sessionChecked }) {
                         }
                     }
                 } catch (_) { }
-                // Increment failed attempts to keep captcha logic consistent with other errors
-                const currentAttempts = parseInt(localStorage.getItem('failedLoginAttempts') || '0');
-                const newAttempts = currentAttempts + 1;
-                localStorage.setItem('failedLoginAttempts', newAttempts.toString());
+                // Increment failed attempts per email to keep captcha logic isolated per account
+                incrementEmailFailedAttempts(formData.email);
                 dispatch(signInFailure(friendlyMessage));
                 return;
             }
@@ -670,13 +713,11 @@ export default function SignIn({ bootstrapped, sessionChecked }) {
                     setRecaptchaKey((k) => k + 1);
                     setShowRecaptcha(true);
                 } else {
-                    // Increment failed attempts counter
-                    const currentAttempts = parseInt(localStorage.getItem('failedLoginAttempts') || '0');
-                    const newAttempts = currentAttempts + 1;
-                    localStorage.setItem('failedLoginAttempts', newAttempts.toString());
+                    // Increment failed attempts counter strictly for this email
+                    const newAttempts = incrementEmailFailedAttempts(formData.email);
 
-                    // Show reCAPTCHA only if this is exactly the 3rd failed attempt
-                    if (newAttempts === 3) {
+                    // Show reCAPTCHA once 3 failed attempts are reached for this email
+                    if (newAttempts >= 3) {
                         setShowRecaptcha(true);
                         setRecaptchaError("reCAPTCHA verification is now required due to multiple failed attempts.");
                     }
@@ -685,8 +726,8 @@ export default function SignIn({ bootstrapped, sessionChecked }) {
                 return;
             }
 
-            // Clear failed attempts on successful login
-            localStorage.removeItem('failedLoginAttempts');
+            // Clear failed attempts for this email on successful login
+            clearEmailFailedAttempts(formData.email);
             setShowRecaptcha(false);
             setRecaptchaToken(null);
             setRecaptchaError("");

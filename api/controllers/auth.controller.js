@@ -379,8 +379,8 @@ export const SignIn = async (req, res, next) => {
                     return next(errorHandler(403, "This account has been deactivated/deleted. Please sign up to create a new account."));
                 }
             } catch (_) { }
-            // Track failed attempt
-            trackFailedAttempt(identifier);
+            // Track failed attempt per email/account
+            await trackFailedAttempt(identifier, null, emailLower);
             logSecurityEvent('failed_login', { email: emailLower, reason: 'user_not_found' });
             return next(errorHandler(401, "Invalid email address or password"))
         }
@@ -400,8 +400,8 @@ export const SignIn = async (req, res, next) => {
 
         const validPassword = await bcryptjs.compare(password, validUser.password)
         if (!validPassword) {
-            // Track failed attempt
-            trackFailedAttempt(identifier, validUser._id);
+            // Track failed attempt strictly for this account
+            await trackFailedAttempt(identifier, validUser._id, emailLower);
             logSecurityEvent('failed_login', { email: emailLower, userId: validUser._id, reason: 'invalid_password' });
             return next(errorHandler(401, "Invalid email address or password"))
         }
@@ -416,8 +416,8 @@ export const SignIn = async (req, res, next) => {
             return next(errorHandler(403, "Your admin account request has been rejected. Please contact support for more information."));
         }
 
-        // Clear failed attempts on successful login (non-blocking)
-        clearFailedAttempts(identifier);
+        // Clear failed attempts on successful login for this account (non-blocking)
+        clearFailedAttempts(identifier, validUser._id, emailLower);
 
         // Get device info and metadata synchronously
         const userAgent = req.get('User-Agent');

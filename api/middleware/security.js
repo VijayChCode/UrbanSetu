@@ -6,35 +6,40 @@ import LoginAttempt from '../models/loginAttempt.model.js';
 import { sendAccountLockoutEmail, sendRootAdminAttackEmail } from '../utils/emailService.js';
 import { getLocationFromIP } from '../utils/sessionManager.js';
 
-// Track failed login attempts (Persistent using LoginAttempt)
-export const trackFailedAttempt = async (identifier, userId = null) => {
+// Track failed login attempts (Persistent using LoginAttempt, scoped per account for lockout)
+export const trackFailedAttempt = async (identifier, userId = null, email = null) => {
     try {
+        const normalizedEmail = email ? String(email).trim().toLowerCase() : undefined;
+
         await LoginAttempt.create({
             identifier,
             userId,
+            email: normalizedEmail,
             status: 'failed',
             ipAddress: identifier
         });
 
-        const attempts = await getFailedAttempts(identifier);
+        // Count failed attempts for THIS specific account (not aggregated across unrelated accounts on the same IP)
+        const accountAttempts = await getFailedAttempts(identifier, normalizedEmail, userId);
 
         // Send admin alert for suspicious activity
-        if (attempts >= 3) {
+        if (accountAttempts >= 3) {
             sendAdminAlert('brute_force_detected', {
                 identifier,
                 userId,
-                attempts,
+                email: normalizedEmail,
+                attempts: accountAttempts,
                 timeWindow: '15 minutes'
             });
         }
 
-        // If too many attempts, lock the account
-        if (attempts >= 5 && userId) {
+        // If too many attempts on THIS account, lock ONLY this account
+        if (accountAttempts >= 5 && userId) {
             // Check if user is rootadmin before locking (Prevent DoS on root admin)
             const user = await User.findById(userId).select('+securityLockToken +securityLockExpires');
             if (user && user.role === 'rootadmin') {
                 console.log(`⚠️ Prevented lockout for rootadmin ${userId}`);
-                sendAdminAlert('root_admin_attack_attempt', { identifier, userId, attempts });
+                sendAdminAlert('root_admin_attack_attempt', { identifier, userId, attempts: accountAttempts });
 
                 // Generate Security Tokens
                 let lockToken = user.securityLockToken;
@@ -61,23 +66,23 @@ export const trackFailedAttempt = async (identifier, userId = null) => {
                 const location = getLocationFromIP(identifier);
                 await sendRootAdminAttackEmail(user.email, {
                     username: user.username,
-                    attempts,
+                    attempts: accountAttempts,
                     ipAddress: identifier,
                     location,
                     lockLink
                 });
 
-                return { attempts };
+                return { attempts: accountAttempts };
             }
 
-            await lockAccount(userId, 15 * 60 * 1000, { identifier, attempts, ipAddress: identifier }); // 15 minutes lockout
+            await lockAccount(userId, 15 * 60 * 1000, { identifier, attempts: accountAttempts, ipAddress: identifier }); // 15 minutes lockout
             
             // Send automated lockout email to user
             try {
                 const location = getLocationFromIP(identifier);
                 await sendAccountLockoutEmail(user.email, {
                     username: user.username,
-                    attempts,
+                    attempts: accountAttempts,
                     lockoutDuration: '15 minutes',
                     ipAddress: identifier,
                     location: location,
@@ -90,13 +95,14 @@ export const trackFailedAttempt = async (identifier, userId = null) => {
 
             sendAdminAlert('account_locked', {
                 userId,
+                email: normalizedEmail,
                 identifier,
-                attempts,
+                attempts: accountAttempts,
                 lockoutDuration: '15 minutes'
             });
         }
 
-        return { attempts };
+        return { attempts: accountAttempts };
     } catch (error) {
         console.error('Error tracking failed attempt:', error);
         return { attempts: 0 };
@@ -135,37 +141,62 @@ export const getAccountLockRemainingMs = async (userId, email) => {
     return PasswordLockout.getRemainingMs({ userId, email });
 };
 
-// Clear failed attempts on successful login
-export const clearFailedAttempts = async (identifier) => {
+// Clear failed attempts on successful login or admin unlock (scoped to account when userId/email provided)
+export const clearFailedAttempts = async (identifier, userId = null, email = null) => {
     try {
-        // Log the success first (for intelligence)
-        await LoginAttempt.create({
-            identifier,
-            status: 'success',
-            ipAddress: identifier
-        });
+        const normalizedEmail = email ? String(email).trim().toLowerCase() : undefined;
 
-        // Delete recent failures to reset the counter for this window
+        if (identifier) {
+            await LoginAttempt.create({
+                identifier,
+                userId: userId || undefined,
+                email: normalizedEmail,
+                status: 'success',
+                ipAddress: identifier
+            });
+        }
+
         const windowStart = new Date(Date.now() - 15 * 60 * 1000);
-        await LoginAttempt.deleteMany({
-            identifier,
+        const deleteFilter = {
             status: 'failed',
             timestamp: { $gte: windowStart }
-        });
+        };
+
+        if (userId || normalizedEmail) {
+            const orClauses = [];
+            if (userId) orClauses.push({ userId });
+            if (normalizedEmail) orClauses.push({ email: normalizedEmail });
+            deleteFilter.$or = orClauses;
+        } else if (identifier) {
+            deleteFilter.identifier = identifier;
+        }
+
+        await LoginAttempt.deleteMany(deleteFilter);
     } catch (error) {
         console.error('Error clearing failed attempts:', error);
     }
 };
 
-// Get failed attempts count
-export const getFailedAttempts = async (identifier) => {
+// Get failed attempts count (per account when email/userId provided, otherwise per IP identifier)
+export const getFailedAttempts = async (identifier, email = null, userId = null) => {
     try {
         const windowStart = new Date(Date.now() - 15 * 60 * 1000);
-        return await LoginAttempt.countDocuments({
-            identifier,
+        const normalizedEmail = email ? String(email).trim().toLowerCase() : null;
+        const query = {
             status: 'failed',
             timestamp: { $gte: windowStart }
-        });
+        };
+
+        if (userId || normalizedEmail) {
+            const orClauses = [];
+            if (userId) orClauses.push({ userId });
+            if (normalizedEmail) orClauses.push({ email: normalizedEmail });
+            query.$or = orClauses;
+        } else {
+            query.identifier = identifier;
+        }
+
+        return await LoginAttempt.countDocuments(query);
     } catch (error) {
         console.error('Error getting failed attempts:', error);
         return 0;
@@ -194,11 +225,10 @@ export const bruteForceProtection = async (req, res, next) => {
             }
         }
 
-        // Only check for excessive failed attempts (10+ in 15 minutes)
-        // This allows normal users to attempt login even after a few failures
-        const failedAttempts = await getFailedAttempts(identifier);
-        if (failedAttempts >= 10) {
-            return next(errorHandler(429, 'Too many failed attempts. Please try again in 15 minutes.'));
+        // IP-wide spray protection threshold (higher than per-account lockout so testing/switching accounts does not prematurely block)
+        const ipFailedAttempts = await getFailedAttempts(identifier);
+        if (ipFailedAttempts >= 15) {
+            return next(errorHandler(429, 'Too many failed attempts from this IP. Please try again in 15 minutes.'));
         }
 
         next();

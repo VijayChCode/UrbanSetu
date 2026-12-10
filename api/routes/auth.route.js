@@ -8,8 +8,9 @@ import { verifyToken, optionalAuth } from '../utils/verify.js';
 import { sendOTP, verifyOTP, sendForgotPasswordOTP, sendProfileEmailOTP, sendAccountDeletionOTP, sendTransferRightsOTP, sendContractConfirmationOTP } from '../controllers/emailVerification.controller.js';
 import { signInRateLimit, signUpRateLimit, forgotPasswordRateLimit, otpRateLimit, otpVerifyRateLimit } from '../middleware/rateLimiter.js';
 import { generateCSRFToken, verifyCSRFToken, getCSRFToken } from '../middleware/csrf.js';
-import { bruteForceProtection, getFailedAttempts } from '../middleware/security.js';
+import { bruteForceProtection, getFailedAttempts, clearFailedAttempts } from '../middleware/security.js';
 import PasswordLockout from '../models/passwordLockout.model.js';
+import LoginAttempt from '../models/loginAttempt.model.js';
 import { conditionalRecaptcha, captchaRateLimit } from '../middleware/recaptcha.js';
 import { otpRecaptchaMiddleware } from '../middleware/otpRecaptcha.js';
 const router = express.Router()
@@ -18,13 +19,17 @@ const router = express.Router()
 router.get("/csrf-token", getCSRFToken)
 
 router.post("/signup", signUpRateLimit, validateRecaptcha({ required: true }), SignUp)
-router.post("/signin", signInRateLimit, bruteForceProtection, conditionalRecaptcha((req) => {
+router.post("/signin", signInRateLimit, bruteForceProtection, conditionalRecaptcha(async (req) => {
   const identifier = req.ip || req.connection.remoteAddress;
-  return getFailedAttempts(identifier) >= 3;
+  const email = req.body?.email;
+  if (!email) return false;
+  return (await getFailedAttempts(identifier, email)) >= 3;
 }), SignIn)
-router.post("/google", signInRateLimit, bruteForceProtection, conditionalRecaptcha((req) => {
+router.post("/google", signInRateLimit, bruteForceProtection, conditionalRecaptcha(async (req) => {
   const identifier = req.ip || req.connection.remoteAddress;
-  return getFailedAttempts(identifier) >= 3;
+  const email = req.body?.email;
+  if (!email) return false;
+  return (await getFailedAttempts(identifier, email)) >= 3;
 }), Google)
 router.post("/refresh", RefreshToken)
 router.get("/signout", optionalAuth, Signout)
@@ -123,11 +128,16 @@ router.post('/password-lockouts/unlock', verifyToken, async (req, res) => {
     if (userId) {
       await PasswordLockout.clearUserLock({ userId });
       await User.findByIdAndUpdate(userId, { status: 'active', lockedUntil: null });
+      await clearFailedAttempts(null, userId, email || null);
     } else if (email) {
-      const user = await User.findOne({ email: String(email).toLowerCase() });
-      await PasswordLockout.clearUserLock({ email });
+      const emailLower = String(email).toLowerCase();
+      const user = await User.findOne({ email: emailLower });
+      await PasswordLockout.clearUserLock({ email: emailLower });
       if (user) {
         await User.findByIdAndUpdate(user._id, { status: 'active', lockedUntil: null });
+        await clearFailedAttempts(null, user._id, emailLower);
+      } else {
+        await clearFailedAttempts(null, null, emailLower);
       }
     }
     res.json({ success: true, message: 'Password lockout cleared' });
@@ -145,6 +155,7 @@ router.post('/password-lockouts/unlock-ip', verifyToken, async (req, res) => {
     const { ip } = req.body;
     if (!ip) return res.status(400).json({ success: false, message: 'ip required' });
     await PasswordLockout.deleteMany({ ipAddress: ip });
+    await LoginAttempt.deleteMany({ identifier: ip, status: 'failed' });
     res.json({ success: true, message: 'Password lockouts cleared for IP' });
   } catch (e) {
     res.status(500).json({ success: false, message: 'Server error' });
@@ -160,6 +171,8 @@ router.post('/password-lockouts/unlock-identifier', verifyToken, async (req, res
     const { identifier } = req.body;
     if (!identifier) return res.status(400).json({ success: false, message: 'identifier required' });
     await PasswordLockout.clearUserLock({ identifier });
+    await clearFailedAttempts(identifier);
+    res.json({ success: true, message: 'Password lockouts cleared for identifier' });
     res.json({ success: true, message: 'Password lockouts cleared for identifier' });
   } catch (e) {
     res.status(500).json({ success: false, message: 'Server error' });
