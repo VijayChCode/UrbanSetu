@@ -1985,7 +1985,7 @@ export const getDispute = async (req, res, next) => {
         select: 'contractId listingId tenantId landlordId',
         populate: [{
           path: 'listingId',
-          select: 'name address city state imageUrls',
+          select: 'name address city state imageUrls availabilityStatus type',
           strictPopulate: false
         }, {
           path: 'tenantId',
@@ -2001,14 +2001,14 @@ export const getDispute = async (req, res, next) => {
         select: 'propertyName status listingId',
         populate: {
           path: 'listingId',
-          select: 'name address city state imageUrls',
+          select: 'name address city state imageUrls availabilityStatus type',
           strictPopulate: false
         },
         strictPopulate: false
       })
       .populate('raisedBy', 'username email avatar firstName lastName')
       .populate('raisedAgainst', 'username email avatar firstName lastName')
-      .populate('messages.sender', 'username email avatar')
+      .populate('messages.sender', 'username email avatar role')
       .populate('resolution.decidedBy', 'username email');
 
     if (!dispute) {

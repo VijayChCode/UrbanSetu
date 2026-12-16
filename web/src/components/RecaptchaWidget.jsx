@@ -15,12 +15,14 @@ const RecaptchaWidget = forwardRef(({
 
   useImperativeHandle(ref, () => ({
     reset: () => {
-      if (recaptchaRef.current) {
+      if (recaptchaRef.current && typeof recaptchaRef.current.reset === 'function') {
         recaptchaRef.current.reset();
       }
     },
     getValue: () => {
-      return recaptchaRef.current ? recaptchaRef.current.getValue() : null;
+      return recaptchaRef.current && typeof recaptchaRef.current.getValue === 'function'
+        ? recaptchaRef.current.getValue()
+        : null;
     }
   }));
   const [isLoaded, setIsLoaded] = useState(false);
@@ -98,17 +100,6 @@ const RecaptchaWidget = forwardRef(({
     setError('reCAPTCHA verification failed. Please try again.');
     onError?.(error);
   };
-
-  const reset = () => {
-    if (recaptchaRef.current) {
-      recaptchaRef.current.reset();
-    }
-  };
-
-  // Expose reset method to parent
-  React.useImperativeHandle(recaptchaRef, () => ({
-    reset
-  }));
 
   if (!isLoaded) {
     return (

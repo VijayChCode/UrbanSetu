@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { toast } from 'react-toastify';
@@ -49,24 +49,32 @@ export default function DisputeDetail({
   const [showImagePreview, setShowImagePreview] = useState(false);
   const [showVideoPreview, setShowVideoPreview] = useState(false);
   const [republishing, setRepublishing] = useState(false);
+  const [showRepublishModal, setShowRepublishModal] = useState(false);
+  const [justRepublished, setJustRepublished] = useState(false);
 
-  const handleRepublish = async () => {
-    if (!window.confirm('Are you sure you want to republish this property? This will mark it as available.')) return;
+  const relatedListing = dispute.bookingId?.listingId || dispute.contractId?.listingId;
+  const relatedListingId = relatedListing?._id || (typeof relatedListing === 'string' ? relatedListing : null);
 
+  useEffect(() => {
+    setJustRepublished(relatedListing?.availabilityStatus === 'available');
+  }, [dispute._id, relatedListing?.availabilityStatus]);
+
+  const handleConfirmRepublish = async () => {
     try {
       setRepublishing(true);
-      const listingId = dispute.bookingId?.listingId?._id;
-      if (!listingId) {
+      if (!relatedListingId) {
         toast.error("Listing ID not found");
         return;
       }
 
-      const res = await authenticatedFetch(`${API_BASE_URL}/api/listing/republish/${listingId}`, {
+      const res = await authenticatedFetch(`${API_BASE_URL}/api/listing/republish/${relatedListingId}`, {
         method: 'POST',
       });
 
       const data = await res.json();
       if (res.ok) {
+        setJustRepublished(true);
+        setShowRepublishModal(false);
         toast.success('Property republished successfully!');
         if (onUpdate) onUpdate();
       } else {
@@ -495,7 +503,10 @@ export default function DisputeDetail({
                   <div className="shrink-0">
                     <UserAvatar
                       user={message.sender}
-                      size="md"
+                      size="w-9 h-9"
+                      textSize="text-xs"
+                      showBorder={false}
+                      className="border-2 border-blue-200 dark:border-blue-800"
                     />
                   </div>
                   <div className={`flex-1 max-w-[80%] ${isOwnMessage ? 'text-right' : ''}`}>
@@ -657,18 +668,64 @@ export default function DisputeDetail({
       )}
 
       {/* Property Management Actions */}
-      {isAdmin && dispute.bookingId && dispute.bookingId.listingId?.availabilityStatus !== 'available' && (
+      {isAdmin && relatedListingId && relatedListing?.availabilityStatus && relatedListing.availabilityStatus !== 'available' && !justRepublished && (
         <div className="border-t dark:border-gray-700 pt-4 mt-6">
           <h4 className="font-semibold text-gray-800 dark:text-white mb-3">Property Management</h4>
           <div className="flex gap-3 flex-wrap">
             <button
-              onClick={handleRepublish}
+              type="button"
+              onClick={() => setShowRepublishModal(true)}
               disabled={republishing}
               className="px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 flex items-center gap-2 disabled:opacity-50"
             >
               {republishing ? <UrbanSetuSpinner size="sm" isBright={true} /> : <FaSync />}
               Republish Property
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Republish Confirmation Modal */}
+      {showRepublishModal && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-md w-full p-6 border border-gray-200 dark:border-gray-700">
+            <div className="flex items-center gap-3 mb-3">
+              <div className="w-10 h-10 rounded-full bg-orange-100 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
+                <FaSync />
+              </div>
+              <h3 className="text-lg font-bold text-gray-900 dark:text-white">Republish Property?</h3>
+            </div>
+            <p className="text-sm text-gray-600 dark:text-gray-300 mb-6">
+              Are you sure you want to republish <strong>{relatedListing?.name || 'this property'}</strong>? This will mark the property as available again for buyers/tenants.
+            </p>
+            <div className="flex gap-3 justify-end">
+              <button
+                type="button"
+                onClick={() => setShowRepublishModal(false)}
+                disabled={republishing}
+                className="px-4 py-2 bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-300 dark:hover:bg-gray-600 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmRepublish}
+                disabled={republishing}
+                className="px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 flex items-center gap-2 disabled:opacity-50 font-semibold"
+              >
+                {republishing ? (
+                  <>
+                    <UrbanSetuSpinner size="xs" isBright={true} />
+                    <span>Republishing...</span>
+                  </>
+                ) : (
+                  <>
+                    <FaSync />
+                    <span>Republish Property</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}

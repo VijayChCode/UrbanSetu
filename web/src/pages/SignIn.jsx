@@ -731,6 +731,10 @@ export default function SignIn({ bootstrapped, sessionChecked }) {
                     resetRecaptcha();
                     setShowRecaptcha(true);
                     setRecaptchaError(data.message || "reCAPTCHA verification is required. Please verify below and try again.");
+                } else if (res.status === 423 || msgLower.includes("locked")) {
+                    // Account is temporarily locked; keep lockout message clear without distracting captcha prompts
+                    setShowRecaptcha(false);
+                    setRecaptchaError("");
                 } else {
                     // Increment failed attempts counter strictly for this email
                     const newAttempts = incrementEmailFailedAttempts(formData.email);
