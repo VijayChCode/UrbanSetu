@@ -1,21 +1,16 @@
-import React, { useEffect } from "react";
+import React, { useRef } from "react";
 import { usePageTitle } from '../hooks/usePageTitle';
+import { usePolicyHashScroll } from '../hooks/usePolicyHashScroll';
 import ContactSupportWrapper from '../components/ContactSupportWrapper';
 import SEO from '../components/SEO';
 export default function Terms() {
   // Set page title
   usePageTitle("Terms & Conditions - Legal Information");
-
-  useEffect(() => {
-    if (window.location.hash === '#blockchain-trust-layer') {
-      setTimeout(() => {
-        document.getElementById('blockchain-trust-layer')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 100);
-    }
-  }, []);
+  const contentRef = useRef(null);
+  usePolicyHashScroll(contentRef);
 
   return (
-    <div className="max-w-4xl mx-auto py-10 px-4 transition-colors duration-300">
+    <div ref={contentRef} className="max-w-4xl mx-auto py-10 px-4 transition-colors duration-300">
       <SEO
         title="Terms & Conditions - Legal Hub | UrbanSetu"
         description="Read UrbanSetu's Terms & Conditions to understand your rights and responsibilities when using our smart real estate platform in India."

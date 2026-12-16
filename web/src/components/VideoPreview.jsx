@@ -49,19 +49,28 @@ import {
 
 import SocialSharePanel from './SocialSharePanel';
 import UrbanSetuSpinner from './UrbanSetuSpinner';
+import { clampVideoStartTime, parseVideoTimestamp } from '../utils/videoTime';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
+
+const extractRawVideoUrl = (rawItem) => {
+  if (!rawItem) return '';
+  const url = typeof rawItem === 'string' ? rawItem : (rawItem?.url || rawItem?.videoUrl || rawItem?.src || '');
+  return typeof url === 'string' ? url : '';
+};
 
 const VideoPreview = ({
   isOpen,
   onClose,
   videos = [],
   initialIndex = 0,
+  initialTime = 0,
   listingId = null,
   onMiniModeChange = null,
   onPlaybackChange = null,
   playerActionsRef = null
 }) => {
+  const parsedInitialTime = parseVideoTimestamp(initialTime);
   // Playback States
   const [currentIndex, setCurrentIndex] = useState(initialIndex || 0);
   const [retryId, setRetryId] = useState(0); // For network recovery/retries
@@ -107,6 +116,9 @@ const VideoPreview = ({
   const [hasError, setHasError] = useState(false);
   const [zoomMessage, setZoomMessage] = useState(null);
   const zoomTimeoutRef = useRef(null);
+  const [isSpeeding, setIsSpeeding] = useState(false);
+  const [speedIndicator, setSpeedIndicator] = useState(null);
+  const speedIndicatorTimeoutRef = useRef(null);
   const [seekFeedback, setSeekFeedback] = useState(null); // 'forward' | 'rewind' | null
   const [seekLabel, setSeekLabel] = useState('');          // e.g. '+5s', '+10s'
   const lastTapRef = useRef(0);
@@ -185,16 +197,131 @@ const VideoPreview = ({
   const abortControllerRef = useRef(null);
   const savedTimeRef = useRef(0);
   const isRecoveringRef = useRef(false);
+  const pendingInitialSeekRef = useRef(null);
+  const initialSeekTargetRef = useRef(null);
+  const isInitialSeekingRef = useRef(false);
+  const initialSeekRetryCountRef = useRef(0);
+  const hasSwitchedVideoRef = useRef(false);
+  const prevInitialTimeRef = useRef(parsedInitialTime);
+  const wasOpenForInitialTimeRef = useRef(false);
+  const [isInitialSeekSettled, setIsInitialSeekSettled] = useState(() => !(isOpen && parsedInitialTime > 0));
+  const [forceWakePlayback, setForceWakePlayback] = useState(false);
   const seekBarRef = useRef(null);
   const isSeekingRef = useRef(false);
   const seekWasPlayingRef = useRef(false);
   const actionsLatestRef = useRef({ toggleMiniMode: null, togglePlay: null });
 
+  const switchVideoIndex = (updater) => {
+    hasSwitchedVideoRef.current = true;
+    setCurrentIndex(updater);
+  };
+
+  const applyInitialSeekIfReady = (videoEl) => {
+    if (!videoEl || pendingInitialSeekRef.current === null) return false;
+    const requested = pendingInitialSeekRef.current;
+    if (!Number.isFinite(requested) || requested <= 0) {
+      pendingInitialSeekRef.current = null;
+      initialSeekTargetRef.current = null;
+      isInitialSeekingRef.current = false;
+      setIsInitialSeekSettled(true);
+      return true;
+    }
+
+    const d = videoEl.duration;
+    let resolvedDuration = Number.isFinite(d) && d > 0 ? d : null;
+    if (resolvedDuration === null && videoEl.seekable && videoEl.seekable.length > 0) {
+      const seekableEnd = videoEl.seekable.end(videoEl.seekable.length - 1);
+      if (Number.isFinite(seekableEnd) && seekableEnd > 0) {
+        resolvedDuration = seekableEnd;
+      }
+    }
+
+    if (resolvedDuration === null) {
+      return false;
+    }
+
+    const target = clampVideoStartTime(requested, resolvedDuration);
+    pendingInitialSeekRef.current = null;
+
+    if (target <= 0) {
+      initialSeekTargetRef.current = null;
+      isInitialSeekingRef.current = false;
+      setIsInitialSeekSettled(true);
+      return true;
+    }
+
+    initialSeekTargetRef.current = target;
+    isInitialSeekingRef.current = true;
+    savedTimeRef.current = target;
+    setCurrentTime(target);
+    setProgress((target / resolvedDuration) * 100);
+
+    if (Math.abs((videoEl.currentTime || 0) - target) <= 0.25) {
+      isInitialSeekingRef.current = false;
+      initialSeekTargetRef.current = null;
+      setIsInitialSeekSettled(true);
+      return true;
+    }
+
+    try {
+      videoEl.currentTime = target;
+    } catch (err) {
+      console.warn('Initial seek failed:', err);
+      isInitialSeekingRef.current = false;
+      initialSeekTargetRef.current = null;
+      setIsInitialSeekSettled(true);
+    }
+    return true;
+  };
+
+  const syncMediaReadyState = (vid, { clearError = false, allowUnboundedPlay = false } = {}) => {
+    const d = vid.duration;
+    if (isFinite(d) && d > 0) setDuration(d);
+
+    if (pendingInitialSeekRef.current !== null) {
+      applyInitialSeekIfReady(vid);
+    }
+
+    if (isInitialSeekingRef.current) {
+      if (vid.seeking) {
+        return;
+      }
+      const target = initialSeekTargetRef.current;
+      if (target !== null && vid.currentTime < 0.5 && target > 1.5 && initialSeekRetryCountRef.current < 2) {
+        initialSeekRetryCountRef.current += 1;
+        vid.currentTime = target;
+        return;
+      }
+      isInitialSeekingRef.current = false;
+      initialSeekTargetRef.current = null;
+      setIsInitialSeekSettled(true);
+    } else if (pendingInitialSeekRef.current !== null) {
+      if (!allowUnboundedPlay) {
+        return;
+      }
+      if (!isInitialSeekSettled) {
+        setForceWakePlayback(true);
+        setIsInitialSeekSettled(true);
+      }
+    }
+
+    setIsLoading(false);
+    if (clearError) {
+      setHasError(false);
+    }
+    setIsManualRetrying(false);
+
+    // Restore saved position after network recovery
+    if (isRecoveringRef.current && savedTimeRef.current > 0 && isFinite(d)) {
+      vid.currentTime = Math.min(savedTimeRef.current, d);
+      isRecoveringRef.current = false;
+    }
+  };
+
   // Helper to optimize Cloudinary URLs
   const optimizeVideoUrl = (rawItem) => {
-    if (!rawItem) return '';
-    const url = typeof rawItem === 'string' ? rawItem : (rawItem?.url || rawItem?.videoUrl || rawItem?.src || '');
-    if (!url || typeof url !== 'string') return '';
+    const url = extractRawVideoUrl(rawItem);
+    if (!url) return '';
     // Check if it's a Cloudinary URL
     if (url.includes('cloudinary.com') && url.includes('/upload/')) {
       let newUrl = url;
@@ -209,9 +336,8 @@ const VideoPreview = ({
   };
   // NEW: Helper to get image thumbnail at specific time for Cloudinary
   const getThumbnailUrl = (rawItem, time) => {
-    if (!rawItem) return null;
-    const url = typeof rawItem === 'string' ? rawItem : (rawItem?.url || rawItem?.videoUrl || rawItem?.src || '');
-    if (!url || typeof url !== 'string' || !url.includes('cloudinary.com')) return null;
+    const url = extractRawVideoUrl(rawItem);
+    if (!url || !url.includes('cloudinary.com')) return null;
 
     // Replace extension with .jpg and add start offset (so_) transformation
     // We use w_320 to keep it very light
@@ -244,6 +370,7 @@ const VideoPreview = ({
   // Sync currentIndex with initialIndex only on OPEN
   useEffect(() => {
     if (isOpen) {
+      hasSwitchedVideoRef.current = false;
       setCurrentIndex(initialIndex || 0);
     }
   }, [isOpen, initialIndex]);
@@ -260,22 +387,33 @@ const VideoPreview = ({
         }
       });
 
+      const shouldApplyInitial = !hasSwitchedVideoRef.current && currentIndex === (initialIndex || 0) && parsedInitialTime > 0;
+      const startAt = shouldApplyInitial ? parsedInitialTime : 0;
+
       // Reset playback states
       setIsLoading(true);
       setHasError(false);
       setIsPlaying(true);
       setDuration(0);
-      setCurrentTime(0);
+      setCurrentTime(startAt);
       setVideoBlobUrl(null);
 
       setProgress(0);
       setLoadedProgress(0);
-      savedTimeRef.current = 0;
+      savedTimeRef.current = startAt;
       isRecoveringRef.current = false;
+      pendingInitialSeekRef.current = startAt > 0 ? startAt : null;
+      initialSeekTargetRef.current = null;
+      isInitialSeekingRef.current = false;
+      initialSeekRetryCountRef.current = 0;
+      setIsInitialSeekSettled(startAt <= 0);
+      setForceWakePlayback(false);
       setScale(1);
       setRotation(0);
       setPosition({ x: 0, y: 0 });
       setPlaybackRate(1);
+      setIsSpeeding(false);
+      setSpeedIndicator(null);
       setShowControls(true);
       setShowSettings(false);
       setShowCloseConfirm(false);
@@ -285,16 +423,27 @@ const VideoPreview = ({
       setIsManualRetrying(false);
     } else {
       document.body.style.overflow = '';
+      hasSwitchedVideoRef.current = false;
+      pendingInitialSeekRef.current = null;
+      initialSeekTargetRef.current = null;
+      isInitialSeekingRef.current = false;
+      initialSeekRetryCountRef.current = 0;
+      setIsInitialSeekSettled(true);
+      setForceWakePlayback(false);
       setIsPlaying(false);
       setIsMiniMode(false);
       setMiniSize({ width: 320, height: 192 });
       setShowAboutPlayer(false);
       setShowShortcutsModal(false);
       setVideoBlobUrl(null);
+      setIsSpeeding(false);
+      setSpeedIndicator(null);
+      setContextMenu({ show: false, x: 0, y: 0 });
     }
     return () => {
       document.body.style.overflow = '';
       if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
+      if (speedIndicatorTimeoutRef.current) clearTimeout(speedIndicatorTimeoutRef.current);
       if (durationPollRef.current) {
         clearInterval(durationPollRef.current);
         durationPollRef.current = null;
@@ -306,6 +455,65 @@ const VideoPreview = ({
       }
     };
   }, [isOpen, currentIndex]);
+
+  // Handle dynamic initialTime prop updates while the player is already open
+  useEffect(() => {
+    if (!isOpen) {
+      wasOpenForInitialTimeRef.current = false;
+      prevInitialTimeRef.current = parsedInitialTime;
+      return;
+    }
+
+    if (!wasOpenForInitialTimeRef.current) {
+      wasOpenForInitialTimeRef.current = true;
+      prevInitialTimeRef.current = parsedInitialTime;
+      return;
+    }
+
+    if (parsedInitialTime === prevInitialTimeRef.current) return;
+    prevInitialTimeRef.current = parsedInitialTime;
+    initialSeekRetryCountRef.current = 0;
+    isRecoveringRef.current = false;
+    setIsEnded(false);
+    setForceWakePlayback(false);
+
+    const vid = videoRef.current;
+    if (vid && vid.readyState >= 1) {
+      if (parsedInitialTime <= 0) {
+        pendingInitialSeekRef.current = null;
+        initialSeekTargetRef.current = null;
+        isInitialSeekingRef.current = false;
+        setIsInitialSeekSettled(true);
+        savedTimeRef.current = 0;
+        setCurrentTime(0);
+        setProgress(0);
+        vid.currentTime = 0;
+      } else {
+        pendingInitialSeekRef.current = parsedInitialTime;
+        setIsInitialSeekSettled(false);
+        applyInitialSeekIfReady(vid);
+      }
+    } else {
+      pendingInitialSeekRef.current = parsedInitialTime > 0 ? parsedInitialTime : null;
+      initialSeekTargetRef.current = null;
+      isInitialSeekingRef.current = false;
+      savedTimeRef.current = parsedInitialTime;
+      setCurrentTime(parsedInitialTime);
+      setProgress(0);
+      setIsInitialSeekSettled(parsedInitialTime <= 0);
+    }
+  }, [parsedInitialTime, isOpen]);
+
+  // Safety fallback for mobile Low Power Mode where preload="auto" may defer metadata until play() runs
+  useEffect(() => {
+    if (!isOpen || !videoBlobUrl || isInitialSeekSettled || forceWakePlayback) return;
+    const timer = setTimeout(() => {
+      if (pendingInitialSeekRef.current !== null && videoRef.current?.readyState === 0) {
+        setForceWakePlayback(true);
+      }
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [isOpen, videoBlobUrl, isInitialSeekSettled, forceWakePlayback]);
 
   // Duration Polling Effect - for streaming videos where duration is initially Infinity/NaN
   // Freshly uploaded Cloudinary videos may not have the moov atom immediately available,
@@ -330,12 +538,17 @@ const VideoPreview = ({
         const d = videoRef.current.duration;
         if (isFinite(d) && d > 0) {
           setDuration(d);
+          applyInitialSeekIfReady(videoRef.current);
           clearInterval(durationPollRef.current);
           durationPollRef.current = null;
           return;
         }
       }
       if (attempts >= MAX_ATTEMPTS) {
+        if (pendingInitialSeekRef.current !== null) {
+          setForceWakePlayback(true);
+          setIsInitialSeekSettled(true);
+        }
         clearInterval(durationPollRef.current);
         durationPollRef.current = null;
       }
@@ -443,7 +656,7 @@ const VideoPreview = ({
           if ((hasError && !isPlaying && videos.length > 1 && e.key.toLowerCase() === 'arrowright') || (scale === 1 && videos.length > 1 && e.ctrlKey)) {
             setHasError(false);
             setIsLoading(true);
-            setCurrentIndex(prev => prev < videos.length - 1 ? prev + 1 : 0);
+            switchVideoIndex(prev => prev < videos.length - 1 ? prev + 1 : 0);
           } else if (videoRef.current) {
             const seekTime = e.key.toLowerCase() === 'arrowright' ? 5 : 10;
             handleSeek(seekTime);
@@ -455,7 +668,7 @@ const VideoPreview = ({
           if ((hasError && !isPlaying && videos.length > 1 && e.key.toLowerCase() === 'arrowleft') || (scale === 1 && videos.length > 1 && e.ctrlKey)) {
             setHasError(false);
             setIsLoading(true);
-            setCurrentIndex(prev => prev > 0 ? prev - 1 : videos.length - 1);
+            switchVideoIndex(prev => prev > 0 ? prev - 1 : videos.length - 1);
           } else if (videoRef.current) {
             const seekTime = e.key.toLowerCase() === 'arrowleft' ? -5 : -10;
             handleSeek(seekTime);
@@ -527,13 +740,13 @@ const VideoPreview = ({
         case '[': // Previous Video
           e.preventDefault();
           if (videos.length > 1) {
-            setCurrentIndex(prev => prev > 0 ? prev - 1 : videos.length - 1);
+            switchVideoIndex(prev => prev > 0 ? prev - 1 : videos.length - 1);
           }
           break;
         case ']': // Next Video
           e.preventDefault();
           if (videos.length > 1) {
-            setCurrentIndex(prev => prev < videos.length - 1 ? prev + 1 : 0);
+            switchVideoIndex(prev => prev < videos.length - 1 ? prev + 1 : 0);
           }
           break;
         case '.': // Frame Forward
@@ -586,7 +799,22 @@ const VideoPreview = ({
           break;
         case 'escape':
           e.preventDefault();
-          setShowShortcutsModal(false);
+          if (contextMenu.show) {
+            setContextMenu(prev => ({ ...prev, show: false }));
+            break;
+          }
+          if (showAboutPlayer) {
+            setShowAboutPlayer(false);
+            break;
+          }
+          if (showReportModal) {
+            setShowReportModal(false);
+            break;
+          }
+          if (showShortcutsModal) {
+            setShowShortcutsModal(false);
+            break;
+          }
           handleCloseRequest();
           break;
         case '?':
@@ -608,7 +836,7 @@ const VideoPreview = ({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('resize', handleResize);
     };
-  }, [isOpen, scale, videos.length, isPlaying, isEnded, hasError, playbackRate]);
+  }, [isOpen, scale, videos.length, isPlaying, isEnded, hasError, playbackRate, contextMenu.show, showAboutPlayer, showReportModal, showShortcutsModal]);
 
   // Context Menu Outside Click
   useEffect(() => {
@@ -751,9 +979,16 @@ const VideoPreview = ({
     zoomTimeoutRef.current = setTimeout(() => setZoomMessage(null), 1500);
   };
 
+  const showSpeedBadge = (rate) => {
+    setSpeedIndicator(`${rate}x`);
+    if (speedIndicatorTimeoutRef.current) clearTimeout(speedIndicatorTimeoutRef.current);
+    speedIndicatorTimeoutRef.current = setTimeout(() => setSpeedIndicator(null), 1200);
+  };
+
   useEffect(() => {
     return () => {
       if (zoomTimeoutRef.current) clearTimeout(zoomTimeoutRef.current);
+      if (speedIndicatorTimeoutRef.current) clearTimeout(speedIndicatorTimeoutRef.current);
       if (singleClickTimeoutRef.current) clearTimeout(singleClickTimeoutRef.current);
     };
   }, []);
@@ -887,6 +1122,7 @@ const VideoPreview = ({
         if (!active) return;
         try {
           if (isPlaying) {
+            if (!isInitialSeekSettled && !forceWakePlayback) return;
             // Only call play if paused to avoid AbortError "interrupted by play()"
             if (videoRef.current.paused) {
               const playPromise = videoRef.current.play();
@@ -921,7 +1157,7 @@ const VideoPreview = ({
       applyPlayback();
     }
     return () => { active = false; };
-  }, [isPlaying, currentIndex, playbackRate, videoBlobUrl, isOpen]);
+  }, [isPlaying, currentIndex, playbackRate, videoBlobUrl, isOpen, isInitialSeekSettled, forceWakePlayback]);
 
   // Volume & Mute effect
   useEffect(() => {
@@ -1018,6 +1254,9 @@ const VideoPreview = ({
       },
       togglePlay: () => {
         actionsLatestRef.current.togglePlay?.();
+      },
+      openContextMenu: (clientX, clientY) => {
+        actionsLatestRef.current.openContextMenuAt?.(clientX, clientY);
       }
     };
   }, [playerActionsRef, isOpen, isMiniMode]);
@@ -1089,9 +1328,17 @@ const VideoPreview = ({
     console.error("Video playback error");
 
     // Check if we can fallback to the original URL
-    const originalUrl = typeof videos[currentIndex] === 'string' ? videos[currentIndex] : (videos[currentIndex]?.url || '');
+    const originalUrl = extractRawVideoUrl(videos[currentIndex]);
     if (videoBlobUrl !== originalUrl && originalUrl) {
       console.log("Retrying with original source fallback...");
+      if (initialSeekTargetRef.current !== null && pendingInitialSeekRef.current === null) {
+        pendingInitialSeekRef.current = initialSeekTargetRef.current;
+        initialSeekTargetRef.current = null;
+        isInitialSeekingRef.current = false;
+        setIsInitialSeekSettled(false);
+      } else if (savedTimeRef.current > 0 && pendingInitialSeekRef.current === null) {
+        isRecoveringRef.current = true;
+      }
       setVideoBlobUrl(originalUrl);
       setIsLoading(true);
       setIsPlaying(true);
@@ -1110,6 +1357,7 @@ const VideoPreview = ({
     setHasError(true);
     setIsPlaying(false);
     setIsLoading(false);
+    setIsInitialSeekSettled(true);
     toast.error("Unable to play video. The source may be invalid or unsupported.");
   };
 
@@ -1206,10 +1454,10 @@ const VideoPreview = ({
     setIsMiniMode(willBeMini);
   };
 
-  actionsLatestRef.current = { toggleMiniMode, togglePlay };
+  actionsLatestRef.current = { toggleMiniMode, togglePlay, openContextMenuAt };
 
   const handleTimeUpdate = () => {
-    if (isSeekingRef.current) return; // Don't override progress while user is dragging the seek bar
+    if (isSeekingRef.current || pendingInitialSeekRef.current !== null || isInitialSeekingRef.current) return; // Don't override progress while dragging seek bar or applying initial timestamp
     if (videoRef.current) {
       const current = videoRef.current.currentTime;
       const total = videoRef.current.duration;
@@ -1354,18 +1602,17 @@ const VideoPreview = ({
       }
       setDownloadState('idle');
       setDownloadProgress({ percent: null, loaded: 0, total: 0 });
-      showFeedback("Download cancelled.");
       return;
     }
 
     if (downloadState !== 'idle') return;
 
-    const url = videos[currentIndex];
+    const url = extractRawVideoUrl(videos[currentIndex]);
+    if (!url) return;
     const filename = `video-${currentIndex + 1}.mp4`;
 
     setDownloadState('downloading');
     setDownloadProgress({ percent: 0, loaded: 0, total: 0 });
-    showFeedback("Download started...");
 
     // Setup cancellation
     const controller = new AbortController();
@@ -1392,7 +1639,6 @@ const VideoPreview = ({
 
       setDownloadState('completed');
       setDownloadProgress({ percent: 100, loaded: blob.size, total: blob.size });
-      showFeedback("Download complete!");
       setTimeout(() => {
         setDownloadState('idle');
         setDownloadProgress({ percent: null, loaded: 0, total: 0 });
@@ -1405,7 +1651,6 @@ const VideoPreview = ({
       console.warn('Download error:', err);
       setDownloadState('idle');
       setDownloadProgress({ percent: null, loaded: 0, total: 0 });
-      showFeedback("Download failed.");
       toast.error("Failed to download video. Please check your connection.");
     } finally {
       if (abortControllerRef.current === controller) {
@@ -1414,17 +1659,10 @@ const VideoPreview = ({
     }
   };
 
-  const handleContextMenu = (e) => {
-    e.preventDefault();
+  const openContextMenuAt = (clientX, clientY, { isTouchInput = false } = {}) => {
     if (hasError) return;
 
-    const isTouchInput =
-      e.pointerType === 'touch' ||
-      isTouchRef.current ||
-      (typeof window !== 'undefined' && ('ontouchstart' in window || (navigator.maxTouchPoints && navigator.maxTouchPoints > 0)));
-
     if (
-      isMiniMode ||
       isMobile ||
       isTouchInput ||
       isSpeedingRef.current ||
@@ -1434,15 +1672,24 @@ const VideoPreview = ({
     }
 
     // Calculate position taking into account the viewport
-    const menuWidth = 240;
-    const menuHeight = 300;
-    let x = e.clientX;
-    let y = e.clientY;
+    const menuWidth = 264;
+    const menuHeight = 450;
+    let x = clientX;
+    let y = clientY;
 
     if (x + menuWidth > window.innerWidth) x -= menuWidth;
     if (y + menuHeight > window.innerHeight) y -= menuHeight;
+    x = Math.max(8, Math.min(x, window.innerWidth - menuWidth - 8));
+    y = Math.max(8, Math.min(y, window.innerHeight - menuHeight - 8));
 
     setContextMenu({ show: true, x, y });
+  };
+
+  const handleContextMenu = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const isTouchInput = e.pointerType === 'touch' || isTouchRef.current;
+    openContextMenuAt(e.clientX, e.clientY, { isTouchInput });
   };
 
   const handleIssueSubmit = async (type, desc = '') => {
@@ -1454,7 +1701,7 @@ const VideoPreview = ({
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          videoUrl: videos[currentIndex],
+          videoUrl: extractRawVideoUrl(videos[currentIndex]),
           issueType: type,
           description: desc,
           currentIndex,
@@ -1509,7 +1756,7 @@ const VideoPreview = ({
 
   const getDebugInfo = () => {
     const info = {
-      url: videos[currentIndex],
+      url: extractRawVideoUrl(videos[currentIndex]),
       resolution: `${videoRef.current?.videoWidth}x${videoRef.current?.videoHeight}`,
       duration: videoRef.current?.duration,
       currentTime: videoRef.current?.currentTime,
@@ -1557,7 +1804,7 @@ const VideoPreview = ({
     setPlaybackRate(prev => {
       const nextIdx = (speeds.indexOf(prev) + 1) % speeds.length;
       const newVal = speeds[nextIdx];
-      showFeedback(`${newVal}x Speed`);
+      showSpeedBadge(newVal);
       return newVal;
     });
   };
@@ -1569,7 +1816,7 @@ const VideoPreview = ({
       const currIdx = speeds.indexOf(prev);
       const nextIdx = currIdx > 0 ? currIdx - 1 : speeds.length - 1;
       const newVal = speeds[nextIdx];
-      showFeedback(`${newVal}x Speed`);
+      showSpeedBadge(newVal);
       return newVal;
     });
   };
@@ -1589,7 +1836,7 @@ const VideoPreview = ({
     setSwipeOffset(exitTo); // Animate out
 
     setTimeout(() => {
-      setCurrentIndex(prev => {
+      switchVideoIndex(prev => {
         if (dir === 1) return prev < videos.length - 1 ? prev + 1 : prev;
         return prev > 0 ? prev - 1 : prev;
       });
@@ -1664,7 +1911,8 @@ const VideoPreview = ({
   };
 
   const getOrFetchShareUrl = async () => {
-    const currentUrl = videos[currentIndex];
+    const currentUrl = extractRawVideoUrl(videos[currentIndex]);
+    if (!currentUrl) return null;
     if (cachedShares[currentUrl] && cachedShares[currentUrl].includes('/v/')) {
       return cachedShares[currentUrl];
     }
@@ -1703,10 +1951,10 @@ const VideoPreview = ({
       wasPlayingRef.current = false;
     }
 
-    const currentUrl = videos[currentIndex];
+    const currentUrl = extractRawVideoUrl(videos[currentIndex]);
 
     // Use cached share link if already generated and valid
-    if (cachedShares[currentUrl] && cachedShares[currentUrl].includes('/v/')) {
+    if (currentUrl && cachedShares[currentUrl] && cachedShares[currentUrl].includes('/v/')) {
       setShareUrl(cachedShares[currentUrl]);
       setShowSharePanel(true);
       return;
@@ -1717,39 +1965,19 @@ const VideoPreview = ({
     setIsGeneratingShare(true);
     setShowSharePanel(true);
 
-    try {
-      const res = await authenticatedFetch(`${API_BASE_URL}/api/video/share`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          videoUrl: currentUrl,
-          listingId: listingId,
-          title: 'Property Video Tour'
-        })
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        // Build the full shareable URL
-        const baseUrl = window.location.origin;
-        const generatedUrl = `${baseUrl}/v/${data.token}`;
-        setShareUrl(generatedUrl);
-        setCachedShares(prev => ({ ...prev, [currentUrl]: generatedUrl }));
-      } else {
-        setShareUrl(null);
-        toast.error("Failed to generate share link. Please check your internet connection.");
-      }
-    } catch (err) {
-      console.warn('Failed to generate share link:', err);
+    const generatedUrl = await getOrFetchShareUrl();
+    if (generatedUrl) {
+      setShareUrl(generatedUrl);
+    } else {
       setShareUrl(null);
       toast.error("Failed to generate share link. Please check your internet connection.");
-    } finally {
-      setIsGeneratingShare(false);
     }
+    setIsGeneratingShare(false);
   };
 
   // Drag & Speed Logic
   const handleMouseDown = (e) => {
+    if (typeof e.button === 'number' && e.button !== 0) return;
     hasMovedRef.current = false;
     ignoreClickRef.current = false;
     if (scale > 1) {
@@ -1761,8 +1989,10 @@ const VideoPreview = ({
       originalSpeedRef.current = playbackRate;
       speedTimeoutRef.current = setTimeout(() => {
         isSpeedingRef.current = true;
+        setIsSpeeding(true);
+        if (speedIndicatorTimeoutRef.current) clearTimeout(speedIndicatorTimeoutRef.current);
+        setSpeedIndicator(null);
         setPlaybackRate(2.0);
-        showFeedback("2x Speed");
         ignoreClickRef.current = true;
         setContextMenu(prev => ({ ...prev, show: false }));
       }, 500);
@@ -1825,8 +2055,9 @@ const VideoPreview = ({
       // Revert speed
       setPlaybackRate(originalSpeedRef.current);
       isSpeedingRef.current = false;
+      setIsSpeeding(false);
       ignoreClickRef.current = true; // Prevent click from toggling controls
-      showFeedback(`${originalSpeedRef.current}x Speed`); // Optional confirmation
+      showSpeedBadge(originalSpeedRef.current);
     }
 
     if (isDragging && hasMovedRef.current) {
@@ -1923,8 +2154,10 @@ const VideoPreview = ({
         originalSpeedRef.current = playbackRate;
         speedTimeoutRef.current = setTimeout(() => {
           isSpeedingRef.current = true;
+          setIsSpeeding(true);
+          if (speedIndicatorTimeoutRef.current) clearTimeout(speedIndicatorTimeoutRef.current);
+          setSpeedIndicator(null);
           setPlaybackRate(2.0);
-          showFeedback("2x Speed");
           ignoreClickRef.current = true;
           setContextMenu(prev => ({ ...prev, show: false }));
         }, 500);
@@ -2074,7 +2307,8 @@ const VideoPreview = ({
     if (isSpeedingRef.current) {
       setPlaybackRate(originalSpeedRef.current);
       isSpeedingRef.current = false;
-      showFeedback(`${originalSpeedRef.current}x Speed`);
+      setIsSpeeding(false);
+      showSpeedBadge(originalSpeedRef.current);
     }
     if ((isDragging || pinchStartDistRef.current) && hasMovedRef.current) {
       ignoreClickRef.current = true;
@@ -2161,6 +2395,7 @@ const VideoPreview = ({
 
   // Mini Player Drag Handlers
   const handleMiniMouseDown = (e) => {
+    if (typeof e.button === 'number' && e.button !== 0) return;
     setShowControls(true);
     isMiniDraggingRef.current = true;
     miniDragStartRef.current = { x: e.clientX, y: e.clientY };
@@ -2219,6 +2454,511 @@ const VideoPreview = ({
       }, 600); // 600ms delay for transition
     }
   };
+
+  const playerOverlays = (
+    <>
+      {/* Stats for Nerds Overlay */}
+      {showStats && (
+        <div className={`${isMiniMode ? 'fixed top-4 left-4 z-[100001]' : 'absolute top-4 left-4 z-[60]'} bg-[#121212]/90 backdrop-blur-md p-3 rounded-md border border-white/5 text-[11px] font-mono text-white/80 pointer-events-auto min-w-[320px] shadow-2xl animate-fadeIn select-text`}>
+          <div className="flex justify-between items-center mb-3">
+            <span className="font-bold text-white/30 tracking-wider">STATS FOR NERDS</span>
+            <button
+              onClick={() => setShowStats(false)}
+              className="hover:bg-white/10 p-1 rounded transition-colors text-white/40 hover:text-white"
+            >
+              <FaTimes size={10} />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-[110px_1fr] gap-y-1">
+            <span className="text-white/40">Video ID / sCPN</span>
+            <span className="text-blue-400 truncate">V-{currentIndex + 1}_URB / {Math.random().toString(36).substr(2, 6).toUpperCase()}..{Math.round(Date.now() / 10000).toString(16)}</span>
+
+            <span className="text-white/40">Viewport / Frames</span>
+            <span className="text-green-400">
+              {videoRef.current?.offsetWidth}x{videoRef.current?.offsetHeight}*{scale.toFixed(2)} /
+              <span className="text-red-400">{videoRef.current?.getVideoPlaybackQuality?.()?.droppedVideoFrames || 0} dropped</span> of {videoRef.current?.getVideoPlaybackQuality?.()?.totalVideoFrames || Math.round(videoRef.current?.currentTime * 30 || 0)}
+            </span>
+
+            <span className="text-white/40">Current / Optimal Res</span>
+            <span className="text-yellow-400">
+              {videoRef.current?.videoWidth}x{videoRef.current?.videoHeight} / {videoRef.current?.videoWidth}x{videoRef.current?.videoHeight}
+            </span>
+
+            <span className="text-white/40">Volume / Normalized</span>
+            <span className="text-purple-400">{Math.round(volume * 100)}% / {Math.round(volume * 100)}%</span>
+
+            <span className="text-white/40">Codecs</span>
+            <span className="text-cyan-400 truncate">
+              {videoRef.current?.currentSrc?.includes('vp9') ? 'vp09.00.51' : 'av01.0.05M'} / mp4a.40.2
+            </span>
+
+            <div className="h-1" /> <div className="h-1" />
+
+            <span className="text-white/40">Connection Speed</span>
+            <div className="flex items-center gap-2">
+              <div className="flex-1 h-1.5 bg-white/5 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-blue-500/50 transition-all duration-1000"
+                  style={{ width: `${Math.min((navigator.connection?.downlink || 10) * 10, 100)}%` }}
+                />
+              </div>
+              <span className="text-blue-400 w-16">{(navigator.connection?.downlink * 1000 || 54200).toFixed(0)} Kbps</span>
+            </div>
+
+            <span className="text-white/40">Network Activity</span>
+            <div className="flex items-center gap-2">
+              <div className="flex-1 h-1.5 bg-white/5 rounded-full overflow-hidden">
+                <div
+                  className={`h-full bg-green-500/50 transition-all duration-300 ${isLoading ? 'w-full animate-pulse' : 'w-0'}`}
+                />
+              </div>
+              <span className="text-green-400 w-16">{isLoading ? '542 KB' : '0 KB'}</span>
+            </div>
+
+            <span className="text-white/40">Buffer Health</span>
+            <div className="flex items-center gap-2">
+              <div className="flex-1 h-1.5 bg-white/5 rounded-full overflow-hidden">
+                <div className="h-full bg-orange-500/50 transition-all" style={{ width: `${loadedProgress}%` }} />
+              </div>
+              <span className="text-orange-400 w-16">{(loadedProgress * (duration || 0) / 100).toFixed(2)} s</span>
+            </div>
+
+            <span className="text-white/40">Live Latency</span>
+            <span className="text-red-400">0.00s (VOD)</span>
+
+            <span className="text-white/40">Live Mode</span>
+            <span className="text-white/90 truncate">VOD-Optimized</span>
+
+            <span className="text-white/40">Mystery Text</span>
+            <span className="text-white/90 truncate">SSI IFA, SABR, s:4 t:{Math.round(Date.now() / 10000)} b:{Math.round(loadedProgress)}</span>
+
+            <div className="h-2" /> <div className="h-2" />
+
+            <span className="text-white/40">Date</span>
+            <span className="text-white/60 text-[10px] leading-tight">
+              {new Date().toLocaleDateString('en-GB')} {new Date().toLocaleTimeString()}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* About Player Modal */}
+      {showAboutPlayer && (
+        <div className="fixed inset-0 flex items-center justify-center z-[100001] p-4">
+          <div
+            className="absolute inset-0 bg-black/40 backdrop-blur-sm pointer-events-auto"
+            onClick={() => setShowAboutPlayer(false)}
+          />
+          <div className="relative w-full max-w-sm bg-[#1a1a1a] border border-white/10 rounded-2xl shadow-2xl overflow-hidden pointer-events-auto animate-scaleIn">
+            <div className="bg-gradient-to-br from-blue-600/20 to-purple-600/20 p-6 flex flex-col items-center">
+              <div className="relative group mb-4">
+                <div className="absolute -inset-2 bg-gradient-to-r from-blue-500 to-purple-500 rounded-full blur opacity-40 group-hover:opacity-60 transition duration-500"></div>
+                <div className="relative w-20 h-20 bg-black rounded-full flex items-center justify-center border border-white/20">
+                  <FaPlay className="text-white text-3xl ml-1" />
+                </div>
+              </div>
+              <h3 className="text-xl font-bold text-white mb-1">UrbanSetu Native Player</h3>
+              <p className="text-blue-400 text-sm font-medium tracking-wide">Version 2.5.0 "Dhurandhar"</p>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <div className="space-y-3">
+                <div className="flex items-start gap-3">
+                  <div className="mt-1 w-1.5 h-1.5 rounded-full bg-blue-500" />
+                  <div>
+                    <p className="text-white/90 text-sm font-medium">Native Performance</p>
+                    <p className="text-white/40 text-xs">Optimized for high-bitrate property tours and cinematic views.</p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-3">
+                  <div className="mt-1 w-1.5 h-1.5 rounded-full bg-purple-500" />
+                  <div>
+                    <p className="text-white/90 text-sm font-medium">Smart Buffering</p>
+                    <p className="text-white/40 text-xs">Adaptive quality and offline recovery for seamless playback.</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-white/5 flex flex-col gap-2">
+                <p className="text-white/30 text-[10px] uppercase tracking-widest text-center">Built for UrbanSetu</p>
+              </div>
+
+              <button
+                onClick={() => setShowAboutPlayer(false)}
+                className="w-full py-3 bg-white/5 hover:bg-white/10 text-white/90 rounded-xl font-semibold text-sm transition-all active:scale-95 border border-white/5 mt-2"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Custom Context Menu */}
+      {contextMenu.show && (
+        <div
+          ref={contextMenuRef}
+          style={{
+            position: 'fixed',
+            left: contextMenu.x,
+            top: contextMenu.y,
+            zIndex: 100002
+          }}
+          className="w-64 bg-[#1a1a1a]/95 backdrop-blur-xl border border-white/10 rounded-xl shadow-2xl py-2 animate-scaleIn overflow-hidden"
+        >
+          {!isFullscreen && (
+            <div
+              className="px-4 py-2.5 hover:bg-white/10 flex items-center gap-3 cursor-pointer transition-colors group"
+              onClick={() => { toggleMiniMode(); setContextMenu({ ...contextMenu, show: false }); }}
+            >
+              <FaClone className={`text-sm ${isMiniMode ? 'text-blue-400' : 'text-white/60 group-hover:text-white'}`} />
+              <div className="flex-1 flex justify-between items-center">
+                <span className="text-[13px] text-white/90">Miniplayer</span>
+                {isMiniMode && <div className="w-1.5 h-1.5 rounded-full bg-blue-400 shadow-[0_0_8px_rgba(96,165,250,0.6)]" />}
+              </div>
+            </div>
+          )}
+
+          <div
+            className="px-4 py-2.5 hover:bg-white/10 flex items-center gap-3 cursor-pointer transition-colors group"
+            onClick={() => { setIsLooping(!isLooping); setContextMenu({ ...contextMenu, show: false }); }}
+          >
+            <FaInfinity className={`text-sm ${isLooping ? 'text-blue-400' : 'text-white/60 group-hover:text-white'}`} />
+            <div className="flex-1 flex justify-between items-center">
+              <span className="text-[13px] text-white/90">Loop</span>
+              {isLooping && <div className="w-1.5 h-1.5 rounded-full bg-blue-400 shadow-[0_0_8px_rgba(96,165,250,0.6)]" />}
+            </div>
+          </div>
+
+          <div className="h-[1px] bg-white/5 my-1" />
+
+          <div
+            className="px-4 py-2.5 hover:bg-white/10 flex items-center gap-3 cursor-pointer transition-colors group"
+            onClick={async () => {
+              const url = await getOrFetchShareUrl();
+              if (url) {
+                copyToClipboard(url, "Shareable video URL copied!", "videoUrl");
+              } else {
+                toast.error("Failed to generate share link. Please check your network connection.");
+                setContextMenu(prev => ({ ...prev, show: false }));
+              }
+            }}
+          >
+            <FaLink className="text-sm text-white/60 group-hover:text-white" />
+            <span className="text-[13px] text-white/90">{copiedKey === 'videoUrl' ? 'Copied!' : 'Copy video URL'}</span>
+          </div>
+
+          <div
+            className="px-4 py-2.5 hover:bg-white/10 flex items-center gap-3 cursor-pointer transition-colors group"
+            onClick={async () => {
+              const time = Math.max(0, Math.floor(videoRef.current?.currentTime ?? currentTime ?? 0));
+              const url = await getOrFetchShareUrl();
+              if (url) {
+                const shareWithTime = new URL(url, window.location.origin);
+                shareWithTime.searchParams.set('t', String(time));
+                copyToClipboard(shareWithTime.toString(), `Shareable URL copied at ${time}s!`, "urlAtTime");
+              } else {
+                toast.error("Failed to generate share link. Please check your network connection.");
+                setContextMenu(prev => ({ ...prev, show: false }));
+              }
+            }}
+          >
+            <FaHistory className="text-sm text-white/60 group-hover:text-white" />
+            <span className="text-[13px] text-white/90">{copiedKey === 'urlAtTime' ? 'Copied!' : 'Copy URL at current time'}</span>
+          </div>
+
+          <div
+            className="px-4 py-2.5 hover:bg-white/10 flex items-center gap-3 cursor-pointer transition-colors group"
+            onClick={async () => {
+              const url = await getOrFetchShareUrl();
+              if (url) {
+                copyToClipboard(`<iframe src="${url}" width="640" height="360" allowfullscreen></iframe>`, "Embed code copied!", "embedCode");
+              } else {
+                toast.error("Failed to generate share link. Please check your network connection.");
+                setContextMenu(prev => ({ ...prev, show: false }));
+              }
+            }}
+          >
+            <FaCode className="text-sm text-white/60 group-hover:text-white" />
+            <span className="text-[13px] text-white/90">{copiedKey === 'embedCode' ? 'Copied!' : 'Copy embed code'}</span>
+          </div>
+
+          <div className="h-[1px] bg-white/5 my-1" />
+
+          <div
+            className="px-4 py-2.5 hover:bg-white/10 flex items-center gap-3 cursor-pointer transition-colors group"
+            onClick={() => copyToClipboard(getDebugInfo(), "Debug info copied!", "debugInfo")}
+          >
+            <FaInfoCircle className="text-sm text-white/60 group-hover:text-white" />
+            <span className="text-[13px] text-white/90">{copiedKey === 'debugInfo' ? 'Copied!' : 'Copy debug info'}</span>
+          </div>
+
+          <div
+            className="px-4 py-2.5 hover:bg-white/10 flex items-center gap-3 cursor-pointer transition-colors group"
+            onClick={() => { window.location.reload(); }}
+          >
+            <FaTools className="text-sm text-white/60 group-hover:text-white" />
+            <span className="text-[13px] text-white/90">Troubleshoot playback</span>
+          </div>
+
+          <div
+            className="px-4 py-2.5 hover:bg-white/10 flex items-center gap-3 cursor-pointer transition-colors group"
+            onClick={() => { setShowStats(!showStats); setContextMenu({ ...contextMenu, show: false }); }}
+          >
+            <FaChartLine className={`text-sm ${showStats ? 'text-blue-400' : 'text-white/60 group-hover:text-white'}`} />
+            <span className="text-[13px] text-white/90">Stats for nerds</span>
+          </div>
+
+          <div
+            className="px-4 py-2.5 hover:bg-white/10 flex items-center gap-3 cursor-pointer transition-colors group border-t border-white/5 mt-1 pt-3"
+            onClick={() => { setShowShortcutsModal(true); setContextMenu({ ...contextMenu, show: false }); }}
+          >
+            <FaKeyboard className="text-sm text-white/60 group-hover:text-white" />
+            <span className="text-[13px] text-white/90">Keyboard Shortcuts</span>
+          </div>
+
+          <div
+            className="px-4 py-2.5 hover:bg-white/10 flex items-center gap-3 cursor-pointer transition-colors group"
+            onClick={() => { setShowAboutPlayer(true); setContextMenu({ ...contextMenu, show: false }); }}
+          >
+            <FaInfoCircle className="text-sm text-white/60 group-hover:text-white" />
+            <span className="text-[13px] text-white/90">About Player</span>
+          </div>
+
+          <div className="h-[1px] bg-white/5 my-1" />
+
+          <div
+            className="px-4 py-2.5 hover:bg-white/10 flex items-center gap-3 cursor-pointer transition-colors group"
+            onClick={() => { setShowReportModal(true); setContextMenu({ ...contextMenu, show: false }); }}
+          >
+            <FaExclamationTriangle className="text-sm text-white/60 group-hover:text-white" />
+            <div className="flex-1 flex justify-between items-center">
+              <span className="text-[13px] text-white/90">Report an Issue</span>
+              {isReported && <FaCheckCircle className="text-xs text-emerald-400 animate-fadeIn" />}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showCloseConfirm && (
+        <div className="fixed inset-0 z-[100001] flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fadeIn" onClick={cancelClose}>
+          <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-2xl max-w-sm w-full mx-4 transform scale-100 transition-all border border-gray-200 dark:border-gray-700" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Close Video?</h3>
+            <p className="text-gray-600 dark:text-gray-300 mb-6">Are you sure you want to close the video player?</p>
+            <div className="flex justify-end gap-3"><button onClick={cancelClose} className="px-4 py-2 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors font-medium border border-gray-300 dark:border-gray-600">Cancel</button><button onClick={confirmClose} className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors font-medium shadow-lg shadow-red-500/30">Close</button></div>
+          </div>
+        </div>
+      )}
+
+      {/* Report Issue Modal */}
+      {showReportModal && (
+        <div className="fixed inset-0 z-[100001] flex items-center justify-center bg-black/70 backdrop-blur-sm animate-fadeIn" onClick={() => setShowReportModal(false)}>
+          <div className="bg-[#1a1a1a] border border-white/10 p-7 max-sm:p-5 rounded-3xl shadow-2xl max-w-lg w-full mx-4 max-sm:mx-2 transform scale-100 transition-all text-left relative overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            {/* Header */}
+            <div className="flex items-center justify-between mb-8 max-sm:mb-5">
+              <h3 className="text-2xl max-sm:text-xl font-black text-white tracking-tight">Report an Issue</h3>
+              <button
+                onClick={() => setShowReportModal(false)}
+                className="text-gray-400 hover:text-white bg-white/5 hover:bg-white/10 rounded-xl p-2.5 transition-all"
+              >
+                <FaTimes className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Issue Options */}
+            <div className="space-y-4 max-sm:space-y-3">
+              {[
+                { id: 'Buffering and Connection Issues', icon: FaWifi, label: 'Buffering and Connection Issues', sub: "Frequent buffering, playback won't start, or similar problems" },
+                { id: 'Video Quality', icon: FaVideo, label: 'Video Quality', sub: "Video is blurry, cuts out, or looks strange in some way" },
+                { id: 'Audio Quality', icon: FaVolumeIcon, label: 'Audio Quality', sub: "Audio is hard to hear, mismatched with video, or missing in certain parts" },
+                { id: 'Subtitles and Captions', icon: FaClosedCaptioning, label: 'Subtitles and Captions', sub: "Missing, hard to read, mismatched with audio, misspelt or poor translation" }
+              ].map((item) => (
+                <button
+                  key={item.id}
+                  disabled={reportingIssue || isReported}
+                  onClick={() => handleIssueSubmit(item.id)}
+                  className="w-full group flex items-start gap-5 max-sm:gap-4 p-4 max-sm:p-3.5 rounded-2xl transition-all border border-transparent bg-white/5 hover:bg-white/10 hover:border-white/10 text-left"
+                >
+                  <div className="mt-0.5 p-3 max-sm:p-2.5 rounded-xl transition-colors bg-white/5 text-gray-400 group-hover:text-white">
+                    <item.icon className="w-5 h-5 max-sm:w-4 max-sm:h-4" />
+                  </div>
+                  <div className="flex-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-base max-sm:text-[15px] font-bold text-white mb-1">{item.label}</span>
+                    </div>
+                    <p className="text-sm max-sm:text-[12px] text-gray-500 leading-relaxed font-medium group-hover:text-gray-400 transition-colors">
+                      {item.sub}
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+
+            {/* Reported Overlay/Feedback */}
+            {isReported && (
+              <div className="absolute inset-0 bg-[#1a1a1a]/90 backdrop-blur-md flex flex-col items-center justify-center animate-fadeIn z-10">
+                <div className="w-20 h-20 bg-gradient-to-tr from-blue-600 to-purple-600 rounded-full flex items-center justify-center mb-6 animate-scaleIn shadow-[0_0_30px_rgba(59,130,246,0.5)]">
+                  <FaCheckCircle className="w-10 h-10 text-white" />
+                </div>
+                <h4 className="text-2xl font-black text-white mb-2 tracking-tight">Reported</h4>
+                <p className="text-gray-400 font-medium">Thank you for reporting this issue.</p>
+                <div className="mt-8 px-5 py-2.5 bg-white/5 rounded-xl border border-white/10 text-xs font-bold text-gray-400 uppercase tracking-widest">
+                  Issue: {reportIssueType}
+                </div>
+              </div>
+            )}
+
+            {reportingIssue && (
+              <div className="absolute inset-0 bg-black/60 backdrop-blur-md flex flex-col items-center justify-center z-20 animate-fadeIn">
+                <div className="flex flex-col items-center gap-4">
+                  <UrbanSetuSpinner size="lg" isBright={true} />
+                  <span className="text-white font-bold tracking-widest text-xs uppercase animate-pulse">Reporting...</span>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Keyboard Shortcuts Modal */}
+      {showShortcutsModal && (
+        <div
+          className="fixed inset-0 z-[100001] flex items-center justify-center bg-black/75 backdrop-blur-md animate-fadeIn p-4"
+          onClick={() => setShowShortcutsModal(false)}
+        >
+          <div
+            className="bg-[#18181b] border border-white/10 p-6 max-sm:p-4 rounded-3xl shadow-2xl max-w-2xl w-full max-h-[85vh] flex flex-col text-left relative overflow-hidden animate-scaleIn"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between pb-4 border-b border-white/10 shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-2xl bg-blue-500/10 border border-blue-500/20 text-blue-400">
+                  <FaKeyboard className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-xl font-bold text-white tracking-tight">Keyboard Shortcuts</h3>
+                  <p className="text-xs text-white/50">Quick controls & navigation for UrbanSetu player</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowShortcutsModal(false)}
+                className="text-gray-400 hover:text-white bg-white/5 hover:bg-white/10 rounded-xl p-2 transition-colors"
+                title="Close (Esc)"
+              >
+                <FaTimes className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Shortcuts Grid List */}
+            <div className="overflow-y-auto custom-scrollbar py-4 space-y-6 flex-1 pr-1">
+              {/* Playback Controls */}
+              <div>
+                <h4 className="text-xs font-black uppercase tracking-wider text-blue-400 mb-3 flex items-center gap-2">
+                  <FaPlay className="text-[10px]" /> Playback & Navigation
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {[
+                    { label: 'Play / Pause', keys: ['Space', 'K'] },
+                    { label: 'Seek -5s / +5s', keys: ['←', '→'] },
+                    { label: 'Seek -10s / +10s', keys: ['J', 'L'] },
+                    { label: 'Frame Prev / Next', keys: [',', '.'] },
+                    { label: 'Jump to 0% - 90%', keys: ['0', '1..9'] },
+                    { label: 'Seek to Start / End', keys: ['Home', 'End'] },
+                    { label: 'Speed Up / Slow Down', keys: ['Shift + >', 'Shift + <'] },
+                    { label: 'Prev / Next Video', keys: ['Ctrl + ←', 'Ctrl + →'] },
+                  ].map((item, idx) => (
+                    <div key={idx} className="flex items-center justify-between p-2.5 rounded-xl bg-white/5 border border-white/5">
+                      <span className="text-xs font-medium text-white/80">{item.label}</span>
+                      <div className="flex gap-1.5">
+                        {item.keys.map((k, ki) => (
+                          <kbd key={ki} className="px-2 py-0.5 bg-white/10 border border-white/15 rounded text-[11px] font-mono font-semibold text-blue-300 shadow-sm">
+                            {k}
+                          </kbd>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* View & Audio */}
+              <div>
+                <h4 className="text-xs font-black uppercase tracking-wider text-purple-400 mb-3 flex items-center gap-2">
+                  <FaVolumeUp className="text-[10px]" /> Display & Audio
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {[
+                    { label: 'Toggle Fullscreen', keys: ['F'] },
+                    { label: 'Toggle Mini Player', keys: ['I'] },
+                    { label: 'Mute / Unmute', keys: ['M'] },
+                    { label: 'Volume Up / Down', keys: ['↑', '↓'] },
+                    { label: 'Zoom In / Out', keys: ['+', '-'] },
+                    { label: 'Reset Zoom & Position', keys: ['Z'] },
+                    { label: 'Rotate 90° Clockwise', keys: ['R'] },
+                    { label: 'Brightness / Volume Scroll', keys: ['Wheel (Left/Right)'] },
+                  ].map((item, idx) => (
+                    <div key={idx} className="flex items-center justify-between p-2.5 rounded-xl bg-white/5 border border-white/5">
+                      <span className="text-xs font-medium text-white/80">{item.label}</span>
+                      <div className="flex gap-1.5">
+                        {item.keys.map((k, ki) => (
+                          <kbd key={ki} className="px-2 py-0.5 bg-white/10 border border-white/15 rounded text-[11px] font-mono font-semibold text-purple-300 shadow-sm">
+                            {k}
+                          </kbd>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Gestures & Options */}
+              <div>
+                <h4 className="text-xs font-black uppercase tracking-wider text-emerald-400 mb-3 flex items-center gap-2">
+                  <FaTools className="text-[10px]" /> Actions & Gestures
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {[
+                    { label: 'Share Panel', keys: ['S'] },
+                    { label: 'Download Video', keys: ['D'] },
+                    { label: 'Close Video Player', keys: ['Esc'] },
+                    { label: 'Context Menu Options', keys: ['Right Click'] },
+                    { label: 'Temporary 2x Speed', keys: ['Hold Click / Touch'] },
+                    { label: 'Cumulative Seek', keys: ['Double Tap Left/Right'] },
+                  ].map((item, idx) => (
+                    <div key={idx} className="flex items-center justify-between p-2.5 rounded-xl bg-white/5 border border-white/5">
+                      <span className="text-xs font-medium text-white/80">{item.label}</span>
+                      <div className="flex gap-1.5">
+                        {item.keys.map((k, ki) => (
+                          <kbd key={ki} className="px-2 py-0.5 bg-white/10 border border-white/15 rounded text-[11px] font-mono font-semibold text-emerald-300 shadow-sm">
+                            {k}
+                          </kbd>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div className="pt-3 border-t border-white/10 flex items-center justify-between shrink-0">
+              <span className="text-[11px] text-white/40 font-medium">
+                Tip: Press <kbd className="px-1.5 py-0.5 bg-white/10 rounded border border-white/15 font-mono text-[10px]">?</kbd> or <kbd className="px-1.5 py-0.5 bg-white/10 rounded border border-white/15 font-mono text-[10px]">H</kbd> anytime to toggle shortcuts.
+              </span>
+              <button
+                onClick={() => setShowShortcutsModal(false)}
+                className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-blue-500/20"
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
 
   const content = (
     <div
@@ -2318,7 +3058,7 @@ const VideoPreview = ({
                 e.stopPropagation();
                 setHasError(false);
                 setIsLoading(true);
-                setCurrentIndex(prev => prev - 1);
+                switchVideoIndex(prev => prev - 1);
               }}
               aria-label="Previous video"
               className={`absolute left-4 top-1/2 -translate-y-1/2 text-white hover:text-blue-300 z-[70] bg-black/60 backdrop-blur rounded-full p-4 hover:bg-black/80 hover:scale-110 transition-all duration-300 ${isMobile ? 'hidden md:block' : ''} ${showControls || (hasError && !isPlaying) ? 'opacity-100 translate-x-0' : 'opacity-0 -translate-x-4 pointer-events-none'}`}
@@ -2332,7 +3072,7 @@ const VideoPreview = ({
                 e.stopPropagation();
                 setHasError(false);
                 setIsLoading(true);
-                setCurrentIndex(prev => prev + 1);
+                switchVideoIndex(prev => prev + 1);
               }}
               aria-label="Next video"
               className={`absolute right-4 top-1/2 -translate-y-1/2 text-white hover:text-blue-300 z-[70] bg-black/60 backdrop-blur rounded-full p-4 hover:bg-black/80 hover:scale-110 transition-all duration-300 ${isMobile ? 'hidden md:block' : ''} ${showControls || (hasError && !isPlaying) ? 'opacity-100 translate-x-0' : 'opacity-0 translate-x-4 pointer-events-none'}`}
@@ -2362,6 +3102,14 @@ const VideoPreview = ({
               <span className="text-white text-[10px] sm:text-xs font-bold tracking-widest uppercase">Back Online</span>
             </div>
           ) : null}
+
+          {!isMiniMode && (isSpeeding || speedIndicator) && (
+            <div className="bg-black/65 backdrop-blur-md py-1 px-3 rounded-full flex items-center gap-1.5 shadow-lg border border-white/10 text-white/95 text-xs font-semibold tracking-wide animate-fadeIn">
+              <FaTachometerAlt className="text-[11px] text-blue-400" />
+              <span className="tabular-nums">{isSpeeding ? '2x' : speedIndicator}</span>
+              {isSpeeding && <FaAngleDoubleRight className="text-[10px] text-blue-300 animate-pulse" />}
+            </div>
+          )}
 
           {!isMiniMode && downloadState === 'downloading' && (
             <div className="pointer-events-auto bg-black/80 backdrop-blur-xl py-2 px-4 rounded-2xl flex items-center gap-3 shadow-2xl border border-white/15 min-w-[210px] max-w-xs">
@@ -2427,6 +3175,14 @@ const VideoPreview = ({
                   setHasError(false);
                   setIsLoading(true);
                   setIsPlaying(true);
+                  if (initialSeekTargetRef.current !== null && pendingInitialSeekRef.current === null) {
+                    pendingInitialSeekRef.current = initialSeekTargetRef.current;
+                    initialSeekTargetRef.current = null;
+                    isInitialSeekingRef.current = false;
+                    setIsInitialSeekSettled(false);
+                  } else if (savedTimeRef.current > 0 && pendingInitialSeekRef.current === null) {
+                    isRecoveringRef.current = true;
+                  }
                   setRetryId(r => r + 1);
                   if (videoRef.current) videoRef.current.load();
                 }}
@@ -2461,48 +3217,57 @@ const VideoPreview = ({
           ref={videoRef}
           key={currentIndex}
           src={videoBlobUrl || ""}
-          className={`w-full h-full object-contain transition-transform duration-100 ${isDragging ? 'cursor-grabbing' : scale > 1 ? 'cursor-grab' : 'cursor-pointer'}`}
+          className={`w-full h-full object-contain transition-all duration-150 ${!isInitialSeekSettled ? 'opacity-0' : 'opacity-100'} ${isDragging ? 'cursor-grabbing' : scale > 1 ? 'cursor-grab' : 'cursor-pointer'}`}
           playsInline
           crossOrigin="anonymous"
           preload="auto"
           onLoadStart={() => setIsLoading(true)}
           onWaiting={() => setIsLoading(true)}
           onStalled={() => setIsLoading(true)}
-          onLoadedData={(e) => {
-            setIsLoading(false);
-            setIsManualRetrying(false);
-            const d = e.currentTarget.duration;
-            if (isFinite(d) && d > 0) setDuration(d);
-            // Restore saved position after network recovery
-            if (isRecoveringRef.current && savedTimeRef.current > 0 && isFinite(d)) {
-              e.currentTarget.currentTime = Math.min(savedTimeRef.current, d);
-              isRecoveringRef.current = false;
-            }
-          }}
+          onLoadedData={(e) => syncMediaReadyState(e.currentTarget)}
           onLoadedMetadata={(e) => {
-            const d = e.currentTarget.duration;
+            const vid = e.currentTarget;
+            const d = vid.duration;
             if (isFinite(d) && d > 0) setDuration(d);
+            applyInitialSeekIfReady(vid);
           }}
           onDurationChange={(e) => {
-            const d = e.currentTarget.duration;
+            const vid = e.currentTarget;
+            const d = vid.duration;
             if (isFinite(d) && d > 0) {
               // Only update if change is significant to prevent creeping duration
               if (!duration || Math.abs(duration - d) > 0.5) {
                 setDuration(d);
               }
             }
+            applyInitialSeekIfReady(vid);
           }}
-          onCanPlay={(e) => {
-            setIsLoading(false);
-            setHasError(false); // Clear error overlay when video can play
-            const d = e.currentTarget.duration;
-            if (isFinite(d) && d > 0) setDuration(d);
-            // Restore saved position after network recovery
-            if (isRecoveringRef.current && savedTimeRef.current > 0 && isFinite(d)) {
-              e.currentTarget.currentTime = Math.min(savedTimeRef.current, d);
-              isRecoveringRef.current = false;
+          onSeeked={(e) => {
+            const vid = e.currentTarget;
+            if (isInitialSeekingRef.current) {
+              const target = initialSeekTargetRef.current;
+              if (target !== null && vid.currentTime < 0.5 && target > 1.5 && initialSeekRetryCountRef.current < 2) {
+                initialSeekRetryCountRef.current += 1;
+                vid.currentTime = target;
+                return;
+              }
+              isInitialSeekingRef.current = false;
+              initialSeekTargetRef.current = null;
+              setIsInitialSeekSettled(true);
+              const d = vid.duration;
+              if (isFinite(vid.currentTime)) {
+                setCurrentTime(vid.currentTime);
+                savedTimeRef.current = vid.currentTime;
+                if (isFinite(d) && d > 0) {
+                  setProgress((vid.currentTime / d) * 100);
+                }
+              }
+              if (vid.readyState >= 3) {
+                setIsLoading(false);
+              }
             }
           }}
+          onCanPlay={(e) => syncMediaReadyState(e.currentTarget, { clearError: true, allowUnboundedPlay: true })}
           onPlay={() => {
             setIsPlaying(true);
             document.querySelectorAll('audio').forEach(audioEl => {
@@ -2512,11 +3277,21 @@ const VideoPreview = ({
             });
           }}
           onPlaying={(e) => {
+            const vid = e.currentTarget;
+            if (pendingInitialSeekRef.current !== null) {
+              applyInitialSeekIfReady(vid);
+              if (isInitialSeekingRef.current || vid.seeking) return;
+            }
+            if (isInitialSeekingRef.current && !vid.seeking) {
+              isInitialSeekingRef.current = false;
+              initialSeekTargetRef.current = null;
+              setIsInitialSeekSettled(true);
+            }
             setIsLoading(false);
             setHasError(false); // Clear error overlay when video is actively playing
             setIsEnded(false);
             setIsPlaying(true);
-            const d = e.currentTarget.duration;
+            const d = vid.duration;
             if (isFinite(d) && d > 0) setDuration(d);
           }}
           onPause={() => setIsPlaying(false)}
@@ -2578,284 +3353,7 @@ const VideoPreview = ({
           </div>
         </div>
 
-        {/* Stats for Nerds Overlay */}
-        {showStats && !isMiniMode && (
-          <div className="absolute top-4 left-4 z-[60] bg-[#121212]/90 backdrop-blur-md p-3 rounded-md border border-white/5 text-[11px] font-mono text-white/80 pointer-events-auto min-w-[320px] shadow-2xl animate-fadeIn select-text">
-            <div className="flex justify-between items-center mb-3">
-              <span className="font-bold text-white/30 tracking-wider">STATS FOR NERDS</span>
-              <button
-                onClick={() => setShowStats(false)}
-                className="hover:bg-white/10 p-1 rounded transition-colors text-white/40 hover:text-white"
-              >
-                <FaTimes size={10} />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-[110px_1fr] gap-y-1">
-              <span className="text-white/40">Video ID / sCPN</span>
-              <span className="text-blue-400 truncate">V-{currentIndex + 1}_URB / {Math.random().toString(36).substr(2, 6).toUpperCase()}..{Math.round(Date.now() / 10000).toString(16)}</span>
-
-              <span className="text-white/40">Viewport / Frames</span>
-              <span className="text-green-400">
-                {videoRef.current?.offsetWidth}x{videoRef.current?.offsetHeight}*{scale.toFixed(2)} /
-                <span className="text-red-400">{videoRef.current?.getVideoPlaybackQuality?.()?.droppedVideoFrames || 0} dropped</span> of {videoRef.current?.getVideoPlaybackQuality?.()?.totalVideoFrames || Math.round(videoRef.current?.currentTime * 30 || 0)}
-              </span>
-
-              <span className="text-white/40">Current / Optimal Res</span>
-              <span className="text-yellow-400">
-                {videoRef.current?.videoWidth}x{videoRef.current?.videoHeight} / {videoRef.current?.videoWidth}x{videoRef.current?.videoHeight}
-              </span>
-
-              <span className="text-white/40">Volume / Normalized</span>
-              <span className="text-purple-400">{Math.round(volume * 100)}% / {Math.round(volume * 100)}%</span>
-
-              <span className="text-white/40">Codecs</span>
-              <span className="text-cyan-400 truncate">
-                {videoRef.current?.currentSrc?.includes('vp9') ? 'vp09.00.51' : 'av01.0.05M'} / mp4a.40.2
-              </span>
-
-              <div className="h-1" /> <div className="h-1" />
-
-              <span className="text-white/40">Connection Speed</span>
-              <div className="flex items-center gap-2">
-                <div className="flex-1 h-1.5 bg-white/5 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-blue-500/50 transition-all duration-1000"
-                    style={{ width: `${Math.min((navigator.connection?.downlink || 10) * 10, 100)}%` }}
-                  />
-                </div>
-                <span className="text-blue-400 w-16">{(navigator.connection?.downlink * 1000 || 54200).toFixed(0)} Kbps</span>
-              </div>
-
-              <span className="text-white/40">Network Activity</span>
-              <div className="flex items-center gap-2">
-                <div className="flex-1 h-1.5 bg-white/5 rounded-full overflow-hidden">
-                  <div
-                    className={`h-full bg-green-500/50 transition-all duration-300 ${isLoading ? 'w-full animate-pulse' : 'w-0'}`}
-                  />
-                </div>
-                <span className="text-green-400 w-16">{isLoading ? '542 KB' : '0 KB'}</span>
-              </div>
-
-              <span className="text-white/40">Buffer Health</span>
-              <div className="flex items-center gap-2">
-                <div className="flex-1 h-1.5 bg-white/5 rounded-full overflow-hidden">
-                  <div className="h-full bg-orange-500/50 transition-all" style={{ width: `${loadedProgress}%` }} />
-                </div>
-                <span className="text-orange-400 w-16">{(loadedProgress * (duration || 0) / 100).toFixed(2)} s</span>
-              </div>
-
-              <span className="text-white/40">Live Latency</span>
-              <span className="text-red-400">0.00s (VOD)</span>
-
-              <span className="text-white/40">Live Mode</span>
-              <span className="text-white/90 truncate">VOD-Optimized</span>
-
-              <span className="text-white/40">Mystery Text</span>
-              <span className="text-white/90 truncate">SSI IFA, SABR, s:4 t:{Math.round(Date.now() / 10000)} b:{Math.round(loadedProgress)}</span>
-
-              <div className="h-2" /> <div className="h-2" />
-
-              <span className="text-white/40">Date</span>
-              <span className="text-white/60 text-[10px] leading-tight">
-                {new Date().toLocaleDateString('en-GB')} {new Date().toLocaleTimeString()}
-              </span>
-            </div>
-          </div>
-        )}
-
-        {/* About Player Modal */}
-        {showAboutPlayer && (
-          <div className="absolute inset-0 flex items-center justify-center z-[70] p-4">
-            <div
-              className="absolute inset-0 bg-black/40 backdrop-blur-sm pointer-events-auto"
-              onClick={() => setShowAboutPlayer(false)}
-            />
-            <div className="relative w-full max-w-sm bg-[#1a1a1a] border border-white/10 rounded-2xl shadow-2xl overflow-hidden pointer-events-auto animate-scaleIn">
-              <div className="bg-gradient-to-br from-blue-600/20 to-purple-600/20 p-6 flex flex-col items-center">
-                <div className="relative group mb-4">
-                  <div className="absolute -inset-2 bg-gradient-to-r from-blue-500 to-purple-500 rounded-full blur opacity-40 group-hover:opacity-60 transition duration-500"></div>
-                  <div className="relative w-20 h-20 bg-black rounded-full flex items-center justify-center border border-white/20">
-                    <FaPlay className="text-white text-3xl ml-1" />
-                  </div>
-                </div>
-                <h3 className="text-xl font-bold text-white mb-1">UrbanSetu Native Player</h3>
-                <p className="text-blue-400 text-sm font-medium tracking-wide">Version 2.5.0 "Dhurandhar"</p>
-              </div>
-
-              <div className="p-6 space-y-4">
-                <div className="space-y-3">
-                  <div className="flex items-start gap-3">
-                    <div className="mt-1 w-1.5 h-1.5 rounded-full bg-blue-500" />
-                    <div>
-                      <p className="text-white/90 text-sm font-medium">Native Performance</p>
-                      <p className="text-white/40 text-xs">Optimized for high-bitrate property tours and cinematic views.</p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3">
-                    <div className="mt-1 w-1.5 h-1.5 rounded-full bg-purple-500" />
-                    <div>
-                      <p className="text-white/90 text-sm font-medium">Smart Buffering</p>
-                      <p className="text-white/40 text-xs">Adaptive quality and offline recovery for seamless playback.</p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="pt-4 border-t border-white/5 flex flex-col gap-2">
-                  <p className="text-white/30 text-[10px] uppercase tracking-widest text-center">Built for UrbanSetu</p>
-                </div>
-
-                <button
-                  onClick={() => setShowAboutPlayer(false)}
-                  className="w-full py-3 bg-white/5 hover:bg-white/10 text-white/90 rounded-xl font-semibold text-sm transition-all active:scale-95 border border-white/5 mt-2"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Custom Context Menu */}
-        {contextMenu.show && (
-          <div
-            ref={contextMenuRef}
-            style={{
-              position: 'fixed',
-              left: contextMenu.x,
-              top: contextMenu.y,
-              zIndex: 100000
-            }}
-            className="w-64 bg-[#1a1a1a]/95 backdrop-blur-xl border border-white/10 rounded-xl shadow-2xl py-2 animate-scaleIn overflow-hidden"
-          >
-            {!isFullscreen && (
-              <div
-                className="px-4 py-2.5 hover:bg-white/10 flex items-center gap-3 cursor-pointer transition-colors group"
-                onClick={() => { toggleMiniMode(); setContextMenu({ ...contextMenu, show: false }); }}
-              >
-                <FaClone className="text-sm text-white/60 group-hover:text-white" />
-                <span className="text-[13px] text-white/90">Miniplayer</span>
-              </div>
-            )}
-
-            <div
-              className="px-4 py-2.5 hover:bg-white/10 flex items-center gap-3 cursor-pointer transition-colors group"
-              onClick={() => { setIsLooping(!isLooping); setContextMenu({ ...contextMenu, show: false }); }}
-            >
-              <FaInfinity className={`text-sm ${isLooping ? 'text-blue-400' : 'text-white/60 group-hover:text-white'}`} />
-              <div className="flex-1 flex justify-between items-center">
-                <span className="text-[13px] text-white/90">Loop</span>
-                {isLooping && <div className="w-1.5 h-1.5 rounded-full bg-blue-400 shadow-[0_0_8px_rgba(96,165,250,0.6)]" />}
-              </div>
-            </div>
-
-            <div className="h-[1px] bg-white/5 my-1" />
-
-            <div
-              className="px-4 py-2.5 hover:bg-white/10 flex items-center gap-3 cursor-pointer transition-colors group"
-              onClick={async () => {
-                const url = await getOrFetchShareUrl();
-                if (url) {
-                  copyToClipboard(url, "Shareable video URL copied!", "videoUrl");
-                } else {
-                  toast.error("Failed to generate share link. Please check your network connection.");
-                  setContextMenu(prev => ({ ...prev, show: false }));
-                }
-              }}
-            >
-              <FaLink className="text-sm text-white/60 group-hover:text-white" />
-              <span className="text-[13px] text-white/90">{copiedKey === 'videoUrl' ? 'Copied!' : 'Copy video URL'}</span>
-            </div>
-
-            <div
-              className="px-4 py-2.5 hover:bg-white/10 flex items-center gap-3 cursor-pointer transition-colors group"
-              onClick={async () => {
-                const url = await getOrFetchShareUrl();
-                const time = Math.floor(videoRef.current?.currentTime || 0);
-                if (url) {
-                  copyToClipboard(`${url}?t=${time}`, `Shareable URL copied at ${time}s!`, "urlAtTime");
-                } else {
-                  toast.error("Failed to generate share link. Please check your network connection.");
-                  setContextMenu(prev => ({ ...prev, show: false }));
-                }
-              }}
-            >
-              <FaHistory className="text-sm text-white/60 group-hover:text-white" />
-              <span className="text-[13px] text-white/90">{copiedKey === 'urlAtTime' ? 'Copied!' : 'Copy URL at current time'}</span>
-            </div>
-
-            <div
-              className="px-4 py-2.5 hover:bg-white/10 flex items-center gap-3 cursor-pointer transition-colors group"
-              onClick={async () => {
-                const url = await getOrFetchShareUrl();
-                if (url) {
-                  copyToClipboard(`<iframe src="${url}" width="640" height="360" allowfullscreen></iframe>`, "Embed code copied!", "embedCode");
-                } else {
-                  toast.error("Failed to generate share link. Please check your network connection.");
-                  setContextMenu(prev => ({ ...prev, show: false }));
-                }
-              }}
-            >
-              <FaCode className="text-sm text-white/60 group-hover:text-white" />
-              <span className="text-[13px] text-white/90">{copiedKey === 'embedCode' ? 'Copied!' : 'Copy embed code'}</span>
-            </div>
-
-            <div className="h-[1px] bg-white/5 my-1" />
-
-            <div
-              className="px-4 py-2.5 hover:bg-white/10 flex items-center gap-3 cursor-pointer transition-colors group"
-              onClick={() => copyToClipboard(getDebugInfo(), "Debug info copied!", "debugInfo")}
-            >
-              <FaInfoCircle className="text-sm text-white/60 group-hover:text-white" />
-              <span className="text-[13px] text-white/90">{copiedKey === 'debugInfo' ? 'Copied!' : 'Copy debug info'}</span>
-            </div>
-
-            <div
-              className="px-4 py-2.5 hover:bg-white/10 flex items-center gap-3 cursor-pointer transition-colors group"
-              onClick={() => { window.location.reload(); }}
-            >
-              <FaTools className="text-sm text-white/60 group-hover:text-white" />
-              <span className="text-[13px] text-white/90">Troubleshoot playback</span>
-            </div>
-
-            <div
-              className="px-4 py-2.5 hover:bg-white/10 flex items-center gap-3 cursor-pointer transition-colors group"
-              onClick={() => { setShowStats(!showStats); setContextMenu({ ...contextMenu, show: false }); }}
-            >
-              <FaChartLine className={`text-sm ${showStats ? 'text-blue-400' : 'text-white/60 group-hover:text-white'}`} />
-              <span className="text-[13px] text-white/90">Stats for nerds</span>
-            </div>
-
-            <div
-              className="px-4 py-2.5 hover:bg-white/10 flex items-center gap-3 cursor-pointer transition-colors group border-t border-white/5 mt-1 pt-3"
-              onClick={() => { setShowShortcutsModal(true); setContextMenu({ ...contextMenu, show: false }); }}
-            >
-              <FaKeyboard className="text-sm text-white/60 group-hover:text-white" />
-              <span className="text-[13px] text-white/90">Keyboard Shortcuts</span>
-            </div>
-
-            <div
-              className="px-4 py-2.5 hover:bg-white/10 flex items-center gap-3 cursor-pointer transition-colors group"
-              onClick={() => { setShowAboutPlayer(true); setContextMenu({ ...contextMenu, show: false }); }}
-            >
-              <FaInfoCircle className="text-sm text-white/60 group-hover:text-white" />
-              <span className="text-[13px] text-white/90">About Player</span>
-            </div>
-
-            <div className="h-[1px] bg-white/5 my-1" />
-
-            <div
-              className="px-4 py-2.5 hover:bg-white/10 flex items-center gap-3 cursor-pointer transition-colors group"
-              onClick={() => { setShowReportModal(true); setContextMenu({ ...contextMenu, show: false }); }}
-            >
-              <FaExclamationTriangle className="text-sm text-white/60 group-hover:text-white" />
-              <div className="flex-1 flex justify-between items-center">
-                <span className="text-[13px] text-white/90">Report an Issue</span>
-                {isReported && <FaCheckCircle className="text-xs text-emerald-400 animate-fadeIn" />}
-              </div>
-            </div>
-          </div>
-        )}
+        {!isMiniMode && playerOverlays}
       </div>
 
       {/* Bottom Controls Bar */}
@@ -3115,7 +3613,7 @@ const VideoPreview = ({
                               e.stopPropagation();
                               setPlaybackRate(speed);
                               setShowSpeedMenu(false);
-                              showFeedback(`${speed}x Speed`);
+                              showSpeedBadge(speed);
                             }}
                             className={`w-full px-4 py-2 text-left text-xs font-bold transition-colors flex items-center justify-between group ${playbackRate === speed ? 'text-blue-400 bg-blue-400/10' : 'text-white/70 hover:bg-white/10 hover:text-white'}`}
                           >
@@ -3212,231 +3710,17 @@ const VideoPreview = ({
         )
       }
 
-      {
-        showCloseConfirm && (
-          <div className="absolute inset-0 z-[10001] flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fadeIn" onClick={cancelClose}>
-            <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-2xl max-w-sm w-full mx-4 transform scale-100 transition-all border border-gray-200 dark:border-gray-700" onClick={(e) => e.stopPropagation()}>
-              <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Close Video?</h3>
-              <p className="text-gray-600 dark:text-gray-300 mb-6">Are you sure you want to close the video player?</p>
-              <div className="flex justify-end gap-3"><button onClick={cancelClose} className="px-4 py-2 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors font-medium border border-gray-300 dark:border-gray-600">Cancel</button><button onClick={confirmClose} className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors font-medium shadow-lg shadow-red-500/30">Close</button></div>
-            </div>
-          </div>
-        )
-      }
-
-      {/* Report Issue Modal */}
-      {showReportModal && (
-        <div className="absolute inset-0 z-[10001] flex items-center justify-center bg-black/70 backdrop-blur-sm animate-fadeIn" onClick={() => setShowReportModal(false)}>
-          <div className="bg-[#1a1a1a] border border-white/10 p-7 max-sm:p-5 rounded-3xl shadow-2xl max-w-lg w-full mx-4 max-sm:mx-2 transform scale-100 transition-all text-left relative overflow-hidden" onClick={(e) => e.stopPropagation()}>
-            {/* Header */}
-            <div className="flex items-center justify-between mb-8 max-sm:mb-5">
-              <h3 className="text-2xl max-sm:text-xl font-black text-white tracking-tight">Report an Issue</h3>
-              <button
-                onClick={() => setShowReportModal(false)}
-                className="text-gray-400 hover:text-white bg-white/5 hover:bg-white/10 rounded-xl p-2.5 transition-all"
-              >
-                <FaTimes className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Issue Options */}
-            <div className="space-y-4 max-sm:space-y-3">
-              {[
-                { id: 'Buffering and Connection Issues', icon: FaWifi, label: 'Buffering and Connection Issues', sub: "Frequent buffering, playback won't start, or similar problems" },
-                { id: 'Video Quality', icon: FaVideo, label: 'Video Quality', sub: "Video is blurry, cuts out, or looks strange in some way" },
-                { id: 'Audio Quality', icon: FaVolumeIcon, label: 'Audio Quality', sub: "Audio is hard to hear, mismatched with video, or missing in certain parts" },
-                { id: 'Subtitles and Captions', icon: FaClosedCaptioning, label: 'Subtitles and Captions', sub: "Missing, hard to read, mismatched with audio, misspelt or poor translation" }
-              ].map((item) => (
-                <button
-                  key={item.id}
-                  disabled={reportingIssue || isReported}
-                  onClick={() => handleIssueSubmit(item.id)}
-                  className="w-full group flex items-start gap-5 max-sm:gap-4 p-4 max-sm:p-3.5 rounded-2xl transition-all border border-transparent bg-white/5 hover:bg-white/10 hover:border-white/10 text-left"
-                >
-                  <div className="mt-0.5 p-3 max-sm:p-2.5 rounded-xl transition-colors bg-white/5 text-gray-400 group-hover:text-white">
-                    <item.icon className="w-5 h-5 max-sm:w-4 max-sm:h-4" />
-                  </div>
-                  <div className="flex-1">
-                    <div className="flex items-center justify-between">
-                      <span className="text-base max-sm:text-[15px] font-bold text-white mb-1">{item.label}</span>
-                    </div>
-                    <p className="text-sm max-sm:text-[12px] text-gray-500 leading-relaxed font-medium group-hover:text-gray-400 transition-colors">
-                      {item.sub}
-                    </p>
-                  </div>
-                </button>
-              ))}
-            </div>
-
-            {/* Reported Overlay/Feedback */}
-            {isReported && (
-              <div className="absolute inset-0 bg-[#1a1a1a]/90 backdrop-blur-md flex flex-col items-center justify-center animate-fadeIn z-10">
-                <div className="w-20 h-20 bg-gradient-to-tr from-blue-600 to-purple-600 rounded-full flex items-center justify-center mb-6 animate-scaleIn shadow-[0_0_30px_rgba(59,130,246,0.5)]">
-                  <FaCheckCircle className="w-10 h-10 text-white" />
-                </div>
-                <h4 className="text-2xl font-black text-white mb-2 tracking-tight">Reported</h4>
-                <p className="text-gray-400 font-medium">Thank you for reporting this issue.</p>
-                <div className="mt-8 px-5 py-2.5 bg-white/5 rounded-xl border border-white/10 text-xs font-bold text-gray-400 uppercase tracking-widest">
-                  Issue: {reportIssueType}
-                </div>
-              </div>
-            )}
-
-            {reportingIssue && (
-              <div className="absolute inset-0 bg-black/60 backdrop-blur-md flex flex-col items-center justify-center z-20 animate-fadeIn">
-                <div className="flex flex-col items-center gap-4">
-                  <UrbanSetuSpinner size="lg" isBright={true} />
-                  <span className="text-white font-bold tracking-widest text-xs uppercase animate-pulse">Reporting...</span>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )
-      }
-
-      {/* Keyboard Shortcuts Modal */}
-      {showShortcutsModal && (
-        <div
-          className="absolute inset-0 z-[10001] flex items-center justify-center bg-black/75 backdrop-blur-md animate-fadeIn p-4"
-          onClick={() => setShowShortcutsModal(false)}
-        >
-          <div
-            className="bg-[#18181b] border border-white/10 p-6 max-sm:p-4 rounded-3xl shadow-2xl max-w-2xl w-full max-h-[85vh] flex flex-col text-left relative overflow-hidden animate-scaleIn"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header */}
-            <div className="flex items-center justify-between pb-4 border-b border-white/10 shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-2xl bg-blue-500/10 border border-blue-500/20 text-blue-400">
-                  <FaKeyboard className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-xl font-bold text-white tracking-tight">Keyboard Shortcuts</h3>
-                  <p className="text-xs text-white/50">Quick controls & navigation for UrbanSetu player</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setShowShortcutsModal(false)}
-                className="text-gray-400 hover:text-white bg-white/5 hover:bg-white/10 rounded-xl p-2 transition-colors"
-                title="Close (Esc)"
-              >
-                <FaTimes className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Shortcuts Grid List */}
-            <div className="overflow-y-auto custom-scrollbar py-4 space-y-6 flex-1 pr-1">
-              {/* Playback Controls */}
-              <div>
-                <h4 className="text-xs font-black uppercase tracking-wider text-blue-400 mb-3 flex items-center gap-2">
-                  <FaPlay className="text-[10px]" /> Playback & Navigation
-                </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {[
-                    { label: 'Play / Pause', keys: ['Space', 'K'] },
-                    { label: 'Seek -5s / +5s', keys: ['←', '→'] },
-                    { label: 'Seek -10s / +10s', keys: ['J', 'L'] },
-                    { label: 'Frame Prev / Next', keys: [',', '.'] },
-                    { label: 'Jump to 0% - 90%', keys: ['0', '1..9'] },
-                    { label: 'Seek to Start / End', keys: ['Home', 'End'] },
-                    { label: 'Speed Up / Slow Down', keys: ['Shift + >', 'Shift + <'] },
-                    { label: 'Prev / Next Video', keys: ['Ctrl + ←', 'Ctrl + →'] },
-                  ].map((item, idx) => (
-                    <div key={idx} className="flex items-center justify-between p-2.5 rounded-xl bg-white/5 border border-white/5">
-                      <span className="text-xs font-medium text-white/80">{item.label}</span>
-                      <div className="flex gap-1.5">
-                        {item.keys.map((k, ki) => (
-                          <kbd key={ki} className="px-2 py-0.5 bg-white/10 border border-white/15 rounded text-[11px] font-mono font-semibold text-blue-300 shadow-sm">
-                            {k}
-                          </kbd>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* View & Audio */}
-              <div>
-                <h4 className="text-xs font-black uppercase tracking-wider text-purple-400 mb-3 flex items-center gap-2">
-                  <FaVolumeUp className="text-[10px]" /> Display & Audio
-                </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {[
-                    { label: 'Toggle Fullscreen', keys: ['F'] },
-                    { label: 'Toggle Mini Player', keys: ['I'] },
-                    { label: 'Mute / Unmute', keys: ['M'] },
-                    { label: 'Volume Up / Down', keys: ['↑', '↓'] },
-                    { label: 'Zoom In / Out', keys: ['+', '-'] },
-                    { label: 'Reset Zoom & Position', keys: ['Z'] },
-                    { label: 'Rotate 90° Clockwise', keys: ['R'] },
-                    { label: 'Brightness / Volume Scroll', keys: ['Wheel (Left/Right)'] },
-                  ].map((item, idx) => (
-                    <div key={idx} className="flex items-center justify-between p-2.5 rounded-xl bg-white/5 border border-white/5">
-                      <span className="text-xs font-medium text-white/80">{item.label}</span>
-                      <div className="flex gap-1.5">
-                        {item.keys.map((k, ki) => (
-                          <kbd key={ki} className="px-2 py-0.5 bg-white/10 border border-white/15 rounded text-[11px] font-mono font-semibold text-purple-300 shadow-sm">
-                            {k}
-                          </kbd>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Gestures & Options */}
-              <div>
-                <h4 className="text-xs font-black uppercase tracking-wider text-emerald-400 mb-3 flex items-center gap-2">
-                  <FaTools className="text-[10px]" /> Actions & Gestures
-                </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {[
-                    { label: 'Share Panel', keys: ['S'] },
-                    { label: 'Download Video', keys: ['D'] },
-                    { label: 'Close Video Player', keys: ['Esc'] },
-                    { label: 'Context Menu Options', keys: ['Right Click'] },
-                    { label: 'Temporary 2x Speed', keys: ['Hold Click / Touch'] },
-                    { label: 'Cumulative Seek', keys: ['Double Tap Left/Right'] },
-                  ].map((item, idx) => (
-                    <div key={idx} className="flex items-center justify-between p-2.5 rounded-xl bg-white/5 border border-white/5">
-                      <span className="text-xs font-medium text-white/80">{item.label}</span>
-                      <div className="flex gap-1.5">
-                        {item.keys.map((k, ki) => (
-                          <kbd key={ki} className="px-2 py-0.5 bg-white/10 border border-white/15 rounded text-[11px] font-mono font-semibold text-emerald-300 shadow-sm">
-                            {k}
-                          </kbd>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Footer */}
-            <div className="pt-3 border-t border-white/10 flex items-center justify-between shrink-0">
-              <span className="text-[11px] text-white/40 font-medium">
-                Tip: Press <kbd className="px-1.5 py-0.5 bg-white/10 rounded border border-white/15 font-mono text-[10px]">?</kbd> or <kbd className="px-1.5 py-0.5 bg-white/10 rounded border border-white/15 font-mono text-[10px]">H</kbd> anytime to toggle shortcuts.
-              </span>
-              <button
-                onClick={() => setShowShortcutsModal(false)}
-                className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-blue-500/20"
-              >
-                Got it
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       <SocialSharePanel isOpen={showSharePanel} onClose={() => { setShowSharePanel(false); setShareUrl(null); if (wasPlayingRef.current) setIsPlaying(true); }} url={shareUrl || ""} title="Check out this video on UrbanSetu!" isLoading={isGeneratingShare} />
     </div >
   );
 
-  return createPortal(content, document.body);
+  return createPortal(
+    <>
+      {content}
+      {isMiniMode && playerOverlays}
+    </>,
+    document.body
+  );
 };
 
 export default VideoPreview;

@@ -1,21 +1,16 @@
-import React, { useEffect } from "react";
+import React, { useRef } from "react";
 import { usePageTitle } from '../hooks/usePageTitle';
+import { usePolicyHashScroll } from '../hooks/usePolicyHashScroll';
 import ContactSupportWrapper from '../components/ContactSupportWrapper';
 import SEO from '../components/SEO';
 export default function Privacy() {
   // Set page title
   usePageTitle("Privacy Policy - Data Protection");
-
-  useEffect(() => {
-    if (window.location.hash === '#blockchain-trust-privacy') {
-      setTimeout(() => {
-        document.getElementById('blockchain-trust-privacy')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 100);
-    }
-  }, []);
+  const contentRef = useRef(null);
+  usePolicyHashScroll(contentRef);
 
   return (
-    <div className="max-w-4xl mx-auto py-10 px-4 transition-colors duration-300">
+    <div ref={contentRef} className="max-w-4xl mx-auto py-10 px-4 transition-colors duration-300">
       <SEO
         title="Privacy Policy - Your Data Security | UrbanSetu"
         description="Learn how UrbanSetu collects, uses, and protects your personal data. We are committed to transparency and security in your real estate journey."

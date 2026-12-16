@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useParams, useLocation, Link } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import VideoPreview from '../components/VideoPreview';
+import { extractTimestampFromLocation } from '../utils/videoTime';
 import {
     FaPlay,
     FaPause,
@@ -21,7 +22,12 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
 const VideoEmbed = () => {
     const { token } = useParams();
+    const location = useLocation();
     const { currentUser } = useSelector((state) => state.user);
+    const initialTime = useMemo(
+        () => extractTimestampFromLocation(location.search, location.hash),
+        [location.search, location.hash]
+    );
     const [videoUrl, setVideoUrl] = useState(null);
     const [title, setTitle] = useState('UrbanSetu Video');
     const [listingId, setListingId] = useState(null);
@@ -220,7 +226,15 @@ const VideoEmbed = () => {
         <>
             {/* Ambient Stage when VideoPreview is minimized on standalone /v/:token page */}
             {playerOpen && isMiniMode && videoUrl && (
-                <div className="fixed inset-0 bg-gradient-to-br from-slate-950 via-gray-950 to-black flex flex-col items-center justify-center p-4 pb-28 sm:pb-8 z-[9998] overflow-y-auto">
+                <div
+                    className="fixed inset-0 bg-gradient-to-br from-slate-950 via-gray-950 to-black flex flex-col items-center justify-center p-4 pb-28 sm:pb-8 z-[9998] overflow-y-auto"
+                    onContextMenu={(e) => {
+                        if (!playbackState.hasError && playerActionsRef.current?.openContextMenu) {
+                            e.preventDefault();
+                            playerActionsRef.current.openContextMenu(e.clientX, e.clientY);
+                        }
+                    }}
+                >
                     {/* Ambient Blurred Backdrop */}
                     {ambientPosterUrl && !posterFailed && (
                         <img
@@ -408,7 +422,9 @@ const VideoEmbed = () => {
                             <FaPlay className="text-white text-4xl ml-2 relative z-10 drop-shadow-[0_0_20px_rgba(59,130,246,0.5)]" />
                         </button>
                         <h2 className="text-xl font-bold text-white mb-2">{title}</h2>
-                        <p className="text-gray-500 text-sm mb-6">Tap to play</p>
+                        <p className="text-gray-500 text-sm mb-6">
+                            {initialTime > 0 ? `Tap to play from ${formatDuration(initialTime)}` : 'Tap to play'}
+                        </p>
 
                         {listingPath && (
                             <Link
@@ -439,10 +455,12 @@ const VideoEmbed = () => {
             {/* The actual VideoPreview player */}
             {videoUrl && (
                 <VideoPreview
+                    key={token}
                     isOpen={playerOpen}
                     onClose={() => setPlayerOpen(false)}
                     videos={[videoUrl]}
                     initialIndex={0}
+                    initialTime={initialTime}
                     listingId={listingId}
                     onMiniModeChange={setIsMiniMode}
                     onPlaybackChange={setPlaybackState}

@@ -1,22 +1,17 @@
-import React, { useEffect } from "react";
+import React, { useRef } from "react";
 
 
 import { usePageTitle } from '../hooks/usePageTitle';
+import { usePolicyHashScroll } from '../hooks/usePolicyHashScroll';
 import ContactSupportWrapper from '../components/ContactSupportWrapper';
 export default function AdminPrivacy() {
   // Set page title
   usePageTitle("Admin Privacy Policy - Data Protection");
-
-  useEffect(() => {
-    if (window.location.hash === '#blockchain-trust-privacy') {
-      setTimeout(() => {
-        document.getElementById('blockchain-trust-privacy')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 100);
-    }
-  }, []);
+  const contentRef = useRef(null);
+  usePolicyHashScroll(contentRef);
 
   return (
-    <div className="max-w-4xl mx-auto py-10 px-4 transition-colors duration-300">
+    <div ref={contentRef} className="max-w-4xl mx-auto py-10 px-4 transition-colors duration-300">
       <h1 className="text-4xl font-bold mb-6 text-blue-700 dark:text-blue-400 transition-colors">Admin Privacy Policy</h1>
       <div className="space-y-6 text-gray-800 dark:text-gray-300 text-base transition-colors">
         <p className="text-lg">This policy explains how we collect, use, and protect your information as an admin on UrbanSetu.</p>
