@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
     FaUsers, FaMapMarkerAlt, FaBullhorn, FaShieldAlt, FaEnvelope,
     FaStore, FaComment, FaThumbsUp, FaThumbsDown, FaPlus, FaSearch,
-    FaCalendarAlt, FaEllipsisH, FaTimes, FaImage, FaArrowRight, FaArrowLeft, FaLock, FaFlag, FaExclamationTriangle, FaEdit, FaSmile, FaUserTimes, FaFire, FaChevronDown, FaChevronUp, FaSpinner, FaFilter, FaSortAmountDown, FaRedo, FaFileAlt
+    FaCalendarAlt, FaEllipsisH, FaTimes, FaImage, FaArrowRight, FaArrowLeft, FaLock, FaFlag, FaExclamationTriangle, FaEdit, FaSmile, FaUserTimes, FaFire, FaChevronDown, FaChevronUp, FaSpinner, FaFilter, FaSortAmountDown, FaRedo, FaFileAlt, FaImages, FaExpand
 } from 'react-icons/fa';
 import { Share2 } from 'lucide-react';
 import EmojiPicker from 'emoji-picker-react';
@@ -20,8 +20,9 @@ import UserAvatar from '../components/UserAvatar';
 import CommunityMarkdown from '../components/CommunityMarkdown';
 import ImagePreview from '../components/ImagePreview';
 import VideoPreview from '../components/VideoPreview';
+import ImageMessageBubble from '../components/ImageMessageBubble';
+import VideoMessageBubble from '../components/VideoMessageBubble';
 import DiscussionModal from '../components/community/DiscussionModal';
-import PostMediaGallery from '../components/community/PostMediaGallery';
 
 export default function AdminCommunity() {
     const { currentUser } = useSelector((state) => state.user);
@@ -1894,12 +1895,76 @@ export default function AdminCommunity() {
                                             </div>
                                         )}
 
-                                        <PostMediaGallery
-                                            images={post.images}
-                                            videos={post.videos}
-                                            onOpenImage={openImagePreview}
-                                            onOpenVideo={openVideoPreview}
-                                        />
+                                        {(() => {
+                                            const isVid = (u = '') => u.toLowerCase().includes('/video/upload/') || /\.(mp4|webm|ogg|mov|m4v|avi|mkv)(\?|#|$)/i.test(u);
+                                            const rawImgs = Array.isArray(post.images) ? post.images.filter(Boolean) : [];
+                                            const postImages = rawImgs.filter(u => !isVid(u));
+                                            const postVideos = [...new Set([...(Array.isArray(post.videos) ? post.videos.filter(Boolean) : []), ...rawImgs.filter(u => isVid(u))])];
+                                            if (postImages.length === 0 && postVideos.length === 0) return null;
+                                            const displayedImgs = postImages.slice(0, 4);
+                                            const extraCount = postImages.length - displayedImgs.length;
+                                            return (
+                                                <div className="mt-4 space-y-3">
+                                                    {postImages.length === 1 && (
+                                                        <ImageMessageBubble
+                                                            imageUrl={postImages[0]}
+                                                            alt={post.title || 'Discussion photo'}
+                                                            onClick={() => openImagePreview(postImages, 0)}
+                                                            className="relative group max-w-xl"
+                                                            innerClassName="relative rounded-2xl overflow-hidden bg-gray-100 dark:bg-gray-900 cursor-pointer border border-gray-200/70 dark:border-gray-700/80 shadow-sm hover:shadow-md transition-all min-h-[180px] max-h-[420px] flex items-center justify-center"
+                                                            mediaClassName="w-full max-h-[420px] object-cover group-hover:scale-[1.01] transition-transform duration-300"
+                                                        >
+                                                            <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-sm text-white text-[11px] font-semibold opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 z-20 pointer-events-none">
+                                                                <FaExpand className="text-[10px]" /> View photo
+                                                            </div>
+                                                        </ImageMessageBubble>
+                                                    )}
+                                                    {postImages.length > 1 && (
+                                                        <div className={`grid gap-2 ${postImages.length === 2 ? 'grid-cols-2 max-w-2xl' : postImages.length === 3 ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-2 max-w-2xl'}`}>
+                                                            {displayedImgs.map((imgUrl, imgIdx) => {
+                                                                const showMoreOverlay = imgIdx === displayedImgs.length - 1 && extraCount > 0;
+                                                                return (
+                                                                    <ImageMessageBubble
+                                                                        key={imgIdx}
+                                                                        imageUrl={imgUrl}
+                                                                        alt={`${post.title || 'Discussion'} photo ${imgIdx + 1}`}
+                                                                        onClick={() => openImagePreview(postImages, imgIdx)}
+                                                                        className="relative group w-full"
+                                                                        innerClassName="relative w-full h-48 sm:h-56 rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-900 cursor-pointer border border-gray-200/70 dark:border-gray-700/80 shadow-sm hover:shadow-md transition-all flex items-center justify-center"
+                                                                        mediaClassName="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                                                    >
+                                                                        {showMoreOverlay ? (
+                                                                            <div className="absolute inset-0 bg-black/60 backdrop-blur-[1px] flex flex-col items-center justify-center text-white font-bold z-20 pointer-events-none">
+                                                                                <FaImages className="text-xl mb-1 opacity-90" />
+                                                                                <span className="text-lg">+{extraCount} more</span>
+                                                                            </div>
+                                                                        ) : (
+                                                                            <div className="absolute top-2.5 right-2.5 w-7 h-7 rounded-full bg-black/50 text-white opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center z-20 pointer-events-none">
+                                                                                <FaExpand className="text-[10px]" />
+                                                                            </div>
+                                                                        )}
+                                                                    </ImageMessageBubble>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    )}
+                                                    {postVideos.length > 0 && (
+                                                        <div className={`grid gap-3 ${postVideos.length === 1 ? 'grid-cols-1 max-w-xl' : 'grid-cols-1 sm:grid-cols-2'}`}>
+                                                            {postVideos.map((vidUrl, vidIdx) => (
+                                                                <VideoMessageBubble
+                                                                    key={vidIdx}
+                                                                    videoUrl={vidUrl}
+                                                                    onClick={() => openVideoPreview(postVideos, vidIdx)}
+                                                                    className="relative group w-full"
+                                                                    innerClassName="relative w-full aspect-video rounded-2xl overflow-hidden bg-black cursor-pointer border border-gray-200/70 dark:border-gray-700/80 shadow-md hover:shadow-lg transition-all flex items-center justify-center"
+                                                                    mediaClassName="w-full h-full object-cover"
+                                                                />
+                                                            ))}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })()}
 
                                         {/* Report Details (Admin View) */}
                                         {/* Comprehensive Report Summary (Admin View) */}

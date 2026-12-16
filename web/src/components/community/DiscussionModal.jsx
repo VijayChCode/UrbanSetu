@@ -8,6 +8,7 @@ import { toast } from 'react-toastify';
 import { uploadWithProgress, uploadVideoDirectToCloudinary } from '../../utils/csrf';
 import UrbanSetuSpinner from '../UrbanSetuSpinner';
 import VideoMessageBubble from '../VideoMessageBubble';
+import ImageMessageBubble from '../ImageMessageBubble';
 
 const MAX_IMAGES = 6;
 const MAX_VIDEOS = 2;
@@ -658,20 +659,22 @@ export default function DiscussionModal({
                         {currentImages.length > 0 && (
                             <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
                                 {currentImages.map((url, idx) => (
-                                    <div
-                                        key={idx}
-                                        className="relative group aspect-square rounded-xl overflow-hidden border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-900"
-                                    >
-                                        <img
-                                            src={url}
+                                    <div key={idx} className="relative">
+                                        <ImageMessageBubble
+                                            imageUrl={url}
                                             alt={`Upload ${idx + 1}`}
                                             onClick={() => onPreviewImage && onPreviewImage(currentImages, idx)}
-                                            className="w-full h-full object-cover cursor-pointer group-hover:scale-105 transition-transform duration-200"
+                                            className="relative group w-full"
+                                            innerClassName="relative w-full aspect-square rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-900 cursor-pointer border border-gray-200 dark:border-gray-700 shadow-sm hover:shadow-md transition-all flex items-center justify-center"
+                                            mediaClassName="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                                         />
                                         <button
                                             type="button"
-                                            onClick={() => removeImage(idx)}
-                                            className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-red-600/90 hover:bg-red-700 text-white flex items-center justify-center shadow-md opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                removeImage(idx);
+                                            }}
+                                            className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-red-600/95 hover:bg-red-700 text-white flex items-center justify-center shadow-md z-20"
                                             title="Remove photo"
                                         >
                                             <FaTimes className="text-[10px]" />

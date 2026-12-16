@@ -2,11 +2,25 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { FaImage } from 'react-icons/fa';
 import UrbanSetuSpinner from './UrbanSetuSpinner';
 
-const ImageMessageBubble = ({ imageUrl, alt = "Shared image", onClick }) => {
+const ImageMessageBubble = ({
+    imageUrl,
+    alt = "Shared image",
+    onClick,
+    className = 'mb-2 relative group max-w-full inline-block',
+    innerClassName = 'relative rounded-lg overflow-hidden bg-gray-800/40 dark:bg-gray-900/60 cursor-pointer shadow-md hover:shadow-lg transition-all min-w-[200px] min-h-[140px] flex items-center justify-center border border-white/10',
+    mediaClassName = 'max-w-full max-h-64 object-contain',
+    children
+}) => {
     const [isLoading, setIsLoading] = useState(true);
     const [hasError, setHasError] = useState(false);
     const [isLoaded, setIsLoaded] = useState(false);
     const [retryToken, setRetryToken] = useState(0);
+
+    useEffect(() => {
+        setIsLoaded(false);
+        setHasError(false);
+        setIsLoading(true);
+    }, [imageUrl]);
 
     const currentSrc = useMemo(() => {
         if (!imageUrl) return '';
@@ -44,9 +58,9 @@ const ImageMessageBubble = ({ imageUrl, alt = "Shared image", onClick }) => {
     }, [isLoaded, hasError, triggerRetry]);
 
     return (
-        <div className="mb-2 relative group max-w-full inline-block">
+        <div className={className}>
             <div
-                className="relative rounded-lg overflow-hidden bg-gray-800/40 dark:bg-gray-900/60 cursor-pointer shadow-md hover:shadow-lg transition-all min-w-[200px] min-h-[140px] flex items-center justify-center border border-white/10"
+                className={innerClassName}
                 onClick={onClick}
             >
                 {/* Loading State */}
@@ -59,7 +73,7 @@ const ImageMessageBubble = ({ imageUrl, alt = "Shared image", onClick }) => {
 
                 {/* Error State - Silent dark container with image icon, NO flickering external URLs! */}
                 {hasError && !isLoaded && (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center bg-gray-900/90 text-gray-400 p-4 text-center">
+                    <div className="absolute inset-0 flex flex-col items-center justify-center bg-gray-900/90 text-gray-400 p-4 text-center z-10">
                         <FaImage className="text-2xl mb-1 text-gray-500 opacity-60" />
                         <span className="text-[11px] text-gray-400/80 font-medium">Image Preview Unavailable</span>
                     </div>
@@ -71,7 +85,7 @@ const ImageMessageBubble = ({ imageUrl, alt = "Shared image", onClick }) => {
                         key={currentSrc}
                         src={currentSrc}
                         alt={alt}
-                        className={`max-w-full max-h-64 object-contain transition-opacity duration-300 ${isLoaded && !hasError ? 'opacity-100 group-hover:opacity-90' : 'opacity-0 absolute'}`}
+                        className={`${mediaClassName} transition-opacity duration-300 ${isLoaded && !hasError ? 'opacity-100 group-hover:opacity-90' : 'opacity-0 absolute'}`}
                         onLoad={() => {
                             setIsLoaded(true);
                             setIsLoading(false);
@@ -85,6 +99,7 @@ const ImageMessageBubble = ({ imageUrl, alt = "Shared image", onClick }) => {
                         }}
                     />
                 )}
+                {children}
             </div>
         </div>
     );
