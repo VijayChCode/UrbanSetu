@@ -337,9 +337,9 @@ export default function Community() {
 
     useEffect(() => {
         const delayDebounceFn = setTimeout(async () => {
-            if (searchTerm.length > 2) {
+            if (searchTerm.trim().length > 1) {
                 try {
-                    const res = await authenticatedFetch(`${import.meta.env.VITE_API_BASE_URL}/api/forum/search/suggestions?q=${searchTerm}`);
+                    const res = await authenticatedFetch(`${import.meta.env.VITE_API_BASE_URL}/api/forum/search/suggestions?q=${encodeURIComponent(searchTerm.trim())}`);
                     if (res.ok) {
                         const data = await res.json();
                         setSuggestions(data);
@@ -1547,10 +1547,10 @@ export default function Community() {
                             <FaSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm" />
                             <input
                                 type="text"
-                                placeholder="Search discussions by title or topic..."
+                                placeholder="Search discussions, #tags, or topics..."
                                 value={searchTerm}
                                 onChange={(e) => setSearchTerm(e.target.value)}
-                                onFocus={() => searchTerm.length > 2 && setShowSuggestions(true)}
+                                onFocus={() => searchTerm.trim().length > 1 && setShowSuggestions(true)}
                                 onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
                                 className="w-full pl-10 pr-8 py-2 rounded-xl border border-gray-200 dark:border-gray-700/80 bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-500/40 text-xs sm:text-sm transition-all"
                             />
@@ -1579,7 +1579,14 @@ export default function Community() {
                                             <div className="w-7 h-7 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center flex-shrink-0 group-hover:bg-blue-100 dark:group-hover:bg-blue-900/50 transition-colors">
                                                 <FaSearch className="text-gray-400 group-hover:text-blue-500 dark:text-gray-500 text-[10px]" />
                                             </div>
-                                            <span className="truncate font-semibold group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">{s.title}</span>
+                                            <div className="min-w-0 flex-1">
+                                                <span className="block truncate font-semibold group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">{s.title}</span>
+                                                {s.tags && s.tags.length > 0 && (
+                                                    <span className="block truncate text-[10px] text-blue-500 dark:text-blue-400 mt-0.5">
+                                                        {s.tags.slice(0, 3).map(t => `#${t}`).join(' ')}
+                                                    </span>
+                                                )}
+                                            </div>
                                         </div>
                                     ))}
                                 </div>

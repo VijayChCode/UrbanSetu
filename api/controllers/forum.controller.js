@@ -121,15 +121,23 @@ export const getPosts = async (req, res, next) => {
             if (city) andConditions.push({ 'location.city': { $regex: escapeRegex(city), $options: 'i' } });
             if (neighborhood) andConditions.push({ 'location.neighborhood': { $regex: escapeRegex(neighborhood), $options: 'i' } });
             if (req.query.searchTerm) {
-                const escapedSearch = escapeRegex(req.query.searchTerm);
-                andConditions.push({
-                    $or: [
-                        { title: { $regex: escapedSearch, $options: 'i' } },
-                        { content: { $regex: escapedSearch, $options: 'i' } },
-                        { tags: { $regex: escapedSearch, $options: 'i' } },
-                        { 'location.neighborhood': { $regex: escapedSearch, $options: 'i' } }
-                    ]
-                });
+                const rawSearch = req.query.searchTerm.trim();
+                const strippedHash = rawSearch.replace(/^#+/, '').trim();
+                const escapedSearch = escapeRegex(rawSearch);
+                const escapedTag = strippedHash ? escapeRegex(strippedHash) : escapedSearch;
+                const searchOr = [
+                    { title: { $regex: escapedSearch, $options: 'i' } },
+                    { content: { $regex: escapedSearch, $options: 'i' } },
+                    { tags: { $regex: escapedTag, $options: 'i' } },
+                    { 'location.neighborhood': { $regex: escapedSearch, $options: 'i' } }
+                ];
+                if (rawSearch.startsWith('#') && strippedHash) {
+                    searchOr.push(
+                        { title: { $regex: escapedTag, $options: 'i' } },
+                        { content: { $regex: escapedTag, $options: 'i' } }
+                    );
+                }
+                andConditions.push({ $or: searchOr });
             }
             if (category === 'Reported' || filterType === 'reported') {
                 andConditions.push({
@@ -1077,12 +1085,30 @@ export const reportReply = async (req, res, next) => {
 
 export const getSuggestions = async (req, res, next) => {
     try {
-        const { q } = req.query;
-        if (!q) return res.status(200).json([]);
+        const rawQ = (req.query.q || '').trim();
+        if (!rawQ) return res.status(200).json([]);
 
-        const posts = await ForumPost.find({
-            title: { $regex: escapeRegex(q), $options: 'i' }
-        }).select('title').limit(5);
+        const strippedHash = rawQ.replace(/^#+/, '').trim();
+        const escapedQ = escapeRegex(rawQ);
+        const escapedTag = strippedHash ? escapeRegex(strippedHash) : escapedQ;
+
+        const orConditions = [
+            { title: { $regex: escapedQ, $options: 'i' } },
+            { content: { $regex: escapedQ, $options: 'i' } },
+            { tags: { $regex: escapedTag, $options: 'i' } },
+            { 'location.neighborhood': { $regex: escapedQ, $options: 'i' } }
+        ];
+        if (rawQ.startsWith('#') && strippedHash) {
+            orConditions.push(
+                { title: { $regex: escapedTag, $options: 'i' } },
+                { content: { $regex: escapedTag, $options: 'i' } }
+            );
+        }
+
+        const posts = await ForumPost.find({ $or: orConditions })
+            .select('title tags')
+            .sort({ isPinned: -1, createdAt: -1 })
+            .limit(5);
 
         res.status(200).json(posts);
     } catch (error) {
