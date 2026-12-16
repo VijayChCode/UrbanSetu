@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useSelector } from 'react-redux';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { FaUsers, FaUser, FaMapMarkerAlt, FaBullhorn, FaShieldAlt, FaEnvelope, FaStore, FaComment, FaThumbsUp, FaThumbsDown, FaPlus, FaSearch, FaCalendarAlt, FaEllipsisH, FaTimes, FaImage, FaArrowRight, FaArrowLeft, FaLock, FaFlag, FaLeaf, FaCamera, FaTrash, FaCheckCircle, FaExclamationTriangle, FaCalendar, FaTimesCircle, FaEdit, FaSmile, FaFire, FaSpinner, FaFilter, FaSortAmountDown, FaThumbtack, FaRedo, FaImages, FaExpand } from 'react-icons/fa';
+import { FaUsers, FaUser, FaMapMarkerAlt, FaBullhorn, FaShieldAlt, FaEnvelope, FaStore, FaComment, FaThumbsUp, FaThumbsDown, FaPlus, FaSearch, FaCalendarAlt, FaEllipsisH, FaTimes, FaImage, FaArrowRight, FaArrowLeft, FaLock, FaFlag, FaLeaf, FaCamera, FaTrash, FaCheckCircle, FaExclamationTriangle, FaCalendar, FaTimesCircle, FaEdit, FaSmile, FaFire, FaSpinner, FaFilter, FaSortAmountDown, FaThumbtack, FaRedo, FaImages, FaExpand, FaInfoCircle } from 'react-icons/fa';
 import { Share2 } from 'lucide-react';
 import EmojiPicker from 'emoji-picker-react';
 import { toast } from 'react-toastify';
@@ -22,6 +22,7 @@ import VideoPreview from '../components/VideoPreview';
 import ImageMessageBubble from '../components/ImageMessageBubble';
 import VideoMessageBubble from '../components/VideoMessageBubble';
 import DiscussionModal from '../components/community/DiscussionModal';
+import CommunityInfoModal from '../components/community/CommunityInfoModal';
 
 export default function Community() {
     const { currentUser } = useSelector((state) => state.user);
@@ -75,6 +76,7 @@ export default function Community() {
     const openImagePreview = (images, initialIndex = 0) => setImagePreviewState({ isOpen: true, images, initialIndex });
     const openVideoPreview = (videos, initialIndex = 0) => setVideoPreviewState({ isOpen: true, videos, initialIndex });
     const [authModal, setAuthModal] = useState({ isOpen: false, action: 'like' });
+    const [showCommunityInfo, setShowCommunityInfo] = useState(false);
     const [activeReplyInput, setActiveReplyInput] = useState(null); // ID of comment or reply being replied to
     const [editingContent, setEditingContent] = useState({ type: null, id: null, content: '' });
     const [editingPost, setEditingPost] = useState(null); // State for editing main post content
@@ -1534,6 +1536,17 @@ export default function Community() {
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
+                            {/* Community Info Icon Button (before Your Posts) */}
+                            <button
+                                type="button"
+                                onClick={() => setShowCommunityInfo(true)}
+                                className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 border border-blue-200/80 dark:border-blue-800/70 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-all shrink-0"
+                                title="About Neighborhood Community Hub, rules & features"
+                                aria-label="Community Info & Rules"
+                            >
+                                <FaInfoCircle className="text-base" />
+                            </button>
+
                             {/* Your Posts Toggle Pill */}
                             {currentUser && (
                                 <button
@@ -2753,6 +2766,14 @@ export default function Community() {
                     isOpen={authModal.isOpen}
                     onClose={() => setAuthModal(prev => ({ ...prev, isOpen: false }))}
                     action={authModal.action}
+                />
+                <CommunityInfoModal
+                    isOpen={showCommunityInfo}
+                    onClose={() => setShowCommunityInfo(false)}
+                    onStartDiscussion={() => {
+                        if (!currentUser) return setAuthModal({ isOpen: true, action: 'post' });
+                        setShowCreateModal(true);
+                    }}
                 />
             </div>
         </div >

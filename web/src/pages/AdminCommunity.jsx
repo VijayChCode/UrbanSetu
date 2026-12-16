@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
     FaUsers, FaMapMarkerAlt, FaBullhorn, FaShieldAlt, FaEnvelope,
     FaStore, FaComment, FaThumbsUp, FaThumbsDown, FaPlus, FaSearch,
-    FaCalendarAlt, FaEllipsisH, FaTimes, FaImage, FaArrowRight, FaArrowLeft, FaLock, FaFlag, FaExclamationTriangle, FaEdit, FaSmile, FaUserTimes, FaFire, FaChevronDown, FaChevronUp, FaSpinner, FaFilter, FaSortAmountDown, FaRedo, FaFileAlt, FaImages, FaExpand
+    FaCalendarAlt, FaEllipsisH, FaTimes, FaImage, FaArrowRight, FaArrowLeft, FaLock, FaFlag, FaExclamationTriangle, FaEdit, FaSmile, FaUserTimes, FaFire, FaChevronDown, FaChevronUp, FaSpinner, FaFilter, FaSortAmountDown, FaRedo, FaFileAlt, FaImages, FaExpand, FaInfoCircle
 } from 'react-icons/fa';
 import { Share2 } from 'lucide-react';
 import EmojiPicker from 'emoji-picker-react';
@@ -23,6 +23,7 @@ import VideoPreview from '../components/VideoPreview';
 import ImageMessageBubble from '../components/ImageMessageBubble';
 import VideoMessageBubble from '../components/VideoMessageBubble';
 import DiscussionModal from '../components/community/DiscussionModal';
+import CommunityInfoModal from '../components/community/CommunityInfoModal';
 
 export default function AdminCommunity() {
     const { currentUser } = useSelector((state) => state.user);
@@ -82,6 +83,7 @@ export default function AdminCommunity() {
     const [videoPreviewState, setVideoPreviewState] = useState({ isOpen: false, videos: [], initialIndex: 0 });
     const openImagePreview = (images, initialIndex = 0) => setImagePreviewState({ isOpen: true, images, initialIndex });
     const openVideoPreview = (videos, initialIndex = 0) => setVideoPreviewState({ isOpen: true, videos, initialIndex });
+    const [showCommunityInfo, setShowCommunityInfo] = useState(false);
 
     // New state for suggestions
     const [suggestions, setSuggestions] = useState([]);
@@ -1559,19 +1561,32 @@ export default function AdminCommunity() {
                             })}
                         </div>
 
-                        <button
-                            onClick={() => {
-                                if (!currentUser) {
-                                    toast.error("Please sign in to post");
-                                    return navigate('/sign-in');
-                                }
-                                setShowCreateModal(true);
-                            }}
-                            className="flex items-center justify-center gap-2 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl text-xs sm:text-sm font-bold hover:shadow-lg hover:shadow-blue-500/25 active:scale-95 transition-all shrink-0"
-                        >
-                            <FaPlus className="text-xs" />
-                            <span>Start Discussion</span>
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                            {/* Community Info Icon Button (before Start Discussion) */}
+                            <button
+                                type="button"
+                                onClick={() => setShowCommunityInfo(true)}
+                                className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 border border-blue-200/80 dark:border-blue-800/70 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-all shrink-0"
+                                title="About Community Moderation, rules & features"
+                                aria-label="Community Info & Rules"
+                            >
+                                <FaInfoCircle className="text-base" />
+                            </button>
+
+                            <button
+                                onClick={() => {
+                                    if (!currentUser) {
+                                        toast.error("Please sign in to post");
+                                        return navigate('/sign-in');
+                                    }
+                                    setShowCreateModal(true);
+                                }}
+                                className="flex items-center justify-center gap-2 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl text-xs sm:text-sm font-bold hover:shadow-lg hover:shadow-blue-500/25 active:scale-95 transition-all shrink-0 flex-1 md:flex-none"
+                            >
+                                <FaPlus className="text-xs" />
+                                <span>Start Discussion</span>
+                            </button>
+                        </div>
                     </div>
 
                     {/* Row 2: Search, City Filter, Sort & Moderation Filters */}
@@ -2843,6 +2858,18 @@ export default function AdminCommunity() {
                 url={shareModal.url}
                 title={shareModal.title}
                 description={shareModal.description}
+            />
+            <CommunityInfoModal
+                isOpen={showCommunityInfo}
+                onClose={() => setShowCommunityInfo(false)}
+                isAdminView={true}
+                onStartDiscussion={() => {
+                    if (!currentUser) {
+                        toast.error("Please sign in to post");
+                        return navigate('/sign-in');
+                    }
+                    setShowCreateModal(true);
+                }}
             />
         </div>
     );

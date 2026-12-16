@@ -417,6 +417,7 @@ const CommunitySkeleton = ({ showActiveMembers = false }) => {
               )}
             </div>
             <div className="flex items-center gap-2 shrink-0">
+              <Shimmer className="h-10 w-10 rounded-xl shrink-0" delay={320} />
               {!showActiveMembers && <Shimmer className="h-10 flex-1 md:flex-none md:w-28 rounded-xl" delay={340} />}
               <div className="h-10 flex-1 md:flex-none md:w-32 rounded-xl bg-gradient-to-r from-blue-600/30 to-indigo-600/30 border border-blue-500/30 flex items-center justify-center px-4 shrink-0">
                 <Shimmer className="h-3.5 w-20 rounded" delay={360} />
