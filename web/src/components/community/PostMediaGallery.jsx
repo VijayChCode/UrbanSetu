@@ -78,23 +78,33 @@ export default function PostMediaGallery({ images = [], videos = [], onOpenImage
                     {cleanVideos.map((vidUrl, idx) => (
                         <div
                             key={idx}
-                            className="relative group rounded-2xl overflow-hidden border border-gray-200/70 dark:border-gray-700/80 bg-black aspect-video max-h-[360px]"
+                            onClick={() => onOpenVideo(cleanVideos, idx)}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    onOpenVideo(cleanVideos, idx);
+                                }
+                            }}
+                            className="relative group rounded-2xl overflow-hidden border border-gray-200/70 dark:border-gray-700/80 bg-black aspect-video max-h-[360px] cursor-pointer"
+                            title="Play in Video Viewer"
                         >
                             <video
                                 src={vidUrl}
-                                controls
-                                preload="metadata"
+                                muted
                                 playsInline
-                                className="w-full h-full object-contain"
+                                preload="metadata"
+                                className="w-full h-full object-contain pointer-events-none"
                             />
-                            <button
-                                type="button"
-                                onClick={() => onOpenVideo(cleanVideos, idx)}
-                                className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-black/65 hover:bg-black/85 text-white text-[11px] font-semibold flex items-center gap-1.5 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity z-10 border border-white/15"
-                                title="Open in Video Player"
-                            >
-                                <FaPlay className="text-[9px]" /> Theater View
-                            </button>
+                            <div className="absolute inset-0 bg-black/30 group-hover:bg-black/45 transition-colors flex items-center justify-center">
+                                <div className="w-14 h-14 rounded-full bg-white/25 backdrop-blur-sm border border-white/30 flex items-center justify-center group-hover:scale-110 transition-transform shadow-xl">
+                                    <FaPlay className="text-white text-lg ml-1" />
+                                </div>
+                            </div>
+                            <div className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-sm text-white text-[11px] font-semibold flex items-center gap-1.5 border border-white/15">
+                                <FaExpand className="text-[9px]" /> Video Player
+                            </div>
                         </div>
                     ))}
                 </div>

@@ -22,7 +22,7 @@ const resolveMentionHref = (listingId) => {
 const withMentions = (content) =>
     content.replace(/@\[([^\]]+)\]\(([^)]+)\)/g, (_, name, id) => `[@${name}](${resolveMentionHref(id)})`);
 
-export default function CommunityMarkdown({ content, variant = 'post', className = '' }) {
+export default function CommunityMarkdown({ content, variant = 'post', className = '', onImageClick }) {
     if (!content) return null;
 
     const sizeClass = variant === 'comment' ? 'prose-sm' : 'prose-sm sm:prose-base';
@@ -55,7 +55,20 @@ export default function CommunityMarkdown({ content, variant = 'post', className
                                 {children}
                             </a>
                         );
-                    }
+                    },
+                    img: ({ src, alt }) => (
+                        <img
+                            src={src}
+                            alt={alt || 'Community image'}
+                            onClick={(e) => {
+                                if (onImageClick && src) {
+                                    e.stopPropagation();
+                                    onImageClick([src], 0);
+                                }
+                            }}
+                            className={`rounded-xl max-h-96 object-contain ${onImageClick ? 'cursor-pointer hover:opacity-95 transition-opacity' : ''}`}
+                        />
+                    )
                 }}
             >
                 {withMentions(content)}

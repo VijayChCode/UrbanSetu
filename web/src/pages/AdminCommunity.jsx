@@ -1869,7 +1869,7 @@ export default function AdminCommunity() {
                                     {/* Post Content */}
                                     <div className="mb-6 pl-2 border-l-4 border-gray-100 dark:border-gray-700 hover:border-blue-100 dark:hover:border-blue-900 transition-colors">
                                         <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-2 leading-tight">{post.title}</h2>
-                                        <CommunityMarkdown content={post.content} />
+                                        <CommunityMarkdown content={post.content} onImageClick={openImagePreview} />
                                         {post.isEdited && <span className="text-[10px] text-gray-400 dark:text-gray-500 italic font-normal ml-2">(edited)</span>}
 
                                         {post.tags && post.tags.length > 0 && (
@@ -2744,6 +2744,7 @@ export default function AdminCommunity() {
                     onClose={() => setImagePreviewState({ isOpen: false, images: [], initialIndex: 0 })}
                     images={imagePreviewState.images}
                     initialIndex={imagePreviewState.initialIndex}
+                    metadata={{ addedFrom: 'community' }}
                 />
             )}
             {videoPreviewState.isOpen && (
