@@ -17,6 +17,10 @@ import { authenticatedFetch } from '../utils/auth';
 import UrbanSetuSpinner from '../components/UrbanSetuSpinner';
 import GuestSignInModal from '../components/GuestSignInModal';
 import CommunityMarkdown from '../components/CommunityMarkdown';
+import ImagePreview from '../components/ImagePreview';
+import VideoPreview from '../components/VideoPreview';
+import DiscussionModal from '../components/community/DiscussionModal';
+import PostMediaGallery from '../components/community/PostMediaGallery';
 
 export default function Community() {
     const { currentUser } = useSelector((state) => state.user);
@@ -65,6 +69,10 @@ export default function Community() {
     });
     const [reportModal, setReportModal] = useState({ isOpen: false, type: 'post', id: null, commentId: null, replyId: null });
     const [shareModal, setShareModal] = useState({ isOpen: false, url: '', title: '', description: '' });
+    const [imagePreviewState, setImagePreviewState] = useState({ isOpen: false, images: [], initialIndex: 0 });
+    const [videoPreviewState, setVideoPreviewState] = useState({ isOpen: false, videos: [], initialIndex: 0 });
+    const openImagePreview = (images, initialIndex = 0) => setImagePreviewState({ isOpen: true, images, initialIndex });
+    const openVideoPreview = (videos, initialIndex = 0) => setVideoPreviewState({ isOpen: true, videos, initialIndex });
     const [authModal, setAuthModal] = useState({ isOpen: false, action: 'like' });
     const [activeReplyInput, setActiveReplyInput] = useState(null); // ID of comment or reply being replied to
     const [editingContent, setEditingContent] = useState({ type: null, id: null, content: '' });
@@ -155,9 +163,9 @@ export default function Community() {
         ? `${activePost.category}, ${activePost.location?.city || ''}, community post, UrbanSetu forum`
         : "real estate community hub, neighborhood forum, property discussion group, UrbanSetu community";
 
-    const seoImage = activePost?.imageUrls && activePost.imageUrls.length > 0 
-        ? activePost.imageUrls[0] 
-        : null;
+    const seoImage = (activePost?.images && activePost.images.length > 0)
+        ? activePost.images[0]
+        : (activePost?.imageUrls && activePost.imageUrls.length > 0 ? activePost.imageUrls[0] : null);
 
     const activePostSchema = activePost ? {
         "@context": "https://schema.org",
@@ -200,15 +208,19 @@ export default function Community() {
         }
     };
     // Create Post State
-    const [newPost, setNewPost] = useState({
+    const emptyPostState = {
         title: '',
         content: '',
         category: 'General',
         location: {
             city: '',
             neighborhood: ''
-        }
-    });
+        },
+        images: [],
+        videos: [],
+        tags: []
+    };
+    const [newPost, setNewPost] = useState(emptyPostState);
     const [suggestions, setSuggestions] = useState([]);
     const [showSuggestions, setShowSuggestions] = useState(false);
 
@@ -923,7 +935,7 @@ export default function Community() {
 
             toast.success('Post created successfully!');
             setShowCreateModal(false);
-            setNewPost({ title: '', content: '', category: 'General', location: { city: '', neighborhood: '' } });
+            setNewPost(emptyPostState);
             fetchPosts(); // Refresh feed
             fetchStats(); // Update stats
         } catch (error) {
@@ -943,7 +955,10 @@ export default function Community() {
             location: {
                 city: post.location?.city || '',
                 neighborhood: post.location?.neighborhood || ''
-            }
+            },
+            images: Array.isArray(post.images) ? post.images : [],
+            videos: Array.isArray(post.videos) ? post.videos : [],
+            tags: Array.isArray(post.tags) ? post.tags : []
         });
         setShowCreateModal(true);
     };
@@ -952,15 +967,7 @@ export default function Community() {
         if (isPosting) return;
         setShowCreateModal(false);
         setEditingPost(null);
-        setNewPost({
-            title: '',
-            content: '',
-            category: 'General',
-            location: {
-                city: '',
-                neighborhood: ''
-            }
-        });
+        setNewPost(emptyPostState);
         setShowEmojiPicker({ show: false, type: null, id: null });
     };
 
@@ -1631,7 +1638,7 @@ export default function Community() {
                                 >
                                     <option value="all">Filter: All Discussions</option>
                                     <option value="pinned">Filter: Pinned Only</option>
-                                    <option value="media">Filter: With Photos</option>
+                                    <option value="media">Filter: With Media</option>
                                     <option value="unanswered">Filter: Unanswered</option>
                                 </select>
                             </div>
@@ -1777,9 +1784,10 @@ export default function Community() {
                                                         <FaCalendarAlt className="text-gray-400" />
                                                         {new Date(post.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
                                                     </span>
-                                                    {post.location?.city && (
+                                                    {(post.location?.city || post.location?.neighborhood) && (
                                                         <span className="flex items-center gap-1 bg-gray-50 dark:bg-gray-800 px-2 py-0.5 rounded-full border border-gray-100 dark:border-gray-700">
-                                                            <FaMapMarkerAlt className="text-red-400" /> {post.location.city}
+                                                            <FaMapMarkerAlt className="text-red-400" />
+                                                            {[post.location?.neighborhood, post.location?.city].filter(Boolean).join(', ')}
                                                         </span>
                                                     )}
                                                 </div>
@@ -1838,6 +1846,28 @@ export default function Community() {
                                         <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-2 leading-tight">{post.title}</h2>
                                         <CommunityMarkdown content={post.content} />
                                         {post.isEdited && <span className="text-[10px] text-gray-400 italic font-normal ml-2">(edited)</span>}
+
+                                        {post.tags && post.tags.length > 0 && (
+                                            <div className="flex flex-wrap gap-1.5 mt-3">
+                                                {post.tags.map((tag, tagIdx) => (
+                                                    <button
+                                                        key={tagIdx}
+                                                        type="button"
+                                                        onClick={() => setSearchTerm(tag)}
+                                                        className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300 border border-blue-100 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors"
+                                                    >
+                                                        #{tag}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        )}
+
+                                        <PostMediaGallery
+                                            images={post.images}
+                                            videos={post.videos}
+                                            onOpenImage={openImagePreview}
+                                            onOpenVideo={openVideoPreview}
+                                        />
                                     </div>
 
                                     {/* Post Actions */}
@@ -2583,131 +2613,41 @@ export default function Community() {
                     </div>
                 </div>
 
-                {/* Create Post Modal */}
-                {
-                    showCreateModal && (
-                        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-                            <div className="bg-white dark:bg-gray-900 rounded-2xl w-full max-w-lg p-6 animate-in fade-in zoom-in duration-200 shadow-2xl transition-colors duration-300">
-                                <div className="flex justify-between items-center mb-6">
-                                    <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
-                                        {editingPost ? 'Edit Discussion' : 'Start a Discussion'}
-                                    </h2>
-                                </div>
-
-                                <form onSubmit={(e) => editingPost ? handleUpdatePost(e, editingPost._id) : handleCreatePost(e)} className="space-y-4">
-                                    <div>
-                                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Title</label>
-                                        <input
-                                            type="text"
-                                            value={newPost.title}
-                                            onChange={(e) => setNewPost({ ...newPost, title: e.target.value })}
-                                            className="w-full px-4 py-2 border border-gray-300 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
-                                            placeholder="What's on your mind?"
-                                            required
-                                        />
-                                    </div>
-
-                                    <div className="grid grid-cols-2 gap-4">
-                                        <div>
-                                            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Category</label>
-                                            <select
-                                                value={newPost.category}
-                                                onChange={(e) => setNewPost({ ...newPost, category: e.target.value })}
-                                                className="w-full px-4 py-2 border border-gray-300 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
-                                            >
-                                                {categories.filter(c => c.id !== 'All').map(cat => (
-                                                    <option key={cat.id} value={cat.id}>{cat.label}</option>
-                                                ))}
-                                            </select>
-                                        </div>
-                                        <div>
-                                            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">City</label>
-                                            <input
-                                                type="text"
-                                                value={newPost.location.city}
-                                                onChange={(e) => setNewPost({ ...newPost, location: { ...newPost.location, city: e.target.value } })}
-                                                className="w-full px-4 py-2 border border-gray-300 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
-                                                placeholder="e.g. Mumbai"
-                                            />
-                                        </div>
-                                    </div>
-
-                                    <div className="relative">
-                                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Content</label>
-                                        {showMentionSuggestions.show && showMentionSuggestions.type === 'post' && renderMentionsPanel()}
-                                        <textarea
-                                            value={newPost.content}
-                                            onChange={(e) => handleInputChange(e, 'post')}
-                                            className="w-full px-4 py-2 border border-gray-300 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none h-32 resize-none bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
-                                            placeholder="Share details... Use @ to mention property"
-                                            required
-                                        />
-                                        <button
-                                            type="button"
-                                            onClick={() => setShowEmojiPicker(prev => ({
-                                                show: prev.type === 'post' ? !prev.show : true,
-                                                type: 'post',
-                                                id: 'new-post'
-                                            }))}
-                                            className="absolute right-2 bottom-2 p-1.5 text-gray-400 hover:text-blue-500 hover:bg-blue-50 rounded-full transition-all"
-                                            title="Add Emoji"
-                                        >
-                                            <FaSmile className="text-lg" />
-                                        </button>
-                                        {showEmojiPicker.show && showEmojiPicker.type === 'post' && (
-                                            <div className="absolute bottom-full right-0 z-[100] mb-2 shadow-xl animate-fade-in bg-white rounded-lg">
-                                                <div className="flex justify-between items-center bg-gray-50 px-3 py-2 border-b border-gray-100 rounded-t-lg">
-                                                    <span className="text-xs font-semibold text-gray-500">Pick an emoji</span>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setShowEmojiPicker({ show: false, type: null, id: null })}
-                                                        className="text-gray-400 hover:text-red-500 transition-colors"
-                                                    >
-                                                        <FaTimes size={12} />
-                                                    </button>
-                                                </div>
-                                                <EmojiPicker
-                                                    onEmojiClick={(emojiData) => handleEmojiClick(emojiData, 'post', 'new-post')}
-                                                    width={300}
-                                                    height={350}
-                                                    theme={document.documentElement.classList.contains('dark') ? 'dark' : 'light'}
-                                                    searchDisabled={false}
-                                                    skinTonesDisabled
-                                                    previewConfig={{ showPreview: false }}
-                                                />
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    <div className="flex justify-end pt-4">
-                                        <button
-                                            type="button"
-                                            onClick={handleCloseModal}
-                                            disabled={isPosting}
-                                            className="px-6 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg mr-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                                        >
-                                            Cancel
-                                        </button>
-                                        <button
-                                            type="submit"
-                                            disabled={isPosting}
-                                            className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 shadow-md transition-colors disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2 min-w-[140px]"
-                                        >
-                                            {isPosting ? (
-                                                <>
-                                                    <UrbanSetuSpinner size="sm" isBright={true} />
-                                                    <span>{editingPost ? 'Saving...' : 'Posting...'}</span>
-                                                </>
-                                            ) : (
-                                                editingPost ? 'Save Changes' : 'Post Discussion'
-                                            )}
-                                        </button>
-                                    </div>
-                                </form>
-                            </div>
-                        </div>
-                    )
-                }
+                {/* Create / Edit Discussion Modal */}
+                <DiscussionModal
+                    isOpen={showCreateModal}
+                    editingPost={editingPost}
+                    newPost={newPost}
+                    setNewPost={setNewPost}
+                    categories={categories}
+                    isPosting={isPosting}
+                    onClose={handleCloseModal}
+                    onSubmit={(e) => editingPost ? handleUpdatePost(e, editingPost._id) : handleCreatePost(e)}
+                    handleInputChange={handleInputChange}
+                    showMentionSuggestions={showMentionSuggestions}
+                    renderMentionsPanel={renderMentionsPanel}
+                    showEmojiPicker={showEmojiPicker}
+                    setShowEmojiPicker={setShowEmojiPicker}
+                    handleEmojiClick={handleEmojiClick}
+                    onPreviewImage={openImagePreview}
+                    onPreviewVideo={openVideoPreview}
+                />
+                {imagePreviewState.isOpen && (
+                    <ImagePreview
+                        isOpen={imagePreviewState.isOpen}
+                        onClose={() => setImagePreviewState({ isOpen: false, images: [], initialIndex: 0 })}
+                        images={imagePreviewState.images}
+                        initialIndex={imagePreviewState.initialIndex}
+                    />
+                )}
+                {videoPreviewState.isOpen && (
+                    <VideoPreview
+                        isOpen={videoPreviewState.isOpen}
+                        onClose={() => setVideoPreviewState({ isOpen: false, videos: [], initialIndex: 0 })}
+                        videos={videoPreviewState.videos}
+                        initialIndex={videoPreviewState.initialIndex}
+                    />
+                )}
                 {/* Confirmation Modal */}
                 <ConfirmationModal
                     isOpen={confirmModal.isOpen}

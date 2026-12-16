@@ -89,6 +89,13 @@ const forumPostSchema = new mongoose.Schema({
     images: [{
         type: String // URLs
     }],
+    videos: [{
+        type: String // Cloudinary URLs
+    }],
+    tags: [{
+        type: String,
+        trim: true
+    }],
     likes: [{
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User'

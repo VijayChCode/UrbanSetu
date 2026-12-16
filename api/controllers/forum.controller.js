@@ -49,9 +49,21 @@ const processPostPrivacy = (post) => {
     return p;
 };
 
+const sanitizeMediaList = (list, maxCount) => (
+    Array.isArray(list)
+        ? list.map(u => (typeof u === 'string' ? u.trim() : '')).filter(Boolean).slice(0, maxCount)
+        : []
+);
+
+const sanitizeTags = (tags) => (
+    Array.isArray(tags)
+        ? [...new Set(tags.map(t => (typeof t === 'string' ? t.trim().replace(/^#+/, '') : '')).filter(Boolean))].slice(0, 6)
+        : []
+);
+
 export const createPost = async (req, res, next) => {
     try {
-        const { title, content, category, location, images } = req.body;
+        const { title, content, category, location, images, videos, tags } = req.body;
 
         const newPost = new ForumPost({
             author: req.user.id,
@@ -59,7 +71,9 @@ export const createPost = async (req, res, next) => {
             content,
             category,
             location,
-            images
+            images: sanitizeMediaList(images, 6),
+            videos: sanitizeMediaList(videos, 2),
+            tags: sanitizeTags(tags)
         });
 
         const savedPost = await newPost.save();
@@ -111,7 +125,9 @@ export const getPosts = async (req, res, next) => {
                 andConditions.push({
                     $or: [
                         { title: { $regex: escapedSearch, $options: 'i' } },
-                        { content: { $regex: escapedSearch, $options: 'i' } }
+                        { content: { $regex: escapedSearch, $options: 'i' } },
+                        { tags: { $regex: escapedSearch, $options: 'i' } },
+                        { 'location.neighborhood': { $regex: escapedSearch, $options: 'i' } }
                     ]
                 });
             }
@@ -140,6 +156,7 @@ export const getPosts = async (req, res, next) => {
                 andConditions.push({
                     $or: [
                         { images: { $exists: true, $not: { $size: 0 } } },
+                        { videos: { $exists: true, $not: { $size: 0 } } },
                         { imageUrls: { $exists: true, $not: { $size: 0 } } }
                     ]
                 });
@@ -1086,15 +1103,25 @@ export const updatePost = async (req, res, next) => {
             return next(errorHandler(403, 'You are not allowed to update this post'));
         }
 
-        const { title, content, category, location } = req.body;
-        const isChanged = (title && title !== post.title) || 
+        const { title, content, category, location, images, videos, tags } = req.body;
+        const cleanImages = images !== undefined ? sanitizeMediaList(images, 6) : undefined;
+        const cleanVideos = videos !== undefined ? sanitizeMediaList(videos, 2) : undefined;
+        const cleanTags = tags !== undefined ? sanitizeTags(tags) : undefined;
+
+        const isChanged = (title && title !== post.title) ||
                           (content && content !== post.content) ||
                           (category && category !== post.category) ||
-                          (location && JSON.stringify(location) !== JSON.stringify(post.location));
+                          (location && JSON.stringify(location) !== JSON.stringify(post.location)) ||
+                          (cleanImages !== undefined && JSON.stringify(cleanImages) !== JSON.stringify(post.images || [])) ||
+                          (cleanVideos !== undefined && JSON.stringify(cleanVideos) !== JSON.stringify(post.videos || [])) ||
+                          (cleanTags !== undefined && JSON.stringify(cleanTags) !== JSON.stringify(post.tags || []));
         if (title) post.title = title;
         if (content) post.content = content;
         if (category) post.category = category;
         if (location) post.location = location;
+        if (cleanImages !== undefined) post.images = cleanImages;
+        if (cleanVideos !== undefined) post.videos = cleanVideos;
+        if (cleanTags !== undefined) post.tags = cleanTags;
         if (isChanged) post.isEdited = true;
 
         await post.save();
