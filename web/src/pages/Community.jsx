@@ -1402,22 +1402,26 @@ export default function Community() {
                                 </span>
                             )}
                         </div>
-                        <div className="grid grid-cols-2 gap-2.5 flex-1">
-                            <div className="flex flex-col justify-between bg-green-50/80 dark:bg-green-900/20 p-3 rounded-xl border border-green-100 dark:border-green-800/60">
-                                <div className="flex items-center gap-2 text-green-600 dark:text-green-300 mb-1">
-                                    <FaComment className="text-xs shrink-0" />
-                                    <span className="text-[11px] font-semibold text-gray-700 dark:text-gray-300 leading-tight">Daily Posts</span>
+                        <div className="flex flex-col gap-2.5">
+                            <div className="flex items-center justify-between bg-green-50/80 dark:bg-green-900/20 px-3.5 py-3 rounded-xl border border-green-100 dark:border-green-800/60">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                    <div className="w-8 h-8 rounded-lg bg-green-100 dark:bg-green-800/70 flex items-center justify-center text-green-600 dark:text-green-300 shrink-0">
+                                        <FaComment className="text-xs" />
+                                    </div>
+                                    <span className="text-xs sm:text-sm font-semibold text-gray-700 dark:text-gray-200 truncate">Daily Posts</span>
                                 </div>
-                                <span className="font-extrabold text-gray-900 dark:text-white text-xl">
+                                <span className="font-extrabold text-gray-900 dark:text-white text-lg sm:text-xl tabular-nums shrink-0 ml-2">
                                     {statsError || stats.dailyPosts === null ? 'N/A' : stats.dailyPosts}
                                 </span>
                             </div>
-                            <div className="flex flex-col justify-between bg-purple-50/80 dark:bg-purple-900/20 p-3 rounded-xl border border-purple-100 dark:border-purple-800/60">
-                                <div className="flex items-center gap-2 text-purple-600 dark:text-purple-300 mb-1">
-                                    <FaCalendarAlt className="text-xs shrink-0" />
-                                    <span className="text-[11px] font-semibold text-gray-700 dark:text-gray-300 leading-tight">Events This Week</span>
+                            <div className="flex items-center justify-between bg-purple-50/80 dark:bg-purple-900/20 px-3.5 py-3 rounded-xl border border-purple-100 dark:border-purple-800/60">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                    <div className="w-8 h-8 rounded-lg bg-purple-100 dark:bg-purple-800/70 flex items-center justify-center text-purple-600 dark:text-purple-300 shrink-0">
+                                        <FaCalendarAlt className="text-xs" />
+                                    </div>
+                                    <span className="text-xs sm:text-sm font-semibold text-gray-700 dark:text-gray-200 truncate">Events This Week</span>
                                 </div>
-                                <span className="font-extrabold text-gray-900 dark:text-white text-xl">
+                                <span className="font-extrabold text-gray-900 dark:text-white text-lg sm:text-xl tabular-nums shrink-0 ml-2">
                                     {statsError || stats.eventsThisWeek === null ? 'N/A' : stats.eventsThisWeek}
                                 </span>
                             </div>
@@ -1528,16 +1532,34 @@ export default function Community() {
                             })}
                         </div>
 
-                        <button
-                            onClick={() => {
-                                if (!currentUser) return setAuthModal({ isOpen: true, action: 'post' });
-                                setShowCreateModal(true);
-                            }}
-                            className="flex items-center justify-center gap-2 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl text-xs sm:text-sm font-bold hover:shadow-lg hover:shadow-blue-500/25 active:scale-95 transition-all shrink-0"
-                        >
-                            <FaPlus className="text-xs" />
-                            <span>New Post</span>
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                            {/* Your Posts Toggle Pill */}
+                            {currentUser && (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowMyPosts(!showMyPosts)}
+                                    className={`inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 border whitespace-nowrap flex-1 md:flex-none ${
+                                        showMyPosts
+                                            ? 'bg-indigo-600 border-indigo-600 text-white shadow-md shadow-indigo-500/25'
+                                            : 'bg-gray-50 dark:bg-gray-800/80 text-gray-700 dark:text-gray-200 border-gray-200 dark:border-gray-700/80 hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-400'
+                                    }`}
+                                >
+                                    <FaUser className="text-xs" />
+                                    <span>Your Posts</span>
+                                </button>
+                            )}
+
+                            <button
+                                onClick={() => {
+                                    if (!currentUser) return setAuthModal({ isOpen: true, action: 'post' });
+                                    setShowCreateModal(true);
+                                }}
+                                className="flex items-center justify-center gap-2 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl text-xs sm:text-sm font-bold hover:shadow-lg hover:shadow-blue-500/25 active:scale-95 transition-all shrink-0 flex-1 md:flex-none"
+                            >
+                                <FaPlus className="text-xs" />
+                                <span>New Post</span>
+                            </button>
+                        </div>
                     </div>
 
                     {/* Row 2: Search, City Filter, Sort & Discussion Filters */}
@@ -1649,22 +1671,6 @@ export default function Community() {
                                     <option value="unanswered">Filter: Unanswered</option>
                                 </select>
                             </div>
-
-                            {/* Your Posts Toggle Pill */}
-                            {currentUser && (
-                                <button
-                                    type="button"
-                                    onClick={() => setShowMyPosts(!showMyPosts)}
-                                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 border whitespace-nowrap ${
-                                        showMyPosts
-                                            ? 'bg-indigo-600 border-indigo-600 text-white shadow-md shadow-indigo-500/25'
-                                            : 'bg-gray-50 dark:bg-gray-950 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-700/80 hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-400'
-                                    }`}
-                                >
-                                    <FaUser className="text-[11px]" />
-                                    <span>Your Posts</span>
-                                </button>
-                            )}
 
                             {/* Clear Filters Button */}
                             {hasActiveFilters && (

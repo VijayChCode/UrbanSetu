@@ -282,40 +282,55 @@ const CommunitySkeleton = ({ showActiveMembers = false }) => {
               </span>
               <Shimmer className="h-4 w-10 rounded-full" delay={180} />
             </div>
-            <div className="grid grid-cols-2 gap-2.5 flex-1">
-              {showActiveMembers && (
-                <>
-                  <CompactStatTileSkeleton
-                    label="Total Posts"
-                    icon="📝"
-                    accentColor="#6366f1"
-                    bgTint="bg-indigo-50/70 dark:bg-indigo-900/20 border-indigo-100 dark:border-indigo-800/60"
-                    delay={200}
-                  />
-                  <CompactStatTileSkeleton
-                    label="Active Members"
-                    icon="👥"
-                    accentColor="#3b82f6"
-                    bgTint="bg-blue-50/70 dark:bg-blue-900/20 border-blue-100 dark:border-blue-800/60"
-                    delay={240}
-                  />
-                </>
-              )}
-              <CompactStatTileSkeleton
-                label="Daily Posts"
-                icon="💬"
-                accentColor="#10b981"
-                bgTint="bg-green-50/70 dark:bg-green-900/20 border-green-100 dark:border-green-800/60"
-                delay={280}
-              />
-              <CompactStatTileSkeleton
-                label="Events This Week"
-                icon="📅"
-                accentColor="#8b5cf6"
-                bgTint="bg-purple-50/70 dark:bg-purple-900/20 border-purple-100 dark:border-purple-800/60"
-                delay={320}
-              />
-            </div>
+            {showActiveMembers ? (
+              <div className="grid grid-cols-2 gap-2.5 flex-1">
+                <CompactStatTileSkeleton
+                  label="Total Posts"
+                  icon="📝"
+                  accentColor="#6366f1"
+                  bgTint="bg-indigo-50/70 dark:bg-indigo-900/20 border-indigo-100 dark:border-indigo-800/60"
+                  delay={200}
+                />
+                <CompactStatTileSkeleton
+                  label="Active Members"
+                  icon="👥"
+                  accentColor="#3b82f6"
+                  bgTint="bg-blue-50/70 dark:bg-blue-900/20 border-blue-100 dark:border-blue-800/60"
+                  delay={240}
+                />
+                <CompactStatTileSkeleton
+                  label="Daily Posts"
+                  icon="💬"
+                  accentColor="#10b981"
+                  bgTint="bg-green-50/70 dark:bg-green-900/20 border-green-100 dark:border-green-800/60"
+                  delay={280}
+                />
+                <CompactStatTileSkeleton
+                  label="Events This Week"
+                  icon="📅"
+                  accentColor="#8b5cf6"
+                  bgTint="bg-purple-50/70 dark:bg-purple-900/20 border-purple-100 dark:border-purple-800/60"
+                  delay={320}
+                />
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2.5">
+                <div className="flex items-center justify-between bg-green-50/70 dark:bg-green-900/20 px-3.5 py-3 rounded-xl border border-green-100 dark:border-green-800/60">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-green-500/15 text-green-600 flex items-center justify-center text-xs">💬</div>
+                    <span className="text-xs sm:text-sm font-semibold text-gray-600 dark:text-gray-300">Daily Posts</span>
+                  </div>
+                  <Shimmer className="h-6 w-10 rounded-md" delay={260} />
+                </div>
+                <div className="flex items-center justify-between bg-purple-50/70 dark:bg-purple-900/20 px-3.5 py-3 rounded-xl border border-purple-100 dark:border-purple-800/60">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-purple-500/15 text-purple-600 flex items-center justify-center text-xs">📅</div>
+                    <span className="text-xs sm:text-sm font-semibold text-gray-600 dark:text-gray-300">Events This Week</span>
+                  </div>
+                  <Shimmer className="h-6 w-10 rounded-md" delay={320} />
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Trending Topics Card */}
@@ -401,8 +416,11 @@ const CommunitySkeleton = ({ showActiveMembers = false }) => {
                 </div>
               )}
             </div>
-            <div className="h-10 w-full md:w-36 rounded-xl bg-gradient-to-r from-blue-600/30 to-indigo-600/30 border border-blue-500/30 flex items-center justify-center px-4 shrink-0">
-              <Shimmer className="h-3.5 w-20 rounded" delay={360} />
+            <div className="flex items-center gap-2 shrink-0">
+              {!showActiveMembers && <Shimmer className="h-10 flex-1 md:flex-none md:w-28 rounded-xl" delay={340} />}
+              <div className="h-10 flex-1 md:flex-none md:w-32 rounded-xl bg-gradient-to-r from-blue-600/30 to-indigo-600/30 border border-blue-500/30 flex items-center justify-center px-4 shrink-0">
+                <Shimmer className="h-3.5 w-20 rounded" delay={360} />
+              </div>
             </div>
           </div>
 
@@ -416,7 +434,6 @@ const CommunitySkeleton = ({ showActiveMembers = false }) => {
               <Shimmer className="h-9 w-40 rounded-xl" delay={410} />
               <Shimmer className="h-9 w-36 rounded-xl" delay={440} />
               <Shimmer className="h-9 w-40 rounded-xl" delay={470} />
-              {!showActiveMembers && <Shimmer className="h-9 w-28 rounded-xl" delay={500} />}
             </div>
           </div>
         </div>
