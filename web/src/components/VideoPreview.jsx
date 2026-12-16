@@ -193,6 +193,8 @@ const VideoPreview = ({
   const [previewPos, setPreviewPos] = useState(0);
   const [showPreview, setShowPreview] = useState(false);
   const [isPreviewLoading, setIsPreviewLoading] = useState(true);
+  const [previewImgError, setPreviewImgError] = useState(false);
+  const [previewVideoError, setPreviewVideoError] = useState(false);
   const previewVideoRef = useRef(null);
   const abortControllerRef = useRef(null);
   const savedTimeRef = useRef(0);
@@ -421,6 +423,8 @@ const VideoPreview = ({
       setIsOffline(!navigator.onLine);
       setIsOnlineRecently(false);
       setIsManualRetrying(false);
+      setPreviewImgError(false);
+      setPreviewVideoError(false);
     } else {
       document.body.style.overflow = '';
       hasSwitchedVideoRef.current = false;
@@ -915,6 +919,8 @@ const VideoPreview = ({
     const handleOnline = () => {
       setIsOffline(false);
       setIsOnlineRecently(true);
+      setPreviewImgError(false);
+      setPreviewVideoError(false);
       setTimeout(() => setIsOnlineRecently(false), 4000);
 
       if (isOpen) {
@@ -2656,7 +2662,7 @@ const VideoPreview = ({
               const url = await getOrFetchShareUrl();
               if (url) {
                 const shareWithTime = new URL(url, window.location.origin);
-                shareWithTime.searchParams.set('t', String(time));
+                shareWithTime.searchParams.set('t', `${time}s`);
                 copyToClipboard(shareWithTime.toString(), `Shareable URL copied at ${time}s!`, "urlAtTime");
               } else {
                 toast.error("Failed to generate share link. Please check your network connection.");
@@ -3373,9 +3379,14 @@ const VideoPreview = ({
                 if (hasError || isLoading || !duration) return;
                 setShowControls(true);
                 const rect = e.currentTarget.getBoundingClientRect();
-                const pos = (e.clientX - rect.left) / rect.width;
+                const pos = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
                 const time = pos * (duration || videoRef.current?.duration || 0);
-                if (Math.abs(previewTime - time) > 0.5) setIsPreviewLoading(true);
+                if (Math.abs(previewTime - time) > 0.5) {
+                  setIsPreviewLoading(true);
+                  if (!isOffline) {
+                    setPreviewImgError(false);
+                  }
+                }
                 setPreviewTime(time);
                 setPreviewPos(pos * 100); // Store percentage
                 setShowPreview(true);
@@ -3395,53 +3406,82 @@ const VideoPreview = ({
               }}
             >
               {/* Preview Thumbnail Overlay */}
-              {showPreview && !hasError && (
-                <div
-                  className="absolute bottom-8 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none z-[100] animate-fadeIn"
-                  style={{ left: `${previewPos}%` }}
-                >
-                  <div className="w-40 h-24 sm:w-48 sm:h-28 bg-gray-900 border-[3px] border-white/40 rounded-xl overflow-hidden shadow-[0_10px_30px_rgba(0,0,0,0.8)] relative">
-                    {getThumbnailUrl(videos[currentIndex], previewTime) ? (
-                      <img
-                        src={getThumbnailUrl(videos[currentIndex], previewTime)}
-                        alt="preview"
-                        className={`w-full h-full object-cover transition-opacity duration-200 ${isPreviewLoading ? 'opacity-0' : 'opacity-100'}`}
-                        onLoad={() => setIsPreviewLoading(false)}
-                        onError={() => setIsPreviewLoading(false)}
-                      />
-                    ) : videoBlobUrl ? (
-                      <video
-                        ref={previewVideoRef}
-                        src={videoBlobUrl}
-                        className={`w-full h-full object-cover transition-opacity duration-200 ${isPreviewLoading ? 'opacity-0' : 'opacity-100'}`}
-                        muted
-                        preload="auto"
-                        playsInline
-                        crossOrigin="anonymous"
-                        onSeeked={() => setIsPreviewLoading(false)}
-                        onLoadedData={(e) => {
-                          e.target.currentTime = previewTime;
-                          setIsPreviewLoading(false);
-                        }}
-                      />
-                    ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center bg-gray-800 text-gray-500">
-                        <FaVideo size={24} className="mb-2 opacity-50" />
-                        <span className="text-[10px] uppercase font-bold tracking-widest opacity-50">No Preview</span>
-                      </div>
-                    )}
-                    {/* Tiny loading overlay if neither is ready */}
-                    {isPreviewLoading && (getThumbnailUrl(videos[currentIndex], previewTime) || videoBlobUrl) && (
-                      <div className="absolute inset-0 flex items-center justify-center bg-black/40 backdrop-blur-sm z-10 transition-opacity">
-                        <UrbanSetuSpinner size="sm" isBright={true} />
-                      </div>
-                    )}
+              {showPreview && !hasError && (() => {
+                const previewThumbUrl = getThumbnailUrl(videos[currentIndex], previewTime);
+                const canUseImgPreview = Boolean(previewThumbUrl && !previewImgError && !isOffline);
+                const canUseVideoPreview = Boolean(
+                  !canUseImgPreview &&
+                  videoBlobUrl &&
+                  !previewVideoError &&
+                  (!isOffline || videoBlobUrl.startsWith('blob:'))
+                );
+
+                return (
+                  <div
+                    className="absolute bottom-8 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none z-[100] animate-fadeIn"
+                    style={{ left: `${Math.min(Math.max(previewPos, 6), 94)}%` }}
+                  >
+                    <div className="w-40 h-24 sm:w-48 sm:h-28 bg-gray-900 border-[3px] border-white/40 rounded-xl overflow-hidden shadow-[0_10px_30px_rgba(0,0,0,0.8)] relative">
+                      {canUseImgPreview ? (
+                        <img
+                          src={previewThumbUrl}
+                          alt="preview"
+                          className={`w-full h-full object-cover transition-opacity duration-200 ${isPreviewLoading ? 'opacity-0' : 'opacity-100'}`}
+                          onLoad={() => setIsPreviewLoading(false)}
+                          onError={() => {
+                            setPreviewImgError(true);
+                            if (!videoBlobUrl || previewVideoError || (isOffline && !videoBlobUrl.startsWith('blob:'))) {
+                              setIsPreviewLoading(false);
+                            }
+                          }}
+                        />
+                      ) : canUseVideoPreview ? (
+                        <video
+                          ref={previewVideoRef}
+                          src={videoBlobUrl}
+                          className={`w-full h-full object-cover transition-opacity duration-200 ${isPreviewLoading ? 'opacity-0' : 'opacity-100'}`}
+                          muted
+                          preload="auto"
+                          playsInline
+                          crossOrigin="anonymous"
+                          onSeeked={() => setIsPreviewLoading(false)}
+                          onLoadedData={(e) => {
+                            e.target.currentTime = previewTime;
+                            setIsPreviewLoading(false);
+                          }}
+                          onError={() => {
+                            setPreviewVideoError(true);
+                            setIsPreviewLoading(false);
+                          }}
+                        />
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-gray-900 via-slate-900 to-gray-800 text-gray-400 px-3 text-center">
+                          {isOffline ? (
+                            <FaWifi size={20} className="mb-1.5 text-amber-400/70" />
+                          ) : (
+                            <FaVideo size={20} className="mb-1.5 opacity-50" />
+                          )}
+                          <span className="text-[10px] uppercase font-bold tracking-widest text-white/60">
+                            {isOffline ? 'Offline' : 'No Preview'}
+                          </span>
+                          <span className="text-[10px] text-white/40 mt-0.5 font-mono">
+                            {formatTime(previewTime)}
+                          </span>
+                        </div>
+                      )}
+                      {/* Tiny loading overlay while active preview loads */}
+                      {isPreviewLoading && (canUseImgPreview || canUseVideoPreview) && (
+                        <div className="absolute inset-0 flex items-center justify-center bg-black/40 backdrop-blur-sm z-10 transition-opacity">
+                          <UrbanSetuSpinner size="sm" isBright={true} />
+                        </div>
+                      )}
+                    </div>
+                    <span className="text-white text-sm font-bold font-mono drop-shadow-[0_2px_4px_rgba(0,0,0,1)] tracking-wider">
+                      {formatTime(previewTime)}
+                    </span>
                   </div>
-                  <span className="text-white text-sm font-bold font-mono drop-shadow-[0_2px_4px_rgba(0,0,0,1)] tracking-wider">
-                    {formatTime(previewTime)}
-                  </span>
-                </div>
-              )}
+                );
+              })()}
 
               <div className="absolute inset-y-0 left-0 bg-white/40 transition-all" style={{ width: `${loadedProgress}%` }} />
               <div className="absolute inset-y-0 left-0 bg-gradient-to-r from-blue-500 to-purple-500 transition-all shadow-[0_0_10px_rgba(59,130,246,0.5)]" style={{ width: `${progress}%` }} />
