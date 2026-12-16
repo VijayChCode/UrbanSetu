@@ -39,14 +39,21 @@ router.get('/pool-status', verifyToken, requireAdmin, async (req, res) => {
   try {
     const status = await getPoolStatus();
 
+    const enabledAccounts = status.filter(a => a.isEnabled);
+    const totalCreditsLimit = status.reduce((sum, a) => sum + (a.realCreditsLimit > 0 ? a.realCreditsLimit : 25), 0);
+    const totalCreditsRemaining = status.reduce((sum, a) => sum + (typeof a.creditsRemaining === 'number' ? a.creditsRemaining : 0), 0);
+
     const summary = {
       totalAccounts: status.length,
-      enabledAccounts: status.filter(a => a.isEnabled).length,
+      enabledAccounts: enabledAccounts.length,
       disabledAccounts: status.filter(a => !a.isEnabled).length,
       totalUploadsThisMonth: status.reduce((sum, a) => sum + a.monthlyUploadCount, 0),
       totalUploadsAllTime: status.reduce((sum, a) => sum + a.uploadCount, 0),
       totalBytesThisMonth: status.reduce((sum, a) => sum + a.monthlyBytesUploaded, 0),
       totalBytesAllTime: status.reduce((sum, a) => sum + a.totalBytesUploaded, 0),
+      totalCreditsRemaining: Number(totalCreditsRemaining.toFixed(1)),
+      totalCreditsLimit,
+      smartRoutingEnabled: true,
     };
 
     res.json({

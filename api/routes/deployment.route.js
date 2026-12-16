@@ -253,8 +253,13 @@ router.post('/upload', verifyToken, upload.single('file'), handleMulterError, as
 
     let uploadResult;
     try {
-      // Use pool-based upload with automatic account rotation
-      const pool = await getCloudinaryInstance();
+      // Use smart pool-based upload with media size/type routing
+      const pool = await getCloudinaryInstance([], {
+        fileSize: file.size || 0,
+        mediaType: 'document',
+        resourceType: 'raw',
+        mimeType: file.mimetype || '',
+      });
       if (!pool) {
         return res.status(500).json({ success: false, message: 'No Cloudinary accounts available in pool' });
       }

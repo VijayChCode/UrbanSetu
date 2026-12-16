@@ -348,86 +348,126 @@ export const uploadWithProgress = (url, formData, { signal, onProgress } = {}) =
  * @returns {Promise<{ videoUrl: string, publicId: string }>}
  */
 export const uploadVideoDirectToCloudinary = async (file, { signal, onProgress } = {}) => {
-  // Step 1: Get signed upload params from our backend (lightweight, no file data)
-  const authToken = localStorage.getItem('accessToken');
-  const sessionId = localStorage.getItem('sessionId');
-  const sigRes = await fetch(`${API_BASE_URL}/api/upload/video-signature`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {}),
-      ...(sessionId ? { 'X-Session-Id': sessionId } : {}),
-    },
-    credentials: 'include',
-  });
+  const MAX_ATTEMPTS = 3;
+  const excludeIndices = [];
+  let lastError = null;
 
-  if (!sigRes.ok) {
-    throw new Error('Failed to get upload signature');
-  }
-
-  const { signature, timestamp, folder, cloudName, apiKey, accountIndex } = await sigRes.json();
-
-  // Step 2: Upload directly to Cloudinary (browser → Cloudinary, no backend involved)
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-
-    if (signal) {
-      if (signal.aborted) {
-        const err = new Error('Upload aborted');
-        err.name = 'AbortError';
-        return reject(err);
-      }
-      const onAbort = () => xhr.abort();
-      signal.addEventListener('abort', onAbort, { once: true });
-      xhr.addEventListener('loadend', () => signal.removeEventListener('abort', onAbort), { once: true });
-    }
-
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable && onProgress) {
-        onProgress(Math.round((event.loaded / event.total) * 100));
-      }
-    };
-
-    xhr.onload = () => {
-      try {
-        const data = JSON.parse(xhr.responseText);
-        if (xhr.status >= 200 && xhr.status < 300) {
-          // Record the upload in our pool tracking (fire-and-forget)
-          fetch(`${API_BASE_URL}/api/upload/video-confirm`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {}),
-            },
-            credentials: 'include',
-            body: JSON.stringify({ accountIndex, fileSize: file.size }),
-          }).catch(() => {});
-
-          resolve({ videoUrl: data.secure_url, publicId: data.public_id });
-        } else {
-          reject(new Error(data.error?.message || `Cloudinary upload failed (${xhr.status})`));
-        }
-      } catch (e) {
-        reject(new Error('Failed to parse Cloudinary response'));
-      }
-    };
-
-    xhr.onerror = () => reject(new Error('Upload network error'));
-    xhr.onabort = () => {
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    if (signal?.aborted) {
       const err = new Error('Upload aborted');
       err.name = 'AbortError';
-      reject(err);
-    };
+      throw err;
+    }
 
-    const form = new FormData();
-    form.append('file', file);
-    form.append('api_key', apiKey);
-    form.append('timestamp', timestamp);
-    form.append('signature', signature);
-    form.append('folder', folder);
-    form.append('resource_type', 'video');
+    // Step 1: Get signed upload params from our backend with media size/type for smart cloud mapping
+    const authToken = localStorage.getItem('accessToken');
+    const sessionId = localStorage.getItem('sessionId');
+    const sigRes = await fetch(`${API_BASE_URL}/api/upload/video-signature`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {}),
+        ...(sessionId ? { 'X-Session-Id': sessionId } : {}),
+      },
+      credentials: 'include',
+      body: JSON.stringify({
+        fileSize: file?.size || 0,
+        mediaType: 'video',
+        mimeType: file?.type || '',
+        excludeIndices,
+      }),
+    });
 
-    xhr.open('POST', `https://api.cloudinary.com/v1_1/${cloudName}/video/upload`);
-    xhr.send(form);
-  });
+    if (!sigRes.ok) {
+      throw new Error('Failed to get upload signature');
+    }
+
+    const { signature, timestamp, folder, cloudName, apiKey, accountIndex } = await sigRes.json();
+
+    try {
+      // Step 2: Upload directly to Cloudinary (browser → Cloudinary, no backend involved)
+      return await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+
+        if (signal) {
+          if (signal.aborted) {
+            const err = new Error('Upload aborted');
+            err.name = 'AbortError';
+            return reject(err);
+          }
+          const onAbort = () => xhr.abort();
+          signal.addEventListener('abort', onAbort, { once: true });
+          xhr.addEventListener('loadend', () => signal.removeEventListener('abort', onAbort), { once: true });
+        }
+
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable && onProgress) {
+            onProgress(Math.round((event.loaded / event.total) * 100));
+          }
+        };
+
+        xhr.onload = () => {
+          try {
+            const data = JSON.parse(xhr.responseText);
+            if (xhr.status >= 200 && xhr.status < 300) {
+              // Record the upload in our pool tracking (fire-and-forget)
+              fetch(`${API_BASE_URL}/api/upload/video-confirm`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {}),
+                },
+                credentials: 'include',
+                body: JSON.stringify({ accountIndex, fileSize: file.size }),
+              }).catch(() => {});
+
+              resolve({ videoUrl: data.secure_url, publicId: data.public_id });
+            } else {
+              reject(new Error(data.error?.message || `Cloudinary upload failed (${xhr.status})`));
+            }
+          } catch (e) {
+            reject(new Error('Failed to parse Cloudinary response'));
+          }
+        };
+
+        xhr.onerror = () => reject(new Error('Upload network error'));
+        xhr.onabort = () => {
+          const err = new Error('Upload aborted');
+          err.name = 'AbortError';
+          reject(err);
+        };
+
+        const form = new FormData();
+        form.append('file', file);
+        form.append('api_key', apiKey);
+        form.append('timestamp', timestamp);
+        form.append('signature', signature);
+        form.append('folder', folder);
+        form.append('resource_type', 'video');
+
+        xhr.open('POST', `https://api.cloudinary.com/v1_1/${cloudName}/video/upload`);
+        xhr.send(form);
+      });
+    } catch (err) {
+      if (err.name === 'AbortError') {
+        throw err;
+      }
+      lastError = err;
+      if (accountIndex !== undefined && accountIndex !== null) {
+        excludeIndices.push(accountIndex);
+        fetch(`${API_BASE_URL}/api/upload/video-fail`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {}),
+          },
+          credentials: 'include',
+          body: JSON.stringify({ accountIndex, errorMessage: err.message }),
+        }).catch(() => {});
+      }
+      if (attempt === MAX_ATTEMPTS - 1) {
+        throw lastError;
+      }
+    }
+  }
 };

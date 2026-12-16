@@ -255,6 +255,12 @@ export default function CloudinaryPoolDashboard() {
 
     // Sort
     switch (sortBy) {
+      case 'creditsRemaining':
+        list.sort((a, b) => (b.creditsRemaining ?? 0) - (a.creditsRemaining ?? 0));
+        break;
+      case 'smartHeavy':
+        list.sort((a, b) => (b.smartHeavyScore ?? -1) - (a.smartHeavyScore ?? -1));
+        break;
       case 'credits':
         list.sort((a, b) => (b.realCreditsUsedPercent || 0) - (a.realCreditsUsedPercent || 0));
         break;
@@ -284,8 +290,11 @@ export default function CloudinaryPoolDashboard() {
     const totalStorage = accounts.reduce((sum, a) => sum + (a.realStorageUsed || 0), 0);
     const nearLimit = accounts.filter(a => a.realCreditsUsedPercent >= 75).length;
     const totalFailures = accounts.reduce((sum, a) => sum + a.failureCount, 0);
+    const totalCreditsRemaining = accounts
+      .filter(a => a.isEnabled)
+      .reduce((sum, a) => sum + (typeof a.creditsRemaining === 'number' ? a.creditsRemaining : 0), 0);
 
-    return { avgCredits, totalStorage, nearLimit, totalFailures };
+    return { avgCredits, totalStorage, nearLimit, totalFailures, totalCreditsRemaining };
   }, [poolData]);
 
   const FILTER_TABS = [
@@ -436,7 +445,7 @@ export default function CloudinaryPoolDashboard() {
                 Cloudinary Pool Dashboard
               </h1>
               <p className="text-gray-500 dark:text-gray-400 mt-1">
-                Multi-account rotation & usage monitoring
+                Smart dynamic media-aware cloud mapping & usage monitoring
               </p>
             </div>
 
@@ -541,7 +550,14 @@ export default function CloudinaryPoolDashboard() {
 
         {/* ─── Extra Stats Row (Real Usage) ────────────────────── */}
         {!loading && extraStats && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 mb-8">
+            <StatCard
+              title="Credits Remaining"
+              value={extraStats.totalCreditsRemaining.toFixed(1)}
+              icon={FaCloud}
+              color="emerald"
+              isText
+            />
             <StatCard
               title="Avg Credits Used"
               value={`${extraStats.avgCredits.toFixed(1)}%`}
@@ -646,6 +662,8 @@ export default function CloudinaryPoolDashboard() {
                 className="px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-sm text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
               >
                 <option value="index">Sort by Index</option>
+                <option value="creditsRemaining">Sort by Credits Remaining</option>
+                <option value="smartHeavy">Sort by Heavy Media Priority</option>
                 <option value="credits">Sort by Credits Used</option>
                 <option value="uploads">Sort by Monthly Uploads</option>
                 <option value="failures">Sort by Failures</option>
@@ -810,7 +828,29 @@ function AccountCard({ account, onToggle, onFetchUsage, isToggling, isFetchingUs
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap justify-end">
+            {account.isEnabled && account.routingTier && account.routingTier !== 'disabled' && (
+              <span
+                title={`Smart scores — Heavy/Video: ${account.smartHeavyScore ?? '--'}% (#${account.smartHeavyRank ?? '-'}) | Light/Image: ${account.smartLightScore ?? '--'}% (#${account.smartLightRank ?? '-'})`}
+                className={`px-2 py-1 rounded-full text-[11px] font-semibold ${
+                  account.routingTier === 'heavy_priority'
+                    ? 'bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300'
+                    : account.routingTier === 'balanced'
+                      ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300'
+                      : account.routingTier === 'light_only'
+                        ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300'
+                        : 'bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300'
+                }`}
+              >
+                {account.routingTier === 'heavy_priority'
+                  ? '⚡ Heavy / Video Priority'
+                  : account.routingTier === 'balanced'
+                    ? '⚖️ Balanced Media'
+                    : account.routingTier === 'light_only'
+                      ? '🪶 Light Media Only'
+                      : '⚠️ Critical Reserve'}
+              </span>
+            )}
             {/* Status badge */}
             <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
               !account.isEnabled
@@ -824,11 +864,26 @@ function AccountCard({ account, onToggle, onFetchUsage, isToggling, isFetchingUs
 
         {/* Credit Usage Bar */}
         {hasRealData ? (
-          <CreditBar
-            used={account.realCreditsUsed}
-            limit={account.realCreditsLimit}
-            percent={account.realCreditsUsedPercent}
-          />
+          <>
+            <CreditBar
+              used={account.realCreditsUsed}
+              limit={account.realCreditsLimit}
+              percent={account.realCreditsUsedPercent}
+            />
+            <div className="flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400 mt-1.5">
+              <span>
+                Remaining:{' '}
+                <strong className="text-emerald-600 dark:text-emerald-400">
+                  {typeof account.creditsRemaining === 'number' ? account.creditsRemaining.toFixed(1) : '—'} cr
+                </strong>
+              </span>
+              {account.isEnabled && account.smartHeavyScore !== null && (
+                <span>
+                  Smart Fit: <strong>Heavy #{account.smartHeavyRank} ({account.smartHeavyScore}%)</strong> · <strong>Light #{account.smartLightRank} ({account.smartLightScore}%)</strong>
+                </span>
+              )}
+            </div>
+          </>
         ) : (
           <div className="flex items-center gap-2 text-xs text-gray-400 dark:text-gray-500 py-1">
             <FaClock className="w-3 h-3" />

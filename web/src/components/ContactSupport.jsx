@@ -11,8 +11,30 @@ import ImagePreview from './ImagePreview';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
+const getSupportDraftKey = (userId) => `urbansetu_support_draft_${userId || 'guest'}`;
+
+const readSupportDraft = (userId) => {
+  try {
+    const raw = localStorage.getItem(getSupportDraftKey(userId));
+    if (!raw) return { attachments: [], subject: '', message: '' };
+    const parsed = JSON.parse(raw);
+    return {
+      attachments: Array.isArray(parsed?.attachments)
+        ? parsed.attachments.filter((url) => typeof url === 'string' && url.trim()).slice(0, 3)
+        : [],
+      subject: typeof parsed?.subject === 'string' ? parsed.subject : '',
+      message: typeof parsed?.message === 'string' ? parsed.message : ''
+    };
+  } catch {
+    return { attachments: [], subject: '', message: '' };
+  }
+};
+
 export default function ContactSupport({ forceModalOpen = false, onModalClose = null }) {
   const { currentUser } = useSelector((state) => state.user);
+  const draftUserId = currentUser?._id;
+  const initialDraftRef = useRef(readSupportDraft(draftUserId));
+
   const [isModalOpen, setIsModalOpen] = useState(forceModalOpen);
   const navigate = useNavigate();
   const location = useLocation();
@@ -21,12 +43,13 @@ export default function ContactSupport({ forceModalOpen = false, onModalClose = 
   const [unreadReplies, setUnreadReplies] = useState(0);
   const [activeTab, setActiveTab] = useState('send'); // 'send' or 'messages'
   const [formData, setFormData] = useState({
-    subject: '',
-    message: '',
-    email: '',
-    name: ''
+    subject: initialDraftRef.current.subject,
+    message: initialDraftRef.current.message,
+    email: currentUser?.email || '',
+    name: currentUser?.username || ''
   });
-  const [attachments, setAttachments] = useState([]);
+  const [attachments, setAttachments] = useState(initialDraftRef.current.attachments);
+  const prevDraftUserIdRef = useRef(draftUserId);
   const [imageLinkInput, setImageLinkInput] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -91,7 +114,44 @@ export default function ContactSupport({ forceModalOpen = false, onModalClose = 
     window.dispatchEvent(event);
   }, [isModalOpen]);
 
-  // Autofill name and email when modal opens and user is logged in
+  // Load persisted draft when user switches account
+  useEffect(() => {
+    if (prevDraftUserIdRef.current !== draftUserId) {
+      prevDraftUserIdRef.current = draftUserId;
+      const savedDraft = readSupportDraft(draftUserId);
+      setAttachments(savedDraft.attachments);
+      setFormData((prev) => ({
+        ...prev,
+        subject: savedDraft.subject,
+        message: savedDraft.message,
+        name: currentUser?.username || '',
+        email: currentUser?.email || ''
+      }));
+    }
+  }, [draftUserId, currentUser]);
+
+  // Persist attachments & draft text until explicitly removed or submitted
+  useEffect(() => {
+    try {
+      const storageKey = getSupportDraftKey(draftUserId);
+      if (attachments.length === 0 && !formData.subject && !formData.message) {
+        localStorage.removeItem(storageKey);
+      } else {
+        localStorage.setItem(
+          storageKey,
+          JSON.stringify({
+            attachments,
+            subject: formData.subject || '',
+            message: formData.message || ''
+          })
+        );
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [attachments, formData.subject, formData.message, draftUserId]);
+
+  // Autofill name and email when modal opens and user is logged in (preserve uploaded attachments & draft)
   useEffect(() => {
     if (isModalOpen && currentUser) {
       setFormData((prev) => ({
@@ -100,13 +160,11 @@ export default function ContactSupport({ forceModalOpen = false, onModalClose = 
         email: currentUser.email || '',
       }));
     }
-    // Optionally clear on close
     if (!isModalOpen) {
-      formResetEpochRef.current += 1;
-      setFormData({ subject: '', message: '', email: '', name: '' });
-      setAttachments([]);
-      setImageLinkInput('');
-      setUploadProgress(0);
+      setSubmitStatus('');
+      if (!uploadingRef.current) {
+        setUploadProgress(0);
+      }
     }
   }, [isModalOpen, currentUser]);
 
@@ -463,6 +521,11 @@ export default function ContactSupport({ forceModalOpen = false, onModalClose = 
         setFormData({ subject: '', message: '', email: currentUser?.email || '', name: currentUser?.username || '' });
         setAttachments([]);
         setImageLinkInput('');
+        try {
+          localStorage.removeItem(getSupportDraftKey(draftUserId));
+        } catch {
+          // Ignore storage error
+        }
         if (currentUser?.email) {
           fetchUserMessages();
         }
@@ -743,7 +806,7 @@ export default function ContactSupport({ forceModalOpen = false, onModalClose = 
                           type="button"
                           onClick={() => removeAttachment(idx)}
                           disabled={isSubmitting}
-                          className="absolute top-1 right-1 bg-red-500 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
+                          className="absolute top-1 right-1 bg-red-500 text-white rounded-full p-1 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
                           title="Remove image"
                         >
                           <FaTimes className="w-2 h-2" />

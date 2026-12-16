@@ -83,9 +83,15 @@ const uploadAudioMemory = multer({
  */
 async function uploadToCloudinaryPool(buffer, options, fileSize = 0, maxRetries = 3) {
   const failedIndices = [];
+  const mediaContext = {
+    fileSize,
+    mediaType: options.mediaType || options.resource_type || 'image',
+    resourceType: options.resource_type || 'image',
+    mimeType: options.mimetype || '',
+  };
 
   for (let attempt = 0; attempt < maxRetries; attempt++) {
-    const pool = await getCloudinaryInstance(failedIndices);
+    const pool = await getCloudinaryInstance(failedIndices, mediaContext);
     if (!pool) {
       throw new Error('No available Cloudinary accounts in the pool');
     }
@@ -95,6 +101,7 @@ async function uploadToCloudinaryPool(buffer, options, fileSize = 0, maxRetries 
     try {
       const uploadOptions = { ...options };
       delete uploadOptions.mimetype; // Not a Cloudinary option
+      delete uploadOptions.mediaType; // Internal routing hint only
 
       // Use upload_stream to avoid base64 encoding the entire file in memory.
       // This reduces RAM usage from ~3x file size (buffer + base64 + dataURI)
@@ -110,7 +117,10 @@ async function uploadToCloudinaryPool(buffer, options, fileSize = 0, maxRetries 
 
       // Record successful upload
       await recordUpload(account.accountIndex, fileSize);
-      console.log(`[CloudinaryPool] ✅ Upload success on account ${account.accountIndex} (${account.cloudName})`);
+      const routingInfo = account.routingMeta
+        ? ` [${account.routingMeta.category}/${account.routingMeta.sizeTier}, ${account.routingMeta.creditsRemaining} cr left, score=${account.routingMeta.score}]`
+        : '';
+      console.log(`[CloudinaryPool] ✅ Upload success on account ${account.accountIndex} (${account.cloudName})${routingInfo}`);
 
       return { result, account };
     } catch (error) {
@@ -312,6 +322,7 @@ router.post('/audio', verifyToken, uploadAudioMemory.single('audio'), async (req
       {
         folder: 'urbansetu-chat/audio',
         resource_type: 'video', // Cloudinary uses 'video' resource_type for audio
+        mediaType: 'audio',
         mimetype: req.file.mimetype,
       },
       req.file.size
@@ -418,7 +429,23 @@ router.use((error, req, res, next) => {
 // to Cloudinary. This endpoint only returns the signature + account info.
 router.post('/video-signature', verifyToken, async (req, res) => {
   try {
-    const pool = await getCloudinaryInstance();
+    const {
+      fileSize = 0,
+      mediaType = 'video',
+      mimeType = '',
+      excludeIndices = [],
+    } = req.body || {};
+
+    const safeExcludeIndices = Array.isArray(excludeIndices)
+      ? excludeIndices.map(Number).filter(Number.isFinite)
+      : [];
+
+    const pool = await getCloudinaryInstance(safeExcludeIndices, {
+      fileSize: Number(fileSize) || 0,
+      mediaType,
+      resourceType: 'video',
+      mimeType,
+    });
     if (!pool) {
       return res.status(500).json({ message: 'No Cloudinary accounts available' });
     }
@@ -440,6 +467,7 @@ router.post('/video-signature', verifyToken, async (req, res) => {
       cloudName: account.cloudName,
       apiKey: account.apiKey,
       accountIndex: account.accountIndex,
+      routingMeta: account.routingMeta || null,
     });
   } catch (error) {
     console.error('Signature generation error:', error);
@@ -457,6 +485,19 @@ router.post('/video-confirm', verifyToken, async (req, res) => {
     res.status(200).json({ success: true });
   } catch (error) {
     res.status(500).json({ message: 'Error recording upload', error: error.message });
+  }
+});
+
+// ─── Record a failed direct upload (for smart failover & failure tracking) ─
+router.post('/video-fail', verifyToken, async (req, res) => {
+  try {
+    const { accountIndex, errorMessage } = req.body || {};
+    if (accountIndex !== undefined && accountIndex !== null) {
+      await recordFailure(Number(accountIndex), errorMessage || 'Direct video upload failed');
+    }
+    res.status(200).json({ success: true });
+  } catch (error) {
+    res.status(500).json({ message: 'Error recording upload failure', error: error.message });
   }
 });
 

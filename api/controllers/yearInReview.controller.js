@@ -835,8 +835,13 @@ export const uploadYearInReviewImage = async (req, res, next) => {
             return res.status(400).json({ message: "No image data provided" });
         }
 
-        // 2. Upload to Cloudinary via pool (deterministic public_id when sourceKey exists)
-        const pool = await getCloudinaryInstance();
+        // 2. Upload to Cloudinary via smart pool (deterministic public_id when sourceKey exists)
+        const estimatedBytes = typeof image === 'string' ? Math.floor(image.length * 0.75) : 0;
+        const pool = await getCloudinaryInstance([], {
+            fileSize: estimatedBytes,
+            mediaType: 'image',
+            resourceType: 'image',
+        });
         if (!pool) {
             return res.status(500).json({ message: 'No Cloudinary accounts available in pool' });
         }
@@ -853,7 +858,7 @@ export const uploadYearInReviewImage = async (req, res, next) => {
             overwrite: false,
             resource_type: 'image'
         });
-        await recordUpload(pool.account.accountIndex, 0);
+        await recordUpload(pool.account.accountIndex, uploadResponse.bytes || estimatedBytes);
         console.log(`[CloudinaryPool] Flashback upload on account ${pool.account.cloudName}`);
 
         const imageUrl = uploadResponse.secure_url;
