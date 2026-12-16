@@ -1454,8 +1454,6 @@ const VideoPreview = ({
     setIsMiniMode(willBeMini);
   };
 
-  actionsLatestRef.current = { toggleMiniMode, togglePlay, openContextMenuAt };
-
   const handleTimeUpdate = () => {
     if (isSeekingRef.current || pendingInitialSeekRef.current !== null || isInitialSeekingRef.current) return; // Don't override progress while dragging seek bar or applying initial timestamp
     if (videoRef.current) {
@@ -1691,6 +1689,8 @@ const VideoPreview = ({
     const isTouchInput = e.pointerType === 'touch' || isTouchRef.current;
     openContextMenuAt(e.clientX, e.clientY, { isTouchInput });
   };
+
+  actionsLatestRef.current = { toggleMiniMode, togglePlay, openContextMenuAt };
 
   const handleIssueSubmit = async (type, desc = '') => {
     setReportingIssue(true);
