@@ -268,15 +268,15 @@ export default function DisputeDetail({
       return (
         <div
           key={idx}
-          className="relative group cursor-pointer aspect-square rounded overflow-hidden border border-gray-200 dark:border-gray-700"
+          className="relative group cursor-pointer w-24 h-24 sm:w-28 sm:h-28 shrink-0 rounded-lg overflow-hidden border border-gray-200 dark:border-gray-700 bg-black/5 dark:bg-black/30 shadow-sm"
           onClick={() => {
             setSelectedImage(url);
             setShowImagePreview(true);
           }}
         >
-          <img src={url} alt="Attachment" className="w-full h-full object-cover" />
-          <div className="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-20 transition-all flex items-center justify-center">
-            <FaImage className="text-white opacity-0 group-hover:opacity-100" />
+          <img src={url} alt="Attachment" className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105" />
+          <div className="absolute inset-0 bg-black/0 group-hover:bg-black/25 transition-all flex items-center justify-center">
+            <FaImage className="text-white opacity-0 group-hover:opacity-100 text-lg drop-shadow" />
           </div>
         </div>
       );
@@ -286,7 +286,7 @@ export default function DisputeDetail({
       return (
         <div
           key={idx}
-          className="relative group cursor-pointer aspect-square rounded overflow-hidden border border-gray-200 dark:border-gray-700 bg-black"
+          className="relative group cursor-pointer w-24 h-24 sm:w-28 sm:h-28 shrink-0 rounded-lg overflow-hidden border border-gray-200 dark:border-gray-700 bg-black shadow-sm"
           onClick={() => {
             setSelectedVideo(url);
             setShowVideoPreview(true);
@@ -294,7 +294,7 @@ export default function DisputeDetail({
         >
           <video src={url} className="w-full h-full object-cover opacity-80" />
           <div className="absolute inset-0 flex items-center justify-center">
-            <FaVideo className="text-white text-2xl" />
+            <FaVideo className="text-white text-xl drop-shadow" />
           </div>
         </div>
       );
@@ -303,7 +303,7 @@ export default function DisputeDetail({
     return (
       <div
         key={idx}
-        className="flex items-center gap-2 p-2 bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+        className="flex items-center gap-2 p-2 bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors max-w-[200px]"
         onClick={() => {
           const basePath = isAdmin ? '/admin' : '/user';
           const encodedUrl = encodeURIComponent(url);
@@ -311,7 +311,7 @@ export default function DisputeDetail({
         }}
       >
         <FaFile className="text-blue-500 shrink-0" />
-        <span className="text-xs text-gray-700 dark:text-gray-300 truncate max-w-[150px] flex-1">
+        <span className="text-xs text-gray-700 dark:text-gray-300 truncate flex-1">
           Attachment {idx + 1}
         </span>
         <button
@@ -509,8 +509,8 @@ export default function DisputeDetail({
                       className="border-2 border-blue-200 dark:border-blue-800"
                     />
                   </div>
-                  <div className={`flex-1 max-w-[80%] ${isOwnMessage ? 'text-right' : ''}`}>
-                    <div className={`inline-block p-3 rounded-lg text-left ${isOwnMessage ? 'bg-blue-100 dark:bg-blue-900/50 text-blue-900 dark:text-blue-100' : 'bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-white'
+                  <div className={`flex-1 min-w-0 max-w-[80%] ${isOwnMessage ? 'text-right' : ''}`}>
+                    <div className={`inline-block max-w-full p-3 rounded-xl text-left ${isOwnMessage ? 'bg-blue-100 dark:bg-blue-900/50 text-blue-900 dark:text-blue-100' : 'bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-white'
                       }`}>
                       <div className="font-semibold text-sm mb-1">
                         {(message.sender?.role === 'admin' || message.sender?.role === 'rootadmin')
@@ -518,11 +518,11 @@ export default function DisputeDetail({
                           : (message.sender?.username || 'Unknown')}
                         {isOwnMessage && ' (You)'}
                       </div>
-                      <p className="text-sm border-b border-black/5 dark:border-white/10 pb-2 mb-2 whitespace-pre-wrap">{message.message}</p>
+                      <p className="text-sm border-b border-black/5 dark:border-white/10 pb-2 mb-2 whitespace-pre-wrap break-words">{message.message}</p>
 
                       {/* Message Attachments Preview */}
                       {message.attachments && message.attachments.length > 0 && (
-                        <div className="mt-2 grid grid-cols-2 gap-2">
+                        <div className="mt-2 flex flex-wrap gap-2">
                           {message.attachments.map((url, idx) => renderMessageAttachment(url, idx))}
                         </div>
                       )}

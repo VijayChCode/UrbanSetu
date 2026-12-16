@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { toast } from 'react-toastify';
 import { useSelector } from 'react-redux';
 import PublicFAQsSkeleton from '../components/skeletons/PublicFAQsSkeleton';
@@ -26,7 +26,9 @@ const PublicFAQs = () => {
   const [pagination, setPagination] = useState({ current: 1, pages: 1, total: 0 });
   const { currentUser } = useSelector((state) => state.user);
   const [userReactions, setUserReactions] = useState({});
-  const [reactionLoading, setReactionLoading] = useState({});
+  const reactionQueueRef = useRef({});
+  const pendingReactionRef = useRef({});
+  const checkedReactionIdsRef = useRef(new Set());
   const [suggestions, setSuggestions] = useState([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
 
@@ -38,12 +40,24 @@ const PublicFAQs = () => {
     fetchCategories();
   }, []);
 
-  // Check user reactions when logged in and FAQs are loaded
+  // Reset checked reactions when user changes
+  useEffect(() => {
+    checkedReactionIdsRef.current = new Set();
+    if (!currentUser) {
+      setUserReactions({});
+    }
+  }, [currentUser?._id]);
+
+  // Check user reactions only for newly loaded FAQ IDs so optimistic votes aren't overwritten
+  const faqIdsKey = faqs.map(f => f._id).join(',');
   useEffect(() => {
     if (currentUser && faqs.length > 0) {
-      checkUserReactions();
+      const uncheckedIds = faqs.map(f => f._id).filter(id => !checkedReactionIdsRef.current.has(id));
+      if (uncheckedIds.length > 0) {
+        checkUserReactions(uncheckedIds);
+      }
     }
-  }, [currentUser, faqs]);
+  }, [currentUser?._id, faqIdsKey]);
 
   // Debounced search effect
   useEffect(() => {
@@ -169,76 +183,125 @@ const PublicFAQs = () => {
 
 
 
-  const checkUserReactions = async () => {
+  const checkUserReactions = async (faqIds) => {
     try {
       const reactions = {};
-      for (const faq of faqs) {
+      await Promise.all(faqIds.map(async (faqId) => {
+        checkedReactionIdsRef.current.add(faqId);
         try {
-          const response = await authenticatedFetch(`${API_BASE_URL}/api/faqs/${faq._id}/reaction-status`, { autoRedirect: false });
+          const response = await authenticatedFetch(`${API_BASE_URL}/api/faqs/${faqId}/reaction-status`, { autoRedirect: false });
           if (response.ok) {
             const data = await response.json();
-            reactions[faq._id] = data.data.reaction;
+            // Do not overwrite if user already clicked optimistically while fetching
+            if (!pendingReactionRef.current[faqId]) {
+              reactions[faqId] = data.data.reaction;
+            }
           }
         } catch (error) {
-          console.error(`Error checking reaction for FAQ ${faq._id}:`, error);
+          console.error(`Error checking reaction for FAQ ${faqId}:`, error);
         }
+      }));
+      if (Object.keys(reactions).length > 0) {
+        setUserReactions(prev => ({ ...prev, ...reactions }));
       }
-      setUserReactions(reactions);
     } catch (error) {
       console.error('Error checking user reactions:', error);
     }
   };
 
-  const handleRating = async (faqId, type, e) => {
+  const handleRating = (faqId, type, e) => {
     e.stopPropagation(); // Prevent toggling accordion
     if (!currentUser) {
       setAuthModal({ isOpen: true, action: 'rate-faq' });
       return;
     }
-    if (reactionLoading[faqId]) return;
 
-    setReactionLoading(prev => ({ ...prev, [faqId]: true }));
+    const targetFaq = faqs.find(f => f._id === faqId);
+    if (!targetFaq) return;
 
-    try {
-      const response = await authenticatedFetch(`${API_BASE_URL}/api/faqs/${faqId}/react`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ type })
-      });
+    const previousReaction = userReactions[faqId] || null;
+    const previousHelpful = targetFaq.helpful || 0;
+    const previousNotHelpful = targetFaq.notHelpful || 0;
 
-      if (response.ok) {
-        const data = await response.json();
+    const nextReaction = previousReaction === type ? null : type;
+    const deltaHelpful = (nextReaction === 'like' ? 1 : 0) - (previousReaction === 'like' ? 1 : 0);
+    const deltaNotHelpful = (nextReaction === 'dislike' ? 1 : 0) - (previousReaction === 'dislike' ? 1 : 0);
 
-        // Update FAQ in the list
+    // Immediate optimistic update
+    setUserReactions(prev => ({ ...prev, [faqId]: nextReaction }));
+    setFaqs(prevFaqs =>
+      prevFaqs.map(faq =>
+        faq._id === faqId
+          ? {
+              ...faq,
+              helpful: Math.max(0, (faq.helpful || 0) + deltaHelpful),
+              notHelpful: Math.max(0, (faq.notHelpful || 0) + deltaNotHelpful)
+            }
+          : faq
+      )
+    );
+
+    pendingReactionRef.current[faqId] = (pendingReactionRef.current[faqId] || 0) + 1;
+    const prevChain = reactionQueueRef.current[faqId] || Promise.resolve();
+
+    // Background sync serialized per FAQ so rapid switches resolve cleanly on backend
+    reactionQueueRef.current[faqId] = prevChain.then(async () => {
+      try {
+        const response = await authenticatedFetch(`${API_BASE_URL}/api/faqs/${faqId}/react`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ type })
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          if (pendingReactionRef.current[faqId] === 1) {
+            setFaqs(prevFaqs =>
+              prevFaqs.map(faq =>
+                faq._id === faqId
+                  ? { ...faq, helpful: data.data.helpful, notHelpful: data.data.notHelpful }
+                  : faq
+              )
+            );
+            setUserReactions(prev => ({
+              ...prev,
+              [faqId]: data.data.reaction
+            }));
+          }
+        } else {
+          // Revert on error
+          setUserReactions(prev => ({ ...prev, [faqId]: previousReaction }));
+          setFaqs(prevFaqs =>
+            prevFaqs.map(faq =>
+              faq._id === faqId
+                ? { ...faq, helpful: previousHelpful, notHelpful: previousNotHelpful }
+                : faq
+            )
+          );
+          if (response.status === 401) {
+            setAuthModal({ isOpen: true, action: 'rate-faq' });
+          } else {
+            const errorData = await response.json().catch(() => ({}));
+            toast.error(errorData.message || 'Error rating FAQ');
+          }
+        }
+      } catch (error) {
+        console.error('Error rating FAQ:', error);
+        setUserReactions(prev => ({ ...prev, [faqId]: previousReaction }));
         setFaqs(prevFaqs =>
           prevFaqs.map(faq =>
             faq._id === faqId
-              ? { ...faq, helpful: data.data.helpful, notHelpful: data.data.notHelpful }
+              ? { ...faq, helpful: previousHelpful, notHelpful: previousNotHelpful }
               : faq
           )
         );
-
-        // Update user reactions
-        setUserReactions(prev => ({
-          ...prev,
-          [faqId]: data.data.reaction
-        }));
-      } else {
-        if (response.status === 401) {
-          setAuthModal({ isOpen: true, action: 'rate-faq' });
-        } else {
-          const errorData = await response.json();
-          toast.error(errorData.message || 'Error rating FAQ');
-        }
+        toast.error('Error rating FAQ');
+      } finally {
+        pendingReactionRef.current[faqId] = Math.max(0, (pendingReactionRef.current[faqId] || 1) - 1);
       }
-    } catch (error) {
-      console.error('Error rating FAQ:', error);
-      toast.error('Error rating FAQ');
-    } finally {
-      setReactionLoading(prev => ({ ...prev, [faqId]: false }));
-    }
+    });
   };
 
   const handleSearch = (e) => {
@@ -455,23 +518,23 @@ const PublicFAQs = () => {
 
                           <button
                             onClick={(e) => handleRating(faq._id, 'like', e)}
-                            disabled={reactionLoading[faq._id]}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-bold transition-all ${userReactions[faq._id] === 'like'
+                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-bold transition-all active:scale-95 ${userReactions[faq._id] === 'like'
                               ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 border border-green-200 dark:border-green-800'
                               : 'bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-gray-700 hover:border-green-300 dark:hover:border-green-600 hover:text-green-600 dark:hover:text-green-400'
                               }`}
+                            title="Helpful"
                           >
                             <ThumbsUp className={`w-4 h-4 ${userReactions[faq._id] === 'like' ? 'fill-current' : ''}`} />
-                            <span>{faq.helpful || 0}</span>
+                            {(faq.helpful || 0) > 0 && <span>{faq.helpful}</span>}
                           </button>
 
                           <button
                             onClick={(e) => handleRating(faq._id, 'dislike', e)}
-                            disabled={reactionLoading[faq._id]}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-bold transition-all ${userReactions[faq._id] === 'dislike'
+                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-bold transition-all active:scale-95 ${userReactions[faq._id] === 'dislike'
                               ? 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-800'
                               : 'bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-gray-700 hover:border-red-300 dark:hover:border-red-600 hover:text-red-600 dark:hover:text-red-400'
                               }`}
+                            title="Not helpful"
                           >
                             <ThumbsDown className={`w-4 h-4 ${userReactions[faq._id] === 'dislike' ? 'fill-current' : ''}`} />
                           </button>

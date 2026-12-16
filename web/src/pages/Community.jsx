@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useSelector } from 'react-redux';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { FaUsers, FaUser, FaMapMarkerAlt, FaBullhorn, FaShieldAlt, FaEnvelope, FaStore, FaComment, FaThumbsUp, FaThumbsDown, FaShare, FaPlus, FaSearch, FaCalendarAlt, FaEllipsisH, FaTimes, FaImage, FaArrowRight, FaArrowLeft, FaLock, FaFlag, FaLeaf, FaCamera, FaTrash, FaCheckCircle, FaExclamationTriangle, FaCalendar, FaTimesCircle, FaEdit, FaSmile, FaFire, FaSpinner, FaFilter, FaSortAmountDown, FaThumbtack, FaRedo } from 'react-icons/fa';
+import { FaUsers, FaUser, FaMapMarkerAlt, FaBullhorn, FaShieldAlt, FaEnvelope, FaStore, FaComment, FaThumbsUp, FaThumbsDown, FaPlus, FaSearch, FaCalendarAlt, FaEllipsisH, FaTimes, FaImage, FaArrowRight, FaArrowLeft, FaLock, FaFlag, FaLeaf, FaCamera, FaTrash, FaCheckCircle, FaExclamationTriangle, FaCalendar, FaTimesCircle, FaEdit, FaSmile, FaFire, FaSpinner, FaFilter, FaSortAmountDown, FaThumbtack, FaRedo } from 'react-icons/fa';
+import { Share2 } from 'lucide-react';
 import EmojiPicker from 'emoji-picker-react';
 import { toast } from 'react-toastify';
 import CommunitySkeleton from '../components/skeletons/CommunitySkeleton';
@@ -1882,10 +1883,11 @@ export default function Community() {
 
                                             <button
                                                 onClick={() => handleShare(post)}
-                                                className="group flex items-center gap-2 px-3 py-1.5 rounded-full text-gray-500 dark:text-gray-400 hover:bg-green-50 dark:hover:bg-green-900/20 hover:text-green-600 dark:hover:text-green-400 transition-all ml-auto sm:ml-0"
+                                                className="group inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-gray-50 dark:bg-gray-800/90 border border-gray-200/80 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 hover:text-emerald-600 dark:hover:text-emerald-400 hover:border-emerald-200 dark:hover:border-emerald-800 transition-all text-xs font-semibold ml-auto sm:ml-0"
+                                                title="Share discussion"
                                             >
-                                                <FaShare className="text-lg transform group-hover:scale-110 transition-transform" />
-                                                <span className="hidden sm:inline font-medium">Share</span>
+                                                <Share2 className="w-4 h-4 transform group-hover:scale-110 transition-transform" />
+                                                <span className="hidden sm:inline">Share</span>
                                             </button>
                                         </div>
                                     </div>
@@ -2462,97 +2464,90 @@ export default function Community() {
                                             </div>
                                         )}
 
-                                        {/* Main Post Comment Input Form - ALWAYS SHOWN (both when comments are hidden and expanded) */}
-                                        <form
-                                            onSubmit={(e) => {
-                                                if (!currentUser) {
-                                                    e.preventDefault();
-                                                    setAuthModal({ isOpen: true, action: 'comment' });
-                                                    return;
-                                                }
-                                                handleAddComment(e, post._id);
-                                            }}
-                                            className="flex gap-2 items-center"
-                                        >
-                                            <UserAvatar
-                                                user={currentUser}
-                                                size="w-8 h-8"
-                                                className="flex-shrink-0 text-sm"
-                                            />
-                                            <div className="flex-1 relative">
-                                                {showMentionSuggestions.show && showMentionSuggestions.id === post._id && showMentionSuggestions.type === 'comment' && renderMentionsPanel()}
-                                                <input
-                                                    type="text"
-                                                    placeholder={currentUser ? "Write a comment... (use @ to mention property)" : "Write a comment... (Sign in to join discussion)"}
-                                                    className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full pl-4 pr-16 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-900/30 text-gray-900 dark:text-white text-sm transition-all cursor-pointer"
-                                                    value={currentUser ? (commentText[post._id] || '') : ''}
-                                                    readOnly={!currentUser}
-                                                    onClick={() => {
-                                                        if (!currentUser) {
-                                                            setAuthModal({ isOpen: true, action: 'comment' });
-                                                        }
-                                                    }}
-                                                    onChange={(e) => {
-                                                        if (!currentUser) {
-                                                            setAuthModal({ isOpen: true, action: 'comment' });
-                                                            return;
-                                                        }
-                                                        handleInputChange(e, 'comment', post._id);
-                                                    }}
+                                        {/* Main Post Comment Input Form (Authenticated) or Sign-In Prompt (Guest) */}
+                                        {currentUser ? (
+                                            <form
+                                                onSubmit={(e) => handleAddComment(e, post._id)}
+                                                className="flex gap-2 items-center"
+                                            >
+                                                <UserAvatar
+                                                    user={currentUser}
+                                                    size="w-8 h-8"
+                                                    className="flex-shrink-0 text-sm"
                                                 />
-                                                {currentUser && (
-                                                    <>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => setShowEmojiPicker(prev => ({
-                                                                show: prev.type === 'comment' && prev.id === post._id ? !prev.show : true,
-                                                                type: 'comment',
-                                                                id: post._id
-                                                            }))}
-                                                            className="absolute right-9 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-blue-500 transition-colors"
-                                                            title="Add Emoji"
-                                                        >
-                                                            <FaSmile className="text-base" />
-                                                        </button>
-                                                        {showEmojiPicker.show && showEmojiPicker.type === 'comment' && showEmojiPicker.id === post._id && (
-                                                            <div className="absolute bottom-full right-0 z-[100] mb-2 shadow-xl animate-fade-in bg-white rounded-lg">
-                                                                <div className="flex justify-between items-center bg-gray-50 px-3 py-2 border-b border-gray-100 rounded-t-lg">
-                                                                    <span className="text-xs font-semibold text-gray-500">Pick an emoji</span>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => setShowEmojiPicker({ show: false, type: null, id: null })}
-                                                                        className="text-gray-400 hover:text-red-500 transition-colors"
-                                                                    >
-                                                                        <FaTimes size={12} />
-                                                                    </button>
-                                                                </div>
-                                                                <EmojiPicker
-                                                                    onEmojiClick={(emojiData) => handleEmojiClick(emojiData, 'comment', post._id)}
-                                                                    width={300}
-                                                                    height={350}
-                                                                    theme={document.documentElement.classList.contains('dark') ? 'dark' : 'light'}
-                                                                    searchDisabled={false}
-                                                                    skinTonesDisabled
-                                                                    previewConfig={{ showPreview: false }}
-                                                                />
+                                                <div className="flex-1 relative">
+                                                    {showMentionSuggestions.show && showMentionSuggestions.id === post._id && showMentionSuggestions.type === 'comment' && renderMentionsPanel()}
+                                                    <input
+                                                        type="text"
+                                                        placeholder="Write a comment... (use @ to mention property)"
+                                                        className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full pl-4 pr-16 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-900/30 text-gray-900 dark:text-white text-sm transition-all"
+                                                        value={commentText[post._id] || ''}
+                                                        onChange={(e) => handleInputChange(e, 'comment', post._id)}
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setShowEmojiPicker(prev => ({
+                                                            show: prev.type === 'comment' && prev.id === post._id ? !prev.show : true,
+                                                            type: 'comment',
+                                                            id: post._id
+                                                        }))}
+                                                        className="absolute right-9 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-blue-500 transition-colors"
+                                                        title="Add Emoji"
+                                                    >
+                                                        <FaSmile className="text-base" />
+                                                    </button>
+                                                    {showEmojiPicker.show && showEmojiPicker.type === 'comment' && showEmojiPicker.id === post._id && (
+                                                        <div className="absolute bottom-full right-0 z-[100] mb-2 shadow-xl animate-fade-in bg-white rounded-lg">
+                                                            <div className="flex justify-between items-center bg-gray-50 px-3 py-2 border-b border-gray-100 rounded-t-lg">
+                                                                <span className="text-xs font-semibold text-gray-500">Pick an emoji</span>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setShowEmojiPicker({ show: false, type: null, id: null })}
+                                                                    className="text-gray-400 hover:text-red-500 transition-colors"
+                                                                >
+                                                                    <FaTimes size={12} />
+                                                                </button>
                                                             </div>
-                                                        )}
-                                                    </>
-                                                )}
-                                                <button
-                                                    type="submit"
-                                                    disabled={(currentUser && !commentText[post._id]?.trim()) || Boolean(submittingComment[post._id])}
-                                                    className="absolute right-1 top-1/2 -translate-y-1/2 p-1.5 bg-blue-600 text-white rounded-full hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center"
-                                                    title={currentUser ? (submittingComment[post._id] ? "Sending..." : "Send Comment") : "Sign in to comment"}
-                                                >
-                                                    {submittingComment[post._id] ? (
-                                                        <FaSpinner className="animate-spin text-xs" />
-                                                    ) : (
-                                                        <FaArrowRight className="text-xs" />
+                                                            <EmojiPicker
+                                                                onEmojiClick={(emojiData) => handleEmojiClick(emojiData, 'comment', post._id)}
+                                                                width={300}
+                                                                height={350}
+                                                                theme={document.documentElement.classList.contains('dark') ? 'dark' : 'light'}
+                                                                searchDisabled={false}
+                                                                skinTonesDisabled
+                                                                previewConfig={{ showPreview: false }}
+                                                            />
+                                                        </div>
                                                     )}
-                                                </button>
-                                            </div>
-                                        </form>
+                                                    <button
+                                                        type="submit"
+                                                        disabled={!commentText[post._id]?.trim() || Boolean(submittingComment[post._id])}
+                                                        className="absolute right-1 top-1/2 -translate-y-1/2 p-1.5 bg-blue-600 text-white rounded-full hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center"
+                                                        title={submittingComment[post._id] ? "Sending..." : "Send Comment"}
+                                                    >
+                                                        {submittingComment[post._id] ? (
+                                                            <FaSpinner className="animate-spin text-xs" />
+                                                        ) : (
+                                                            <FaArrowRight className="text-xs" />
+                                                        )}
+                                                    </button>
+                                                </div>
+                                            </form>
+                                        ) : (
+                                            <button
+                                                type="button"
+                                                onClick={() => setAuthModal({ isOpen: true, action: 'comment' })}
+                                                className="w-full flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-dashed border-gray-200 dark:border-gray-700 hover:border-blue-400 dark:hover:border-blue-600 hover:bg-blue-50/40 dark:hover:bg-blue-900/10 transition-all text-left group"
+                                            >
+                                                <span className="flex items-center gap-2.5 text-xs sm:text-sm text-gray-500 dark:text-gray-400">
+                                                    <FaLock className="text-blue-500 text-xs shrink-0" />
+                                                    <span>Sign in to join the discussion and comment</span>
+                                                </span>
+                                                <span className="text-xs font-bold text-blue-600 dark:text-blue-400 group-hover:underline shrink-0 inline-flex items-center gap-1">
+                                                    Sign In <FaArrowRight className="text-[10px]" />
+                                                </span>
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
                             ))

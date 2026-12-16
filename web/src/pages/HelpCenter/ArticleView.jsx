@@ -150,9 +150,12 @@ const ArticleView = () => {
                         </h1>
 
                         <div className="flex flex-wrap items-center gap-6 text-sm text-gray-500 dark:text-gray-400 mb-8 pb-8 border-b border-gray-100 dark:border-gray-700">
-                            <span className="bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 px-3 py-1 rounded-full text-xs font-semibold">
+                            <Link
+                                to={`${!currentUser ? '/help-center' : (currentUser.role === 'admin' || currentUser.role === 'rootadmin' ? '/admin/help-center' : '/user/help-center')}${currentUser?.role !== 'admin' && currentUser?.role !== 'rootadmin' ? `?category=${encodeURIComponent(article.category)}` : ''}`}
+                                className="bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 px-3 py-1 rounded-full text-xs font-semibold hover:bg-blue-200 dark:hover:bg-blue-900/50 transition-colors"
+                            >
                                 {article.category}
-                            </span>
+                            </Link>
                             <div className="flex items-center">
                                 <FaCalendarAlt className="mr-2" />
                                 Updated {new Date(article.updatedAt).toLocaleDateString()}

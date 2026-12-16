@@ -32,25 +32,25 @@ export function HelpCenterArticlesSkeleton() {
         compact={true}
       />
 
-      <div className="space-y-4">
-        {[0, 1, 2, 3].map((i) => (
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {[0, 1, 2, 3, 4, 5].map((i) => (
           <div
             key={i}
-            className="psk-fade-up bg-white dark:bg-gray-800 p-6 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/80 space-y-3"
-            style={{ animationDelay: `${0.06 + i * 0.06}s` }}
+            className="psk-fade-up bg-white dark:bg-gray-800 p-5 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700/80 space-y-3"
+            style={{ animationDelay: `${0.06 + i * 0.05}s` }}
           >
-            <div className="flex items-start justify-between gap-4">
-              <Shimmer className="h-6 w-2/3 sm:w-1/2 rounded-lg" />
-              <Shimmer className="h-6 w-24 rounded-full shrink-0" />
-            </div>
-            <div className="space-y-2">
-              <Shimmer className="h-4 w-full rounded" />
-              <Shimmer className="h-4 w-4/5 rounded" />
-            </div>
-            <div className="pt-2 flex flex-wrap items-center gap-4">
-              <Shimmer className="h-3.5 w-24 rounded" />
+            <div className="flex items-center justify-between gap-4">
+              <Shimmer className="h-5 w-28 rounded-full" />
               <Shimmer className="h-3.5 w-20 rounded" />
-              <Shimmer className="h-3.5 w-16 rounded" />
+            </div>
+            <Shimmer className="h-5 w-4/5 rounded-lg" />
+            <div className="space-y-1.5">
+              <Shimmer className="h-3.5 w-full rounded" />
+              <Shimmer className="h-3.5 w-3/4 rounded" />
+            </div>
+            <div className="pt-2 border-t border-gray-100 dark:border-gray-700/60 flex items-center justify-between">
+              <Shimmer className="h-3.5 w-20 rounded" />
+              <Shimmer className="h-3.5 w-20 rounded" />
             </div>
           </div>
         ))}

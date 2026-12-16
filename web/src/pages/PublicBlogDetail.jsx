@@ -35,8 +35,9 @@ const PublicBlogDetail = () => {
   const [relatedBlogs, setRelatedBlogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [liked, setLiked] = useState(false);
-  const [likeLoading, setLikeLoading] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const likeQueueRef = useRef(Promise.resolve());
+  const pendingLikeRequestsRef = useRef(0);
   const [comment, setComment] = useState('');
   const [comments, setComments] = useState([]);
   const [showComments, setShowComments] = useState(false);
@@ -174,39 +175,59 @@ const PublicBlogDetail = () => {
     }
   };
 
-  const handleLike = async () => {
+  const handleLike = () => {
     if (!currentUser) {
       setAuthModal({ isOpen: true, action: 'like-blog' });
       return;
     }
-    if (likeLoading) return;
+    if (!blog?._id) return;
 
-    setLikeLoading(true);
-    try {
-      const response = await authenticatedFetch(`${API_BASE_URL}/api/blogs/${blog._id}/like`, {
-        method: 'POST'
-      });
+    const blogId = blog._id;
+    const previousLiked = liked;
+    const previousLikes = blog.likes || 0;
+    const nextLiked = !previousLiked;
+    const nextLikes = Math.max(0, previousLikes + (nextLiked ? 1 : -1));
 
-      if (response.ok) {
-        const data = await response.json();
-        setLiked(data.data.isLiked);
-        setBlog(prev => ({ ...prev, likes: data.data.likes }));
-        setIsLoggedIn(true);
-      } else {
-        if (response.status === 401) {
-          setAuthModal({ isOpen: true, action: 'like-blog' });
-          setIsLoggedIn(false);
+    // Immediate optimistic update
+    setLiked(nextLiked);
+    setBlog(prev => prev ? { ...prev, likes: nextLikes } : prev);
+    pendingLikeRequestsRef.current += 1;
+
+    // Background sync serialized so rapid toggles remain ordered and accurate
+    likeQueueRef.current = likeQueueRef.current.then(async () => {
+      try {
+        const response = await authenticatedFetch(`${API_BASE_URL}/api/blogs/${blogId}/like`, {
+          method: 'POST'
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          setIsLoggedIn(true);
+          if (pendingLikeRequestsRef.current === 1) {
+            setLiked(data.data.isLiked);
+            setBlog(prev => prev && prev._id === blogId ? { ...prev, likes: data.data.likes } : prev);
+          }
         } else {
-          const errorData = await response.json();
-          toast.error(errorData.message || 'Error updating like');
+          // Revert optimistic update on failure
+          setLiked(previousLiked);
+          setBlog(prev => prev && prev._id === blogId ? { ...prev, likes: previousLikes } : prev);
+          if (response.status === 401) {
+            setAuthModal({ isOpen: true, action: 'like-blog' });
+            setIsLoggedIn(false);
+          } else {
+            const errorData = await response.json().catch(() => ({}));
+            toast.error(errorData.message || 'Error updating like');
+          }
         }
+      } catch (error) {
+        console.error('Error liking blog:', error);
+        setLiked(previousLiked);
+        setBlog(prev => prev && prev._id === blogId ? { ...prev, likes: previousLikes } : prev);
+        toast.error('Error updating like');
+      } finally {
+        pendingLikeRequestsRef.current = Math.max(0, pendingLikeRequestsRef.current - 1);
       }
-    } catch (error) {
-      console.error('Error liking blog:', error);
-      toast.error('Error updating like');
-    } finally {
-      setLikeLoading(false);
-    }
+    });
   };
 
   const autoResizeTextarea = () => {
@@ -561,10 +582,12 @@ const PublicBlogDetail = () => {
                 <Eye className="w-4 h-4 text-blue-300" />
                 <span>{blog.views || 0} views</span>
               </div>
-              <div className="flex items-center gap-2" title="Likes">
-                <Heart className="w-4 h-4 text-red-400 fill-red-400" />
-                <span>{blog.likes || 0} likes</span>
-              </div>
+              {(blog.likes || 0) > 0 && (
+                <div className="flex items-center gap-2" title="Likes">
+                  <Heart className="w-4 h-4 text-red-400 fill-red-400" />
+                  <span>{blog.likes} {blog.likes === 1 ? 'like' : 'likes'}</span>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -677,14 +700,14 @@ const PublicBlogDetail = () => {
                 <div className="flex gap-4">
                   <button
                     onClick={handleLike}
-                    disabled={likeLoading}
-                    className={`flex items-center gap-2 px-6 py-3 rounded-xl font-bold transition-all ${liked
+                    className={`flex items-center gap-2 px-6 py-3 rounded-xl font-bold transition-all active:scale-95 ${liked
                       ? 'bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 border border-red-100 dark:border-red-800 shadow-sm'
                       : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 border border-transparent dark:border-gray-700'
                       }`}
+                    title={liked ? 'Unlike' : 'Like'}
                   >
                     <Heart className={`w-5 h-5 ${liked ? 'fill-current' : ''}`} />
-                    <span>{blog.likes || 0}</span>
+                    {(blog.likes || 0) > 0 && <span>{blog.likes}</span>}
                   </button>
 
                   <button

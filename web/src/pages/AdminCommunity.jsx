@@ -3,9 +3,10 @@ import { useSelector } from 'react-redux';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
     FaUsers, FaMapMarkerAlt, FaBullhorn, FaShieldAlt, FaEnvelope,
-    FaStore, FaComment, FaThumbsUp, FaThumbsDown, FaShare, FaPlus, FaSearch,
+    FaStore, FaComment, FaThumbsUp, FaThumbsDown, FaPlus, FaSearch,
     FaCalendarAlt, FaEllipsisH, FaTimes, FaImage, FaArrowRight, FaArrowLeft, FaLock, FaFlag, FaExclamationTriangle, FaEdit, FaSmile, FaUserTimes, FaFire, FaChevronDown, FaChevronUp, FaSpinner, FaFilter, FaSortAmountDown, FaRedo, FaFileAlt
 } from 'react-icons/fa';
+import { Share2 } from 'lucide-react';
 import EmojiPicker from 'emoji-picker-react';
 import { toast } from 'react-toastify';
 import CommunitySkeleton from '../components/skeletons/CommunitySkeleton';
@@ -2010,10 +2011,11 @@ export default function AdminCommunity() {
 
                                             <button
                                                 onClick={() => handleShare(post)}
-                                                className="group flex items-center gap-2 px-3 py-1.5 rounded-full text-gray-500 dark:text-gray-400 hover:bg-green-50 dark:hover:bg-green-900/20 hover:text-green-600 dark:hover:text-green-400 transition-all ml-auto sm:ml-0"
+                                                className="group inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-gray-50 dark:bg-gray-700/60 border border-gray-200/80 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 hover:text-emerald-600 dark:hover:text-emerald-400 hover:border-emerald-200 dark:hover:border-emerald-800 transition-all text-xs font-semibold ml-auto sm:ml-0"
+                                                title="Share discussion"
                                             >
-                                                <FaShare className="text-lg transform group-hover:scale-110 transition-transform" />
-                                                <span className="hidden sm:inline font-medium">Share</span>
+                                                <Share2 className="w-4 h-4 transform group-hover:scale-110 transition-transform" />
+                                                <span className="hidden sm:inline">Share</span>
                                             </button>
                                         </div>
                                     </div>
