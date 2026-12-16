@@ -261,8 +261,10 @@ export function* getActiveThemes(dateInput = new Date()) {
         };
     }
 
-    // Thanksgiving USA (Approximate)
-    if ((year === 2025 && month === 10 && day === 27) || (year === 2026 && month === 10 && day === 26)) {
+    // Thanksgiving USA (4th Thursday of November)
+    const nov1Day = new Date(Date.UTC(year, 10, 1)).getUTCDay();
+    const thanksgivingDay = 1 + ((4 - nov1Day + 7) % 7) + 21;
+    if (month === 10 && day === thanksgivingDay) {
         yield {
             id: 'thanksgiving',
             name: 'Thanksgiving',
@@ -364,9 +366,9 @@ export function* getActiveThemes(dateInput = new Date()) {
         { id: 'mahavir', year: 2026, month: 2, day: 31, window: 0, name: 'Mahavir Jayanti', icon: '🕉️', sec: '🙏', greet: 'Happy Mahavir Jayanti', desc: 'Celebrating peace and non-violence.', deco: 'peace' },
         { id: 'buddha', year: 2026, month: 4, day: 31, window: 0, name: 'Buddha Purnima', icon: '🏵️', sec: '🧘', greet: 'Happy Buddha Purnima', desc: 'Enlightenment and peace to all.', deco: 'lotus' },
         { id: 'gurunanak', year: 2026, month: 10, day: 24, window: 0, name: 'Guru Nanak Jayanti', icon: 'ੴ', sec: '🕯️', greet: 'Happy Gurpurab!', desc: 'Spreading the light of oneness and service.', deco: 'khanda' },
-        { id: 'baisakhi', year: 2026, month: 3, day: 14, window: 0, name: 'Baisakhi', icon: '🌾', sec: ' drum', greet: 'Happy Baisakhi!', desc: 'Celebrating the harvest and the spirit of Punjab.', deco: 'harvest' },
+        { id: 'baisakhi', year: 2026, month: 3, day: 14, window: 0, name: 'Baisakhi', icon: '🌾', sec: '🥁', greet: 'Happy Baisakhi!', desc: 'Celebrating the harvest and the spirit of Punjab.', deco: 'harvest' },
         { id: 'ambedkarjayanti', year: 2026, month: 3, day: 14, window: 0, name: 'Ambedkar Jayanti', icon: '⚖️', sec: '💐', greet: 'Happy Ambedkar Jayanti!', desc: 'Celebrating the birth anniversary of Dr. B.R. Ambedkar, the architect of the Indian Constitution.', deco: 'book' },
-        { id: 'mothers', year: 2026, month: 4, day: 10, window: 0, name: 'Mother\'s Day', icon: '👩‍👧‍👦', sec: ' bouquet', greet: 'Happy Mother\'s Day!', desc: 'Celebrating the love and strength of mothers everywhere.', deco: 'heart' },
+        { id: 'mothers', year: 2026, month: 4, day: 10, window: 0, name: 'Mother\'s Day', icon: '👩‍👧‍👦', sec: '💐', greet: 'Happy Mother\'s Day!', desc: 'Celebrating the love and strength of mothers everywhere.', deco: 'heart' },
         { id: 'fathers', year: 2026, month: 5, day: 21, window: 0, name: 'Father\'s Day', icon: '👨‍👧‍👦', sec: '👔', greet: 'Happy Father\'s Day!', desc: 'Honoring fathers and their endless support.', deco: 'tie' },
 
         // 2027
@@ -383,9 +385,9 @@ export function* getActiveThemes(dateInput = new Date()) {
         { id: 'baisakhi', year: 2027, month: 3, day: 14, window: 0, name: 'Baisakhi', icon: '🌾', sec: '🥁', greet: 'Happy Baisakhi!', desc: 'Celebrating the harvest and the spirit of Punjab.', deco: 'harvest' },
         { id: 'ambedkarjayanti', year: 2027, month: 3, day: 14, window: 0, name: 'Ambedkar Jayanti', icon: '⚖️', sec: '💐', greet: 'Happy Ambedkar Jayanti!', desc: 'Celebrating the birth anniversary of Dr. B.R. Ambedkar, the architect of the Indian Constitution.', deco: 'book' },
         { id: 'ramnavami', year: 2027, month: 3, day: 15, window: 1, name: 'Sri Rama Navami', icon: '🏹', sec: '🚩', greet: 'Jai Shri Ram!', desc: 'Celebrating the birth of Lord Rama. May righteousness prevail.', deco: 'bow' },
-        { id: 'mahavir', year: 2027, month: 3, day: 18, window: 0, name: 'Mahavir Jayanti', icon: '🕉️', sec: '🙏', greet: 'Happy Mahavir Jayanti', desc: 'Celebrating peace and non-violence.', deco: 'peace' },
+        { id: 'mahavir', year: 2027, month: 3, day: 19, window: 0, name: 'Mahavir Jayanti', icon: '🕉️', sec: '🙏', greet: 'Happy Mahavir Jayanti', desc: 'Celebrating peace and non-violence.', deco: 'peace' },
         { id: 'mothers', year: 2027, month: 4, day: 9, window: 0, name: 'Mother\'s Day', icon: '👩‍👧‍👦', sec: '💐', greet: 'Happy Mother\'s Day!', desc: 'Celebrating the love and strength of mothers everywhere.', deco: 'heart' },
-        { id: 'eidadha', year: 2027, month: 4, day: 17, window: 2, name: 'Eid al-Adha', icon: '🕌', sec: '🐑', greet: 'Eid Mubarak!', desc: 'Wishing you a blessed Eid al-Adha filled with sacrifice and faith.', deco: 'lantern' },
+        { id: 'eidadha', year: 2027, month: 4, day: 16, window: 2, name: 'Eid al-Adha', icon: '🕌', sec: '🐑', greet: 'Eid Mubarak!', desc: 'Wishing you a blessed Eid al-Adha filled with sacrifice and faith.', deco: 'lantern' },
         { id: 'buddha', year: 2027, month: 4, day: 20, window: 0, name: 'Buddha Purnima', icon: '🏵️', sec: '🧘', greet: 'Happy Buddha Purnima', desc: 'Enlightenment and peace to all.', deco: 'lotus' },
         { id: 'muharram', year: 2027, month: 5, day: 15, window: 1, name: 'Islamic New Year', icon: '☪️', sec: '📅', greet: 'Blessed Muharram', desc: 'Reflecting on the New Year with faith and hope.', deco: 'moon' },
         { id: 'fathers', year: 2027, month: 5, day: 20, window: 0, name: 'Father\'s Day', icon: '👨‍👧‍👦', sec: '👔', greet: 'Happy Father\'s Day!', desc: 'Honoring fathers and their endless support.', deco: 'tie' },
@@ -403,9 +405,12 @@ export function* getActiveThemes(dateInput = new Date()) {
         { id: 'gurunanak', year: 2027, month: 10, day: 14, window: 0, name: 'Guru Nanak Jayanti', icon: 'ੴ', sec: '🕯️', greet: 'Happy Gurpurab!', desc: 'Spreading the light of oneness and service.', deco: 'khanda' },
     ];
 
+    const todayMs = Date.UTC(year, month, day);
     for (const f of festivals) {
-        if (f.year === year) {
-            if (month === f.month && day >= f.day && day <= f.day + f.window) {
+        if (f.year === year || f.year === year - 1) {
+            const startMs = Date.UTC(f.year, f.month, f.day);
+            const endMs = startMs + f.window * 86400000;
+            if (todayMs >= startMs && todayMs <= endMs) {
                 yield {
                     id: f.id,
                     name: f.name,
@@ -414,7 +419,7 @@ export function* getActiveThemes(dateInput = new Date()) {
                     greeting: f.greet,
                     description: f.desc,
                     logoDecoration: f.deco,
-                    shouldSendEmail: (month === f.month && day === f.day)
+                    shouldSendEmail: (todayMs === startMs)
                 };
             }
         }

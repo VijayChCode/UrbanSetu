@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useSelector } from 'react-redux';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { FaUsers, FaUser, FaMapMarkerAlt, FaBullhorn, FaShieldAlt, FaEnvelope, FaStore, FaComment, FaThumbsUp, FaThumbsDown, FaShare, FaPlus, FaSearch, FaCalendarAlt, FaEllipsisH, FaTimes, FaImage, FaArrowRight, FaArrowLeft, FaLock, FaFlag, FaLeaf, FaCamera, FaTrash, FaCheckCircle, FaExclamationTriangle, FaCalendar, FaTimesCircle, FaEdit, FaSmile, FaFire, FaSpinner } from 'react-icons/fa';
+import { FaUsers, FaUser, FaMapMarkerAlt, FaBullhorn, FaShieldAlt, FaEnvelope, FaStore, FaComment, FaThumbsUp, FaThumbsDown, FaShare, FaPlus, FaSearch, FaCalendarAlt, FaEllipsisH, FaTimes, FaImage, FaArrowRight, FaArrowLeft, FaLock, FaFlag, FaLeaf, FaCamera, FaTrash, FaCheckCircle, FaExclamationTriangle, FaCalendar, FaTimesCircle, FaEdit, FaSmile, FaFire, FaSpinner, FaFilter, FaSortAmountDown, FaThumbtack, FaRedo } from 'react-icons/fa';
 import EmojiPicker from 'emoji-picker-react';
 import { toast } from 'react-toastify';
 import CommunitySkeleton from '../components/skeletons/CommunitySkeleton';
@@ -74,13 +74,17 @@ export default function Community() {
     const [replyText, setReplyText] = useState('');
     const [expandedReplies, setExpandedReplies] = useState({}); // { commentId: boolean }
     const [activeTab, setActiveTab] = useState('All');
+    const [sortBy, setSortBy] = useState('trending');
+    const [cityFilter, setCityFilter] = useState('');
+    const [filterType, setFilterType] = useState('all');
     const [showCreateModal, setShowCreateModal] = useState(false);
     const [isPosting, setIsPosting] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
+    const [postsError, setPostsError] = useState(false);
+    const [statsError, setStatsError] = useState(false);
     const [stats, setStats] = useState({
-        activeMembers: 0,
-        dailyPosts: 0,
-        eventsThisWeek: 0,
+        dailyPosts: null,
+        eventsThisWeek: null,
         trendingTopics: []
     });
     const [expandedComments, setExpandedComments] = useState({});
@@ -93,10 +97,30 @@ export default function Community() {
     const sortedPosts = useMemo(() => {
         if (!posts) return [];
         return [...posts].sort((a, b) => {
-            // 1. Pinned
+            // Always keep pinned announcements on top
             if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
 
-            // 2. Trending Rank
+            if (sortBy === 'mostLiked') {
+                const likesDiff = (b.likes?.length || 0) - (a.likes?.length || 0);
+                if (likesDiff !== 0) return likesDiff;
+                return new Date(b.createdAt) - new Date(a.createdAt);
+            }
+
+            if (sortBy === 'mostCommented') {
+                const commentsDiff = (b.comments?.length || 0) - (a.comments?.length || 0);
+                if (commentsDiff !== 0) return commentsDiff;
+                return new Date(b.createdAt) - new Date(a.createdAt);
+            }
+
+            if (sortBy === 'oldest') {
+                return new Date(a.createdAt) - new Date(b.createdAt);
+            }
+
+            if (sortBy === 'latest') {
+                return new Date(b.createdAt) - new Date(a.createdAt);
+            }
+
+            // Default ('trending'): Trending Rank then Newest
             const trendIndexA = stats.trendingTopics ? stats.trendingTopics.findIndex(t => t._id === a._id) : -1;
             const trendIndexB = stats.trendingTopics ? stats.trendingTopics.findIndex(t => t._id === b._id) : -1;
 
@@ -104,10 +128,9 @@ export default function Community() {
             if (trendIndexA !== -1) return -1;
             if (trendIndexB !== -1) return 1;
 
-            // 3. Created Date (Newest first)
             return new Date(b.createdAt) - new Date(a.createdAt);
         });
-    }, [posts, stats.trendingTopics]);
+    }, [posts, stats.trendingTopics, sortBy]);
 
     const activePost = useMemo(() => {
         if (!postId || !posts || posts.length === 0) return null;
@@ -200,6 +223,7 @@ export default function Community() {
 
      const fetchPosts = async (currentSkip = 0, isLoadMore = false) => {
         try {
+            setPostsError(false);
             if (isLoadMore) {
                 setLoadingMore(true);
             } else if (isInitialLoad) {
@@ -210,13 +234,16 @@ export default function Community() {
             const params = new URLSearchParams();
             if (activeTab !== 'All') params.append('category', activeTab);
             if (searchTerm) params.append('searchTerm', searchTerm);
+            if (cityFilter.trim()) params.append('city', cityFilter.trim());
+            if (filterType !== 'all') params.append('filterType', filterType);
+            if (sortBy !== 'trending') params.append('sort', sortBy);
             if (showMyPosts && currentUser) params.append('userId', currentUser._id);
             if (postId) params.append('postId', postId);
             params.append('limit', limit);
             params.append('skip', currentSkip);
 
             const res = await authenticatedFetch(`${import.meta.env.VITE_API_BASE_URL}/api/forum?${params.toString()}`);
-            const data = await res.json().catch(() => ({ posts: [], hasMore: false }));
+            const data = await res.json().catch(() => null);
 
             if (res.ok && data) {
                 if (isLoadMore) {
@@ -233,6 +260,7 @@ export default function Community() {
                 }
                 setHasMore(Boolean(data.hasMore) && !postId);
             } else {
+                setPostsError(true);
                 setHasMore(false);
                 if (!isLoadMore) {
                     setPosts([]);
@@ -240,6 +268,7 @@ export default function Community() {
             }
         } catch (error) {
             console.error('Failed to fetch posts:', error);
+            setPostsError(true);
             setHasMore(false);
             if (!isLoadMore) {
                 setPosts([]);
@@ -265,7 +294,7 @@ export default function Community() {
             }
         };
         loadData();
-    }, [activeTab, searchTerm, showMyPosts, postId]);
+    }, [activeTab, searchTerm, showMyPosts, postId, sortBy, cityFilter, filterType]);
 
     useEffect(() => {
         if (!hasMore || loadingMore || loading || postId) return;
@@ -291,7 +320,7 @@ export default function Community() {
                 observer.unobserve(target);
             }
         };
-    }, [hasMore, loadingMore, loading, posts.length, postId]);
+    }, [hasMore, loadingMore, loading, posts.length, postId, activeTab, searchTerm, showMyPosts, sortBy, cityFilter, filterType]);
 
     useEffect(() => {
         const delayDebounceFn = setTimeout(async () => {
@@ -323,22 +352,44 @@ export default function Community() {
 
     const fetchStats = async () => {
         try {
+            setStatsError(false);
             const res = await authenticatedFetch(`${import.meta.env.VITE_API_BASE_URL}/api/forum/stats`);
             if (res.ok) {
                 const data = await res.json();
-                setStats(data);
+                setStats({
+                    dailyPosts: data.dailyPosts ?? null,
+                    eventsThisWeek: data.eventsThisWeek ?? null,
+                    trendingTopics: Array.isArray(data.trendingTopics) ? data.trendingTopics : []
+                });
+            } else {
+                setStatsError(true);
+                setStats({ dailyPosts: null, eventsThisWeek: null, trendingTopics: [] });
             }
         } catch (error) {
             console.error('Failed to fetch stats:', error);
+            setStatsError(true);
+            setStats({ dailyPosts: null, eventsThisWeek: null, trendingTopics: [] });
         }
     };
+
+    const resetAllFilters = () => {
+        setActiveTab('All');
+        setSearchTerm('');
+        setCityFilter('');
+        setSortBy('trending');
+        setFilterType('all');
+        setShowMyPosts(false);
+        if (postId) navigate(currentUser ? '/user/community' : '/community');
+    };
+
+    const hasActiveFilters = activeTab !== 'All' || Boolean(searchTerm) || Boolean(cityFilter) || sortBy !== 'trending' || filterType !== 'all' || showMyPosts;
 
     useEffect(() => {
         // Socket listeners
         const handlePostCreated = (newPost) => {
             if (activeTab === 'All' || activeTab === newPost.category) {
                 setPosts(prev => [newPost, ...prev]);
-                setStats(prev => ({ ...prev, dailyPosts: prev.dailyPosts + 1 }));
+                setStats(prev => ({ ...prev, dailyPosts: prev.dailyPosts !== null ? prev.dailyPosts + 1 : 1 }));
             }
         };
 
@@ -1321,20 +1372,132 @@ export default function Community() {
             <style>{styles}</style>
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 {/* Header */}
-                <div className="text-center mb-10">
-                    <h1 className="text-4xl font-bold text-gray-900 dark:text-white mb-4">Neighborhood Community Hub</h1>
-                    <p className="text-lg text-gray-600 dark:text-gray-400 max-w-2xl mx-auto">
+                <div className="text-center mb-8">
+                    <h1 className="text-3xl sm:text-4xl font-bold text-gray-900 dark:text-white mb-3">Neighborhood Community Hub</h1>
+                    <p className="text-base sm:text-lg text-gray-600 dark:text-gray-400 max-w-2xl mx-auto">
                         Connect with your neighbors, discuss local events, share safety alerts, and build a better community together.
                     </p>
-                    <div className="w-24 h-1 bg-blue-600 mx-auto mt-6 rounded-full opacity-20"></div>
+                    <div className="w-24 h-1 bg-blue-600 mx-auto mt-5 rounded-full opacity-20"></div>
                 </div>
 
-                {/* Controls & Tabs Header Panel */}
-                <div className="relative z-30 bg-white/80 dark:bg-gray-900/60 backdrop-blur-md rounded-2xl border border-gray-150 dark:border-gray-800 p-4 mb-8 shadow-sm transition-all duration-300">
-                    <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-4">
-                        
-                        {/* Categories Horizontal Scroll */}
-                        <div className="flex overflow-x-auto gap-1.5 pb-1 lg:pb-0 hide-scrollbar -mx-2 px-2 flex-1">
+                {/* Top Community Overview Strip (Stats, Trending Topics, Guidelines & Support) */}
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4 mb-6">
+                    {/* Community Stats */}
+                    <div className="lg:col-span-3 bg-white/90 dark:bg-gray-900/80 backdrop-blur-md rounded-2xl shadow-sm border border-gray-200/70 dark:border-gray-800 p-4 flex flex-col justify-between transition-colors duration-300">
+                        <div className="flex items-center justify-between mb-3">
+                            <h3 className="text-sm font-bold text-gray-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
+                                <FaFire className="text-orange-500 text-xs" /> Community Stats
+                            </h3>
+                            {statsError && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800">
+                                    N/A
+                                </span>
+                            )}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2.5 flex-1">
+                            <div className="flex flex-col justify-between bg-green-50/80 dark:bg-green-900/20 p-3 rounded-xl border border-green-100 dark:border-green-800/60">
+                                <div className="flex items-center gap-2 text-green-600 dark:text-green-300 mb-1">
+                                    <FaComment className="text-xs shrink-0" />
+                                    <span className="text-[11px] font-semibold text-gray-700 dark:text-gray-300 leading-tight">Daily Posts</span>
+                                </div>
+                                <span className="font-extrabold text-gray-900 dark:text-white text-xl">
+                                    {statsError || stats.dailyPosts === null ? 'N/A' : stats.dailyPosts}
+                                </span>
+                            </div>
+                            <div className="flex flex-col justify-between bg-purple-50/80 dark:bg-purple-900/20 p-3 rounded-xl border border-purple-100 dark:border-purple-800/60">
+                                <div className="flex items-center gap-2 text-purple-600 dark:text-purple-300 mb-1">
+                                    <FaCalendarAlt className="text-xs shrink-0" />
+                                    <span className="text-[11px] font-semibold text-gray-700 dark:text-gray-300 leading-tight">Events This Week</span>
+                                </div>
+                                <span className="font-extrabold text-gray-900 dark:text-white text-xl">
+                                    {statsError || stats.eventsThisWeek === null ? 'N/A' : stats.eventsThisWeek}
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Trending Topics */}
+                    <div className="lg:col-span-5 bg-gradient-to-br from-blue-600 to-indigo-700 dark:from-gray-900 dark:to-blue-950 rounded-2xl shadow-md border border-blue-500/20 dark:border-blue-900/40 p-4 text-white overflow-hidden relative transition-colors duration-300">
+                        <div className="absolute top-0 right-0 w-28 h-28 bg-white opacity-10 rounded-full blur-2xl -mr-10 -mt-10 pointer-events-none"></div>
+                        <div className="flex items-center justify-between mb-2.5 relative z-10">
+                            <h3 className="text-sm font-bold uppercase tracking-wider flex items-center gap-2">
+                                <FaBullhorn className="text-yellow-300 text-xs" /> Trending Topics
+                            </h3>
+                            <span className="text-[10px] font-semibold bg-white/15 px-2 py-0.5 rounded-full text-blue-50">Top 3</span>
+                        </div>
+                        <ul className="space-y-1.5 relative z-10">
+                            {statsError ? (
+                                <li className="text-xs text-blue-100 bg-white/10 rounded-xl px-3 py-3 text-center font-medium">
+                                    Trending topics unavailable (N/A)
+                                </li>
+                            ) : stats.trendingTopics && stats.trendingTopics.length > 0 ? (
+                                stats.trendingTopics.map((topic, index) => (
+                                    <li
+                                        key={topic._id}
+                                        onClick={() => navigate(currentUser ? `/user/community/post/${topic._id}` : `/community/post/${topic._id}`)}
+                                        className="flex items-center cursor-pointer hover:bg-white/15 bg-white/10 px-2.5 py-1.5 rounded-xl transition-colors group"
+                                    >
+                                        <span className="w-6 h-6 rounded-full bg-white/20 text-white flex items-center justify-center text-[11px] font-bold mr-2.5 shrink-0 group-hover:scale-110 transition-transform">
+                                            #{index + 1}
+                                        </span>
+                                        <span className="text-xs sm:text-sm font-medium truncate">{topic.title}</span>
+                                    </li>
+                                ))
+                            ) : (
+                                <li className="text-xs opacity-80 py-3 text-center">No trending topics yet.</li>
+                            )}
+                        </ul>
+                    </div>
+
+                    {/* Guidelines & Community Support */}
+                    <div className="md:col-span-2 lg:col-span-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
+                        {/* Guidelines */}
+                        <div className="bg-white/90 dark:bg-gray-900/80 backdrop-blur-md rounded-2xl shadow-sm border border-gray-200/70 dark:border-gray-800 p-3.5 flex items-start gap-3 transition-colors duration-300">
+                            <div className="p-2 bg-amber-100 dark:bg-amber-900/30 rounded-xl text-amber-600 dark:text-amber-400 shrink-0 mt-0.5">
+                                <FaShieldAlt className="text-sm" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-2">
+                                    <h3 className="text-sm font-bold text-gray-900 dark:text-white">Guidelines</h3>
+                                    <Link
+                                        to={currentUser?.role === 'admin' || currentUser?.role === 'rootadmin' ? '/admin/community-guidelines' : currentUser ? '/user/community-guidelines' : '/community-guidelines'}
+                                        className="inline-flex items-center gap-1 text-xs text-blue-600 dark:text-blue-400 font-bold hover:underline group shrink-0"
+                                    >
+                                        View Guidelines <FaArrowRight className="text-[10px] group-hover:translate-x-0.5 transition-transform" />
+                                    </Link>
+                                </div>
+                                <p className="text-xs text-gray-600 dark:text-gray-400 mt-1 line-clamp-2">
+                                    Our community is built on respect. Review our guidelines to keep UrbanSetu safe.
+                                </p>
+                            </div>
+                        </div>
+
+                        {/* Community Support */}
+                        <div className="bg-gradient-to-br from-blue-50/60 to-indigo-50/60 dark:from-gray-900/80 dark:to-blue-950/30 rounded-2xl shadow-sm border border-blue-100/60 dark:border-gray-800 p-3.5 flex items-start gap-3 transition-colors duration-300">
+                            <div className="p-2 bg-blue-100 dark:bg-blue-900/40 rounded-xl text-blue-600 dark:text-blue-400 shrink-0 mt-0.5">
+                                <FaEnvelope className="text-sm" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                                <h3 className="text-sm font-bold text-gray-900 dark:text-white">Community Support</h3>
+                                <p className="text-xs text-gray-600 dark:text-gray-400 mt-0.5 line-clamp-1">
+                                    Questions on guidelines, moderation, or feedback?
+                                </p>
+                                <a
+                                    href="mailto:urbansetu.noreply@gmail.com"
+                                    className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline group mt-1 truncate max-w-full"
+                                >
+                                    <span className="truncate">urbansetu.noreply@gmail.com</span> <FaArrowRight className="text-[10px] shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                {/* Controls, Search & Filters Panel */}
+                <div className="relative z-30 bg-white/90 dark:bg-gray-900/75 backdrop-blur-md rounded-2xl border border-gray-200/80 dark:border-gray-800 p-4 mb-8 shadow-sm transition-all duration-300 space-y-3.5">
+                    {/* Row 1: Category Pills + Primary New Post CTA */}
+                    <div className="flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3 pb-3 border-b border-gray-100 dark:border-gray-800">
+                        <div className="flex flex-wrap items-center gap-1.5 flex-1">
                             {categories.map((cat) => {
                                 const isActive = activeTab === cat.id;
                                 return (
@@ -1344,90 +1507,169 @@ export default function Community() {
                                             setActiveTab(cat.id);
                                             if (postId) navigate(currentUser ? '/user/community' : '/community');
                                         }}
-                                        className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all duration-300 ${
+                                        className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all duration-200 ${
                                             isActive
-                                                ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20 scale-[1.02]'
-                                                : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800 border border-transparent hover:border-gray-200 dark:hover:border-gray-700'
+                                                ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
+                                                : 'bg-gray-50 dark:bg-gray-800/70 text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800 border border-gray-200/60 dark:border-gray-700/60'
                                         }`}
                                     >
-                                        <cat.icon className={`text-xs ${isActive ? 'text-white' : 'text-gray-400 dark:text-gray-500'}`} />
-                                        {cat.label}
+                                        <cat.icon className={`text-xs shrink-0 ${isActive ? 'text-white' : 'text-gray-400 dark:text-gray-500'}`} />
+                                        <span>{cat.label}</span>
                                     </button>
                                 );
                             })}
                         </div>
 
-                        {/* Search and Secondary Actions Block */}
-                        <div className="flex flex-col sm:flex-row items-center gap-2.5 flex-shrink-0 w-full lg:w-auto">
-                            {/* Search bar */}
-                            <div className="relative w-full lg:w-60 xl:w-64">
-                                <FaSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-450 text-sm" />
-                                <input
-                                    type="text"
-                                    placeholder="Search discussions..."
-                                    value={searchTerm}
-                                    onChange={(e) => setSearchTerm(e.target.value)}
-                                    onFocus={() => searchTerm.length > 2 && setShowSuggestions(true)}
-                                    onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
-                                    className="w-full pl-10 pr-4 py-2 rounded-xl border border-gray-200 dark:border-gray-700/80 bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-500/40 text-xs sm:text-sm transition-all"
-                                />
-                                {/* Search Suggestions popup */}
-                                {showSuggestions && suggestions.length > 0 && (
-                                    <div className="absolute top-full left-0 w-full bg-white dark:bg-gray-900 shadow-xl rounded-xl mt-2 z-50 border border-gray-150 dark:border-gray-800 overflow-hidden animate-fade-in max-h-60 overflow-y-auto">
-                                        <div className="px-3 py-2 bg-gray-50 dark:bg-gray-950/80 text-[10px] font-black text-gray-400 uppercase tracking-wider border-b border-gray-150 dark:border-gray-800">
-                                            Suggested Discussions
-                                        </div>
-                                        {suggestions.map((s, i) => (
-                                            <div
-                                                key={i}
-                                                className="px-4 py-3 hover:bg-blue-50 dark:hover:bg-blue-900/20 cursor-pointer text-xs sm:text-sm text-gray-700 dark:text-gray-200 border-b border-gray-100 dark:border-gray-800 last:border-0 transition-colors flex items-center gap-3 group"
-                                                onClick={() => handleSearchSelect(s)}
-                                            >
-                                                <div className="w-7 h-7 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center flex-shrink-0 group-hover:bg-blue-100 dark:group-hover:bg-blue-900/50 transition-colors">
-                                                    <FaSearch className="text-gray-400 group-hover:text-blue-500 dark:text-gray-500 text-[10px]" />
-                                                </div>
-                                                <span className="truncate font-semibold group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">{s.title}</span>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
+                        <button
+                            onClick={() => {
+                                if (!currentUser) return setAuthModal({ isOpen: true, action: 'post' });
+                                setShowCreateModal(true);
+                            }}
+                            className="flex items-center justify-center gap-2 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl text-xs sm:text-sm font-bold hover:shadow-lg hover:shadow-blue-500/25 active:scale-95 transition-all shrink-0"
+                        >
+                            <FaPlus className="text-xs" />
+                            <span>New Post</span>
+                        </button>
+                    </div>
 
-                            {/* Secondary Action buttons */}
-                            <div className="flex items-center gap-2 w-full sm:w-auto">
-                                {currentUser && (
-                                    <button
-                                        onClick={() => setShowMyPosts(!showMyPosts)}
-                                        className={`flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-300 border flex-1 sm:flex-none ${
-                                            showMyPosts
-                                                ? 'bg-blue-600 border-blue-600 text-white shadow-md shadow-blue-500/20'
-                                                : 'bg-white dark:bg-gray-950 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-700/80 hover:bg-gray-50 dark:hover:bg-gray-800/80'
-                                        }`}
-                                    >
-                                        <FaUser className="text-xs" />
-                                        <span>Your Posts</span>
-                                    </button>
-                                )}
+                    {/* Row 2: Search, City Filter, Sort & Discussion Filters */}
+                    <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">
+                        {/* Search bar */}
+                        <div className="relative flex-1 min-w-0">
+                            <FaSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm" />
+                            <input
+                                type="text"
+                                placeholder="Search discussions by title or topic..."
+                                value={searchTerm}
+                                onChange={(e) => setSearchTerm(e.target.value)}
+                                onFocus={() => searchTerm.length > 2 && setShowSuggestions(true)}
+                                onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
+                                className="w-full pl-10 pr-8 py-2 rounded-xl border border-gray-200 dark:border-gray-700/80 bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-500/40 text-xs sm:text-sm transition-all"
+                            />
+                            {searchTerm && (
                                 <button
-                                    onClick={() => {
-                                        if (!currentUser) return setAuthModal({ isOpen: true, action: 'post' });
-                                        setShowCreateModal(true);
-                                    }}
-                                    className="flex items-center justify-center gap-1.5 px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl text-xs sm:text-sm font-bold hover:shadow-lg hover:shadow-blue-500/20 active:scale-95 transition-all flex-1 sm:flex-none"
+                                    type="button"
+                                    onClick={() => setSearchTerm('')}
+                                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                                    title="Clear search"
                                 >
-                                    <FaPlus className="text-xs" />
-                                    <span>New Post</span>
+                                    <FaTimes className="text-xs" />
                                 </button>
-                            </div>
+                            )}
+                            {/* Search Suggestions popup */}
+                            {showSuggestions && suggestions.length > 0 && (
+                                <div className="absolute top-full left-0 w-full bg-white dark:bg-gray-900 shadow-xl rounded-xl mt-2 z-50 border border-gray-150 dark:border-gray-800 overflow-hidden animate-fade-in max-h-60 overflow-y-auto">
+                                    <div className="px-3 py-2 bg-gray-50 dark:bg-gray-950/80 text-[10px] font-black text-gray-400 uppercase tracking-wider border-b border-gray-150 dark:border-gray-800">
+                                        Suggested Discussions
+                                    </div>
+                                    {suggestions.map((s, i) => (
+                                        <div
+                                            key={i}
+                                            className="px-4 py-3 hover:bg-blue-50 dark:hover:bg-blue-900/20 cursor-pointer text-xs sm:text-sm text-gray-700 dark:text-gray-200 border-b border-gray-100 dark:border-gray-800 last:border-0 transition-colors flex items-center gap-3 group"
+                                            onClick={() => handleSearchSelect(s)}
+                                        >
+                                            <div className="w-7 h-7 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center flex-shrink-0 group-hover:bg-blue-100 dark:group-hover:bg-blue-900/50 transition-colors">
+                                                <FaSearch className="text-gray-400 group-hover:text-blue-500 dark:text-gray-500 text-[10px]" />
+                                            </div>
+                                            <span className="truncate font-semibold group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">{s.title}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
                         </div>
 
+                        {/* Filter Controls Group */}
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {/* City Filter */}
+                            <div className="relative w-full sm:w-44">
+                                <FaMapMarkerAlt className="absolute left-3 top-1/2 -translate-y-1/2 text-red-400 text-xs" />
+                                <input
+                                    type="text"
+                                    placeholder="Filter by city..."
+                                    value={cityFilter}
+                                    onChange={(e) => setCityFilter(e.target.value)}
+                                    className="w-full pl-8 pr-7 py-2 rounded-xl border border-gray-200 dark:border-gray-700/80 bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500/40 text-xs sm:text-sm"
+                                />
+                                {cityFilter && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setCityFilter('')}
+                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                                        title="Clear city"
+                                    >
+                                        <FaTimes className="text-[10px]" />
+                                    </button>
+                                )}
+                            </div>
+
+                            {/* Sort Dropdown */}
+                            <div className="relative flex items-center">
+                                <FaSortAmountDown className="absolute left-3 text-gray-400 text-xs pointer-events-none" />
+                                <select
+                                    value={sortBy}
+                                    onChange={(e) => setSortBy(e.target.value)}
+                                    aria-label="Sort discussions"
+                                    className="pl-8 pr-7 py-2 rounded-xl border border-gray-200 dark:border-gray-700/80 bg-gray-50 dark:bg-gray-950 text-gray-700 dark:text-gray-200 text-xs sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/40 cursor-pointer"
+                                >
+                                    <option value="trending">Sort: Trending</option>
+                                    <option value="latest">Sort: Latest First</option>
+                                    <option value="mostLiked">Sort: Most Liked</option>
+                                    <option value="mostCommented">Sort: Most Discussed</option>
+                                    <option value="oldest">Sort: Oldest First</option>
+                                </select>
+                            </div>
+
+                            {/* Post Type / Scope Filter */}
+                            <div className="relative flex items-center">
+                                <FaFilter className="absolute left-3 text-gray-400 text-xs pointer-events-none" />
+                                <select
+                                    value={filterType}
+                                    onChange={(e) => setFilterType(e.target.value)}
+                                    aria-label="Filter discussion type"
+                                    className="pl-8 pr-7 py-2 rounded-xl border border-gray-200 dark:border-gray-700/80 bg-gray-50 dark:bg-gray-950 text-gray-700 dark:text-gray-200 text-xs sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/40 cursor-pointer"
+                                >
+                                    <option value="all">Filter: All Discussions</option>
+                                    <option value="pinned">Filter: Pinned Only</option>
+                                    <option value="media">Filter: With Photos</option>
+                                    <option value="unanswered">Filter: Unanswered</option>
+                                </select>
+                            </div>
+
+                            {/* Your Posts Toggle Pill */}
+                            {currentUser && (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowMyPosts(!showMyPosts)}
+                                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 border whitespace-nowrap ${
+                                        showMyPosts
+                                            ? 'bg-indigo-600 border-indigo-600 text-white shadow-md shadow-indigo-500/25'
+                                            : 'bg-gray-50 dark:bg-gray-950 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-700/80 hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-400'
+                                    }`}
+                                >
+                                    <FaUser className="text-[11px]" />
+                                    <span>Your Posts</span>
+                                </button>
+                            )}
+
+                            {/* Clear Filters Button */}
+                            {hasActiveFilters && (
+                                <button
+                                    type="button"
+                                    onClick={resetAllFilters}
+                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/60 hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors whitespace-nowrap"
+                                >
+                                    <FaRedo className="text-[11px]" />
+                                    <span>Reset</span>
+                                </button>
+                            )}
+                        </div>
                     </div>
                 </div>
 
-                {/* Feed */}
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                {/* Full-Width Feed */}
+                <div className="w-full space-y-6">
                     {/* Main Content */}
-                    <div className="lg:col-span-2 space-y-6">
+                    <div className="space-y-6">
                         {postId && (
                             <button
                                 onClick={() => navigate(currentUser ? '/user/community' : '/community')}
@@ -1461,17 +1703,46 @@ export default function Community() {
                                         </button>
                                     </div>
                                 </div>
+                            ) : postsError ? (
+                                <div className="text-center py-16 px-6 bg-white dark:bg-gray-900 rounded-2xl shadow-sm border border-red-100 dark:border-red-900/40 transition-colors duration-300">
+                                    <FaExclamationTriangle className="text-5xl text-red-400 mx-auto mb-4" />
+                                    <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Unable to load discussions (N/A)</h3>
+                                    <p className="text-gray-500 dark:text-gray-400 max-w-md mx-auto mb-6 text-sm">
+                                        We couldn't fetch the latest community posts right now. Please check your connection and try again.
+                                    </p>
+                                    <button
+                                        onClick={() => {
+                                            fetchPosts(0, false);
+                                            fetchStats();
+                                        }}
+                                        className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white rounded-xl font-bold text-sm hover:bg-blue-700 transition-colors"
+                                    >
+                                        <FaRedo className="text-xs" /> Retry
+                                    </button>
+                                </div>
                             ) : (
                                 <div className="text-center py-20 bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-100 dark:border-gray-800 transition-colors duration-300">
                                     <FaUsers className="text-6xl text-gray-200 dark:text-gray-800 mx-auto mb-4" />
                                     <h3 className="text-xl font-semibold text-gray-800 dark:text-white mb-2">No posts found</h3>
-                                    <p className="text-gray-500 dark:text-gray-400 mb-6">Be the first to start a conversation in this category!</p>
-                                    <button
-                                        onClick={() => currentUser ? setShowCreateModal(true) : setAuthModal({ isOpen: true, action: 'post' })}
-                                        className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
-                                    >
-                                        Start Discussion
-                                    </button>
+                                    <p className="text-gray-500 dark:text-gray-400 mb-6">
+                                        {hasActiveFilters ? 'No discussions match your active search or filters.' : 'Be the first to start a conversation in this category!'}
+                                    </p>
+                                    <div className="flex flex-wrap items-center justify-center gap-3">
+                                        {hasActiveFilters && (
+                                            <button
+                                                onClick={resetAllFilters}
+                                                className="px-5 py-2 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 font-semibold text-sm"
+                                            >
+                                                Reset Filters
+                                            </button>
+                                        )}
+                                        <button
+                                            onClick={() => currentUser ? setShowCreateModal(true) : setAuthModal({ isOpen: true, action: 'post' })}
+                                            className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-semibold text-sm"
+                                        >
+                                            Start Discussion
+                                        </button>
+                                    </div>
                                 </div>
                             )
                         ) : (
@@ -1582,7 +1853,9 @@ export default function Community() {
                                                         title="Like"
                                                     >
                                                         <FaThumbsUp className={`text-base transform group-hover:scale-110 transition-transform ${currentUser && post.likes?.includes(currentUser._id) ? 'fill-current' : ''}`} />
-                                                        <span className="font-semibold text-xs">{post.likes?.length || 0}</span>
+                                                        {(post.likes?.length || 0) > 0 && (
+                                                            <span className="font-semibold text-xs">{post.likes.length}</span>
+                                                        )}
                                                     </button>
                                                     <div className="w-[1px] h-4 bg-gray-200 dark:bg-gray-700"></div>
                                                     <button
@@ -1740,7 +2013,7 @@ export default function Community() {
                                                                                     onClick={() => currentUser ? handleCommentReaction(post._id, comment._id, 'like') : setAuthModal({ isOpen: true, action: 'like' })}
                                                                                     className={`flex items-center gap-1 text-[10px] font-bold ${currentUser && comment.likes?.includes(currentUser._id) ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400 dark:text-gray-500 hover:text-blue-600 dark:hover:text-blue-400'}`}
                                                                                 >
-                                                                                    <FaThumbsUp size={10} /> {comment.likes?.length || 0}
+                                                                                    <FaThumbsUp size={10} />{(comment.likes?.length || 0) > 0 && <span>{comment.likes.length}</span>}
                                                                                 </button>
                                                                                 <button
                                                                                     onClick={() => currentUser ? handleCommentReaction(post._id, comment._id, 'dislike') : setAuthModal({ isOpen: true, action: 'dislike' })}
@@ -2007,7 +2280,7 @@ export default function Community() {
                                                                                                                     onClick={() => currentUser ? handleReplyReaction(post._id, comment._id, reply._id, 'like') : setAuthModal({ isOpen: true, action: 'like' })}
                                                                                                                     className={`flex items-center gap-1 text-xs font-bold ${currentUser && reply.likes?.includes(currentUser._id) ? 'text-blue-600' : 'text-gray-400 hover:text-blue-600'}`}
                                                                                                                 >
-                                                                                                                    <FaThumbsUp size={10} /> {reply.likes?.length || 0}
+                                                                                                                    <FaThumbsUp size={10} />{(reply.likes?.length || 0) > 0 && <span>{reply.likes.length}</span>}
                                                                                                                 </button>
                                                                                                                 <button
                                                                                                                     onClick={() => currentUser ? handleReplyReaction(post._id, comment._id, reply._id, 'dislike') : setAuthModal({ isOpen: true, action: 'dislike' })}
@@ -2312,141 +2585,6 @@ export default function Community() {
                                 )}
                             </div>
                         )}
-                    </div>
-
-                    {/* Sidebar */}
-                    <div className="hidden lg:block space-y-6">
-                        {/* Community Stats */}
-                        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-100 dark:border-gray-800 p-6 transition-colors duration-300">
-                            <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-4">Community Stats</h3>
-                            <div className="space-y-4">
-                                <div className="flex justify-between items-center bg-green-50 dark:bg-green-900/20 p-3 rounded-lg border border-green-100 dark:border-green-800">
-                                    <div className="flex items-center gap-3">
-                                        <div className="p-2 bg-green-100 dark:bg-green-800 rounded-full text-green-600 dark:text-green-300"><FaComment /></div>
-                                        <span className="text-gray-700 dark:text-gray-300 font-medium">Daily Posts</span>
-                                    </div>
-                                    <span className="font-bold text-gray-900 dark:text-white text-lg">{stats.dailyPosts}</span>
-                                </div>
-                                <div className="flex justify-between items-center bg-purple-50 dark:bg-purple-900/20 p-3 rounded-lg border border-purple-100 dark:border-purple-800">
-                                    <div className="flex items-center gap-3">
-                                        <div className="p-2 bg-purple-100 dark:bg-purple-800 rounded-full text-purple-600 dark:text-purple-300"><FaCalendarAlt /></div>
-                                        <span className="text-gray-700 dark:text-gray-300 font-medium">Events This Week</span>
-                                    </div>
-                                    <span className="font-bold text-gray-900 dark:text-white text-lg">{stats.eventsThisWeek}</span>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Trending Topics */}
-                        {/* Trending Topics - Animated list */}
-                        <div className="bg-gradient-to-br from-blue-600 to-indigo-700 dark:from-gray-900 dark:to-blue-900 rounded-xl shadow-lg border border-transparent p-6 text-white overflow-hidden relative transition-colors duration-300">
-                            {/* Decorative circles */}
-                            <div className="absolute top-0 right-0 w-32 h-32 bg-white opacity-10 rounded-full blur-2xl -mr-10 -mt-10"></div>
-                            <div className="absolute bottom-0 left-0 w-24 h-24 bg-white opacity-10 rounded-full blur-2xl -ml-10 -mb-10"></div>
-
-                            <h3 className="text-lg font-bold mb-4 relative z-10 flex items-center gap-2">
-                                <FaBullhorn className="text-yellow-300" /> Trending Topics
-                            </h3>
-                            <ul className="space-y-3 relative z-10">
-                                {stats.trendingTopics && stats.trendingTopics.length > 0 ? (
-                                    stats.trendingTopics.map((topic, index) => (
-                                        <li
-                                            key={topic._id}
-                                            onClick={() => navigate(currentUser ? `/user/community/post/${topic._id}` : `/community/post/${topic._id}`)}
-                                            className="flex items-center cursor-pointer hover:bg-white/10 p-2 rounded-lg transition-colors group"
-                                        >
-                                            <span className="w-8 h-8 rounded-full bg-white/20 text-white flex items-center justify-center text-xs mr-3 group-hover:scale-110 transition-transform">#{index + 1}</span>
-                                            <span className="font-medium truncate">{topic.title}</span>
-                                        </li>
-                                    ))
-                                ) : (
-                                    <li className="text-sm opacity-80 pl-2">No trending topics yet.</li>
-                                )}
-                            </ul>
-                        </div>
-
-                        {/* Community Guidelines Link Card */}
-                        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-100 dark:border-gray-800 p-6 transition-colors duration-300">
-                            <div className="flex items-center gap-3 mb-4">
-                                <div className="p-2 bg-amber-100 dark:bg-amber-900/20 rounded-full text-amber-600 dark:text-amber-400">
-                                    <FaShieldAlt />
-                                </div>
-                                <h3 className="text-lg font-bold text-gray-900 dark:text-white">Guidelines</h3>
-                            </div>
-                            <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-                                Our community is built on respect. Please review our guidelines to keep UrbanSetu a safe place for everyone.
-                            </p>
-                            <Link
-                                to={currentUser?.role === 'admin' || currentUser?.role === 'rootadmin' ? '/admin/community-guidelines' : currentUser ? '/user/community-guidelines' : '/community-guidelines'}
-                                className="inline-flex items-center gap-2 text-blue-600 dark:text-blue-400 font-bold hover:underline group"
-                            >
-                                View Guidelines <FaArrowRight className="text-xs group-hover:translate-x-1 transition-transform" />
-                            </Link>
-                        </div>
-
-                        {/* Community Support & Feedback card in Sidebar */}
-                        <div className="bg-gradient-to-br from-blue-50/40 to-indigo-50/40 dark:from-gray-900/60 dark:to-blue-950/20 rounded-xl shadow-sm border border-blue-100/30 dark:border-gray-800 p-6 transition-all duration-300 hover:scale-[1.01]">
-                            <div className="flex items-center gap-3 mb-3">
-                                <div className="p-2 bg-blue-100 dark:bg-blue-900/40 rounded-full text-blue-600 dark:text-blue-400">
-                                    <FaEnvelope />
-                                </div>
-                                <h3 className="text-base font-bold text-gray-900 dark:text-white">Community Support</h3>
-                            </div>
-                            <p className="text-xs text-gray-600 dark:text-gray-400 mb-4 leading-relaxed">
-                                Have questions about our community guidelines, need moderation assistance, or want to share feedback? Our team is here to support you.
-                            </p>
-                            <a 
-                                href="mailto:urbansetu.noreply@gmail.com"
-                                className="inline-flex items-center gap-2 text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline group"
-                            >
-                                urbansetu.noreply@gmail.com <FaArrowRight className="text-[10px] group-hover:translate-x-1 transition-transform" />
-                            </a>
-                        </div>
-                    </div>
-                </div>
-
-                {/* Mobile-only Guidelines & Support Block */}
-                <div className="block lg:hidden mt-8 space-y-6">
-                    {/* Guidelines Card */}
-                    <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800 p-6 transition-colors duration-300">
-                        <div className="flex items-center gap-3 mb-4">
-                            <div className="p-2 bg-amber-100 dark:bg-amber-900/20 rounded-full text-amber-600 dark:text-amber-400">
-                                <FaShieldAlt />
-                            </div>
-                            <h3 className="text-lg font-bold text-gray-900 dark:text-white">Guidelines</h3>
-                        </div>
-                        <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-                            Our community is built on respect. Please review our guidelines to keep UrbanSetu a safe place for everyone.
-                        </p>
-                        <Link
-                            to={currentUser?.role === 'admin' || currentUser?.role === 'rootadmin' ? '/admin/community-guidelines' : currentUser ? '/user/community-guidelines' : '/community-guidelines'}
-                            className="inline-flex items-center gap-2 text-blue-600 dark:text-blue-400 font-bold hover:underline group"
-                        >
-                            View Guidelines <FaArrowRight className="text-xs group-hover:translate-x-1 transition-transform" />
-                        </Link>
-                    </div>
-
-                    {/* Support Block */}
-                    <div className="bg-gradient-to-r from-blue-50/50 to-indigo-50/50 dark:from-gray-900/50 dark:to-blue-950/20 rounded-2xl p-6 border border-blue-100/50 dark:border-gray-800 shadow-sm">
-                        <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-                            <div className="flex flex-col sm:flex-row items-center gap-3 text-center sm:text-left">
-                                <div className="p-2.5 bg-blue-100 dark:bg-blue-900/40 rounded-xl text-blue-600 dark:text-blue-400">
-                                    <FaEnvelope className="text-lg" />
-                                </div>
-                                <div>
-                                    <h3 className="text-base font-bold text-gray-900 dark:text-white">Community Support & Feedback</h3>
-                                    <p className="text-xs text-gray-600 dark:text-gray-400 mt-0.5">
-                                        Have guidelines questions or need moderation support? Reach us out.
-                                    </p>
-                                </div>
-                            </div>
-                            <a 
-                                href="mailto:urbansetu.noreply@gmail.com"
-                                className="w-full sm:w-auto text-center px-4 py-2 bg-white dark:bg-gray-800 text-blue-600 dark:text-blue-400 text-sm font-bold border border-blue-100 dark:border-gray-700/60 rounded-xl shadow-sm hover:bg-blue-50"
-                            >
-                                urbansetu.noreply@gmail.com
-                            </a>
-                        </div>
                     </div>
                 </div>
 

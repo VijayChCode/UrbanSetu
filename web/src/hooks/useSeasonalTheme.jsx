@@ -348,9 +348,10 @@ export function* getActiveThemes() {
         };
     }
 
-    // Thanksgiving USA (4th Thursday Nov - approximations)
-    // 2025: Nov 27, 2026: Nov 26
-    if ((year === 2025 && month === 10 && day === 27) || (year === 2026 && month === 10 && day === 26)) {
+    // Thanksgiving USA (4th Thursday of November)
+    const nov1Day = new Date(Date.UTC(year, 10, 1)).getUTCDay();
+    const thanksgivingDay = 1 + ((4 - nov1Day + 7) % 7) + 21;
+    if (month === 10 && day === thanksgivingDay) {
         yield {
             id: 'thanksgiving',
             name: 'Thanksgiving',
@@ -477,9 +478,9 @@ export function* getActiveThemes() {
         { id: 'baisakhi', year: 2027, month: 3, day: 14, window: 0, name: 'Baisakhi', icon: '🌾', sec: '🥁', greet: 'Happy Baisakhi!', effect: 'baisakhi', grad: 'bg-gradient-to-r from-yellow-500 via-orange-500 to-red-600', deco: 'harvest' },
         { id: 'ambedkarjayanti', year: 2027, month: 3, day: 14, window: 0, name: 'Ambedkar Jayanti', icon: '⚖️', sec: '💐', greet: 'Happy Ambedkar Jayanti!', effect: 'ambedkar', grad: 'bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-800', deco: 'book' },
         { id: 'ramnavami', year: 2027, month: 3, day: 15, window: 1, name: 'Sri Rama Navami', icon: '🏹', sec: '🚩', greet: 'Jai Shri Ram!', effect: 'ramnavami', grad: 'bg-gradient-to-r from-orange-500 via-yellow-500 to-red-500', deco: 'bow' },
-        { id: 'mahavir', year: 2027, month: 3, day: 18, window: 0, name: 'Mahavir Jayanti', icon: '🕉️', sec: '🙏', greet: 'Happy Mahavir Jayanti', effect: 'flower', grad: 'bg-gradient-to-r from-yellow-500 via-orange-400 to-red-500', deco: 'peace' },
+        { id: 'mahavir', year: 2027, month: 3, day: 19, window: 0, name: 'Mahavir Jayanti', icon: '🕉️', sec: '🙏', greet: 'Happy Mahavir Jayanti', effect: 'flower', grad: 'bg-gradient-to-r from-yellow-500 via-orange-400 to-red-500', deco: 'peace' },
         { id: 'mothers', year: 2027, month: 4, day: 9, window: 0, name: 'Mother\'s Day', icon: '👩‍👧‍👦', sec: '💐', greet: 'Happy Mother\'s Day!', effect: 'hearts', grad: 'bg-gradient-to-r from-pink-400 via-rose-400 to-red-400', deco: 'heart' },
-        { id: 'eidadha', year: 2027, month: 4, day: 17, window: 2, name: 'Eid al-Adha', icon: '🕌', sec: '🐑', greet: 'Eid Mubarak!', effect: 'lantern', grad: 'bg-gradient-to-r from-green-700 via-emerald-600 to-teal-700', deco: 'lantern' },
+        { id: 'eidadha', year: 2027, month: 4, day: 16, window: 2, name: 'Eid al-Adha', icon: '🕌', sec: '🐑', greet: 'Eid Mubarak!', effect: 'lantern', grad: 'bg-gradient-to-r from-green-700 via-emerald-600 to-teal-700', deco: 'lantern' },
         { id: 'buddha', year: 2027, month: 4, day: 20, window: 0, name: 'Buddha Purnima', icon: '🏵️', sec: '🧘', greet: 'Happy Buddha Purnima', effect: 'flower', grad: 'bg-gradient-to-r from-orange-300 via-yellow-200 to-orange-500', deco: 'lotus' },
         { id: 'muharram', year: 2027, month: 5, day: 15, window: 1, name: 'Islamic New Year', icon: '☪️', sec: '📅', greet: 'Blessed Muharram', effect: 'moon', grad: 'bg-gradient-to-r from-green-800 via-gray-700 to-black', deco: 'moon' },
         { id: 'fathers', year: 2027, month: 5, day: 20, window: 0, name: 'Father\'s Day', icon: '👨‍👧‍👦', sec: '👔', greet: 'Happy Father\'s Day!', effect: 'sparkle', grad: 'bg-gradient-to-r from-blue-500 via-indigo-500 to-blue-700', deco: 'tie' },
@@ -497,9 +498,12 @@ export function* getActiveThemes() {
         { id: 'gurunanak', year: 2027, month: 10, day: 14, window: 0, name: 'Guru Nanak Jayanti', icon: '🙏', sec: '🕯️', greet: 'Happy Gurpurab!', effect: 'flower', grad: 'bg-gradient-to-r from-orange-500 via-yellow-400 to-orange-600', deco: 'khanda' },
     ];
 
+    const todayMs = Date.UTC(year, month, day);
     for (const f of festivals) {
-        if (f.year === year) {
-            if (month === f.month && day >= f.day && day <= f.day + f.window) {
+        if (f.year === year || f.year === year - 1) {
+            const startMs = Date.UTC(f.year, f.month, f.day);
+            const endMs = startMs + f.window * 86400000;
+            if (todayMs >= startMs && todayMs <= endMs) {
                 yield {
                     id: f.id,
                     name: f.name,

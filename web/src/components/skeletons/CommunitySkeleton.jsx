@@ -88,36 +88,27 @@ const WaveLoader = () => (
   </div>
 );
 
-const StatRowSkeleton = ({ delay = 0, accentColor = '#3b82f6', label, icon, bgTint = '' }) => (
+const CompactStatTileSkeleton = ({ delay = 0, accentColor = '#3b82f6', label, icon, bgTint = '' }) => (
   <div
-    className={`flex justify-between items-center p-3 rounded-xl border transition-colors ${bgTint}`}
+    className={`flex flex-col justify-between p-2.5 sm:p-3 rounded-xl border transition-colors ${bgTint}`}
     style={{
       animation: `csk-fade-in-up 0.55s ${delay}ms both ease-out`,
     }}
   >
-    <div className="flex items-center gap-3">
-      <div className="relative">
-        <div
-          className="w-9 h-9 rounded-full flex items-center justify-center text-sm"
-          style={{
-            background: `${accentColor}22`,
-            color: accentColor,
-            animation: `csk-float 2.6s ${delay + 150}ms infinite ease-in-out`,
-          }}
-        >
-          {icon}
-        </div>
-        <div
-          className="absolute inset-0 rounded-full"
-          style={{
-            background: `${accentColor}15`,
-            animation: `csk-pulse-ring 2s ${delay + 150}ms infinite ease-out`,
-          }}
-        />
+    <div className="flex items-center gap-1.5 mb-1.5">
+      <div
+        className="w-6 h-6 rounded-lg flex items-center justify-center text-xs shrink-0"
+        style={{
+          background: `${accentColor}22`,
+          color: accentColor,
+          animation: `csk-float 2.6s ${delay + 150}ms infinite ease-in-out`,
+        }}
+      >
+        {icon}
       </div>
-      <span className="text-sm font-medium text-gray-600 dark:text-gray-300">{label}</span>
+      <span className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 truncate">{label}</span>
     </div>
-    <Shimmer className="h-6 w-10 rounded-lg" delay={delay + 120} />
+    <Shimmer className="h-6 w-12 rounded-md" delay={delay + 120} />
   </div>
 );
 
@@ -267,7 +258,7 @@ const CommunitySkeleton = ({ showActiveMembers = false }) => {
 
         {/* Community Header Skeleton */}
         <div
-          className="text-center mb-10 space-y-3"
+          className="text-center mb-8 space-y-3"
           style={{ animation: 'csk-fade-in-up 0.55s 100ms both ease-out' }}
         >
           <Shimmer className="h-9 sm:h-10 w-72 sm:w-96 mx-auto rounded-xl" delay={120} />
@@ -278,217 +269,229 @@ const CommunitySkeleton = ({ showActiveMembers = false }) => {
           <div className="w-24 h-1 bg-blue-600/25 mx-auto mt-5 rounded-full" />
         </div>
 
-        {/* Controls & Tabs Header Panel Skeleton */}
-        <div
-          className="bg-white/80 dark:bg-gray-900/65 backdrop-blur-md rounded-2xl border border-gray-200/70 dark:border-gray-800 p-4 mb-8 shadow-sm"
-          style={{ animation: 'csk-fade-in-up 0.55s 160ms both ease-out' }}
-        >
-          <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-4">
-            {/* Category Filter Pills */}
-            <div className="flex items-center gap-2 overflow-hidden flex-1">
-              <div className="h-9 w-24 rounded-xl bg-blue-500/20 border border-blue-500/30 flex items-center justify-center px-3 shrink-0">
-                <Shimmer className="h-3.5 w-16 rounded" delay={180} />
+        {/* Top Community Overview Strip Skeleton */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4 mb-6">
+          {/* Community Stats Card */}
+          <div
+            className={`${showActiveMembers ? 'lg:col-span-4' : 'lg:col-span-3'} bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800 p-4 flex flex-col justify-between`}
+            style={{ animation: 'csk-fade-in-up 0.55s 150ms both ease-out' }}
+          >
+            <div className="flex items-center justify-between mb-3">
+              <span className="text-xs sm:text-sm font-bold text-gray-800 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+                <span>🔥</span> Community Stats
+              </span>
+              <Shimmer className="h-4 w-10 rounded-full" delay={180} />
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 flex-1">
+              {showActiveMembers && (
+                <>
+                  <CompactStatTileSkeleton
+                    label="Total Posts"
+                    icon="📝"
+                    accentColor="#6366f1"
+                    bgTint="bg-indigo-50/70 dark:bg-indigo-900/20 border-indigo-100 dark:border-indigo-800/60"
+                    delay={200}
+                  />
+                  <CompactStatTileSkeleton
+                    label="Active Members"
+                    icon="👥"
+                    accentColor="#3b82f6"
+                    bgTint="bg-blue-50/70 dark:bg-blue-900/20 border-blue-100 dark:border-blue-800/60"
+                    delay={240}
+                  />
+                </>
+              )}
+              <CompactStatTileSkeleton
+                label="Daily Posts"
+                icon="💬"
+                accentColor="#10b981"
+                bgTint="bg-green-50/70 dark:bg-green-900/20 border-green-100 dark:border-green-800/60"
+                delay={280}
+              />
+              <CompactStatTileSkeleton
+                label="Events This Week"
+                icon="📅"
+                accentColor="#8b5cf6"
+                bgTint="bg-purple-50/70 dark:bg-purple-900/20 border-purple-100 dark:border-purple-800/60"
+                delay={320}
+              />
+            </div>
+          </div>
+
+          {/* Trending Topics Card */}
+          <div
+            className={`${showActiveMembers ? 'lg:col-span-4' : 'lg:col-span-5'} bg-gradient-to-br from-blue-600/90 to-indigo-700/90 dark:from-gray-900 dark:to-blue-950/90 rounded-2xl shadow-lg border border-blue-500/20 dark:border-blue-900/40 p-4 text-white overflow-hidden relative`}
+            style={{ animation: 'csk-fade-in-up 0.55s 210ms both ease-out' }}
+          >
+            <div className="absolute top-0 right-0 w-28 h-28 bg-white opacity-10 rounded-full blur-2xl -mr-10 -mt-10 pointer-events-none" />
+            <div className="flex items-center justify-between mb-2.5 relative z-10">
+              <div className="flex items-center gap-2">
+                <span className="text-sm">📢</span>
+                <span className="text-xs sm:text-sm font-bold uppercase tracking-wider text-white/95">Trending Topics</span>
               </div>
-              {[84, 108, 76, 72, 116].map((w, idx) => (
-                <div
-                  key={idx}
-                  className="h-9 rounded-xl bg-gray-100/80 dark:bg-gray-800/70 border border-gray-200/50 dark:border-gray-700/50 flex items-center px-3 shrink-0"
-                  style={{ width: `${w}px` }}
-                >
-                  <Shimmer className="h-3 w-full rounded" delay={220 + idx * 50} />
+              <span className="text-[10px] font-semibold bg-white/15 px-2 py-0.5 rounded-full text-blue-50">Top 3</span>
+            </div>
+            <div className="space-y-1.5 relative z-10">
+              {[1, 2, 3].map((rank) => (
+                <div key={rank} className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl bg-white/10 border border-white/10">
+                  <span className="w-6 h-6 rounded-full bg-white/20 text-white flex items-center justify-center text-[11px] font-bold shrink-0">
+                    #{rank}
+                  </span>
+                  <div className="h-3.5 flex-1 rounded bg-white/25 animate-pulse" />
                 </div>
               ))}
             </div>
+          </div>
 
-            {/* Search & Action Buttons */}
-            <div className="flex flex-col sm:flex-row items-center gap-2.5 flex-shrink-0 w-full lg:w-auto">
-              <div className="w-full lg:w-60 h-9 rounded-xl bg-gray-100/80 dark:bg-gray-950 border border-gray-200/70 dark:border-gray-800 flex items-center gap-2 px-3">
-                <span className="text-xs opacity-50">🔍</span>
-                <Shimmer className="h-3.5 w-32 rounded" delay={300} />
+          {/* Guidelines & Community Support Cards */}
+          <div
+            className="md:col-span-2 lg:col-span-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3"
+            style={{ animation: 'csk-fade-in-up 0.55s 270ms both ease-out' }}
+          >
+            <div className="bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800 p-3.5 flex items-start gap-3">
+              <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center text-xs shrink-0 mt-0.5">
+                🛡️
               </div>
-              <div className="flex items-center gap-2 w-full sm:w-auto">
-                <Shimmer className="h-9 flex-1 sm:w-28 rounded-xl" delay={350} />
-                <div className="h-9 flex-1 sm:w-28 rounded-xl bg-gradient-to-r from-blue-600/30 to-indigo-600/30 border border-blue-500/30 flex items-center justify-center px-3">
-                  <Shimmer className="h-3.5 w-16 rounded" delay={400} />
+              <div className="flex-1 min-w-0 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-gray-800 dark:text-white">Guidelines</span>
+                  <Shimmer className="h-3.5 w-24 rounded" delay={300} />
                 </div>
+                <Shimmer className="h-3 w-full rounded" delay={340} />
+                <Shimmer className="h-3 w-4/5 rounded" delay={370} />
+              </div>
+            </div>
+
+            <div className="bg-gradient-to-br from-blue-50/50 to-indigo-50/50 dark:from-gray-900/70 dark:to-blue-950/25 rounded-2xl shadow-sm border border-blue-100/40 dark:border-gray-800 p-3.5 flex items-start gap-3">
+              <div className="w-8 h-8 rounded-xl bg-blue-500/15 text-blue-500 flex items-center justify-center text-xs shrink-0 mt-0.5">
+                ✉️
+              </div>
+              <div className="flex-1 min-w-0 space-y-1.5">
+                <span className="text-sm font-bold text-gray-800 dark:text-white block">Community Support</span>
+                <Shimmer className="h-3 w-5/6 rounded" delay={390} />
+                <Shimmer className="h-3.5 w-44 rounded" delay={420} />
               </div>
             </div>
           </div>
         </div>
 
-        {/* Main 2-Column Community Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Main Feed Column */}
-          <div className="lg:col-span-2 space-y-6">
-            {[0, 1, 2].map((i) => (
-              <div
-                key={i}
-                className="bg-white/80 dark:bg-gray-900/70 backdrop-blur-sm rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800 overflow-hidden"
-                style={{ animation: `csk-fade-in-up 0.55s ${220 + i * 110}ms both ease-out` }}
-              >
-                <div className="p-6">
-                  {/* Author & Meta Row */}
-                  <div className="flex items-start justify-between gap-3 mb-5">
-                    <div className="flex items-center gap-3">
-                      <div className="w-11 h-11 rounded-full bg-gradient-to-br from-blue-500/20 to-indigo-500/20 border border-blue-500/20 flex items-center justify-center flex-shrink-0">
-                        <Shimmer className="w-7 h-7 rounded-full" delay={250 + i * 90} />
-                      </div>
-                      <div className="space-y-2">
-                        <Shimmer className="h-4 w-32" delay={280 + i * 90} />
-                        <div className="flex items-center gap-2">
-                          <Shimmer className="h-3 w-20 rounded-md" delay={310 + i * 90} />
-                          <Shimmer className="h-3 w-24 rounded-md" delay={340 + i * 90} />
-                        </div>
-                      </div>
+        {/* 2-Row Controls & Filters Panel Skeleton */}
+        <div
+          className="bg-white/80 dark:bg-gray-900/65 backdrop-blur-md rounded-2xl border border-gray-200/70 dark:border-gray-800 p-4 mb-8 shadow-sm space-y-3.5"
+          style={{ animation: 'csk-fade-in-up 0.55s 240ms both ease-out' }}
+        >
+          {/* Row 1: Category Filter Pills + Primary Button */}
+          <div className="flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3 pb-3 border-b border-gray-100 dark:border-gray-800">
+            <div className="flex flex-wrap items-center gap-1.5 flex-1">
+              <div className="h-9 w-24 rounded-xl bg-blue-500/20 border border-blue-500/30 flex items-center justify-center px-3 shrink-0">
+                <Shimmer className="h-3.5 w-16 rounded" delay={260} />
+              </div>
+              {[90, 118, 82, 78, 138, 108].map((w, idx) => (
+                <div
+                  key={idx}
+                  className="h-9 rounded-xl bg-gray-100/80 dark:bg-gray-800/70 border border-gray-200/50 dark:border-gray-700/50 flex items-center px-3 shrink-0"
+                  style={{ width: `${w}px` }}
+                >
+                  <Shimmer className="h-3 w-full rounded" delay={280 + idx * 40} />
+                </div>
+              ))}
+              {showActiveMembers && (
+                <div className="h-9 w-24 rounded-xl bg-red-500/10 border border-red-500/20 flex items-center px-3 shrink-0">
+                  <Shimmer className="h-3 w-full rounded" delay={520} />
+                </div>
+              )}
+            </div>
+            <div className="h-10 w-full md:w-36 rounded-xl bg-gradient-to-r from-blue-600/30 to-indigo-600/30 border border-blue-500/30 flex items-center justify-center px-4 shrink-0">
+              <Shimmer className="h-3.5 w-20 rounded" delay={360} />
+            </div>
+          </div>
+
+          {/* Row 2: Search, City, Sort & Filter Dropdowns */}
+          <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">
+            <div className="flex-1 h-9 rounded-xl bg-gray-100/80 dark:bg-gray-950 border border-gray-200/70 dark:border-gray-800 flex items-center gap-2 px-3">
+              <span className="text-xs opacity-50">🔍</span>
+              <Shimmer className="h-3.5 w-48 rounded" delay={380} />
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Shimmer className="h-9 w-40 rounded-xl" delay={410} />
+              <Shimmer className="h-9 w-36 rounded-xl" delay={440} />
+              <Shimmer className="h-9 w-40 rounded-xl" delay={470} />
+              {!showActiveMembers && <Shimmer className="h-9 w-28 rounded-xl" delay={500} />}
+            </div>
+          </div>
+        </div>
+
+        {/* Full-Width Posts Feed Skeleton */}
+        <div className="w-full space-y-6">
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="bg-white/80 dark:bg-gray-900/70 backdrop-blur-sm rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800 overflow-hidden"
+              style={{ animation: `csk-fade-in-up 0.55s ${280 + i * 110}ms both ease-out` }}
+            >
+              <div className="p-6">
+                {/* Author & Meta Row */}
+                <div className="flex items-start justify-between gap-3 mb-5">
+                  <div className="flex items-center gap-3">
+                    <div className="w-11 h-11 rounded-full bg-gradient-to-br from-blue-500/20 to-indigo-500/20 border border-blue-500/20 flex items-center justify-center flex-shrink-0">
+                      <Shimmer className="w-7 h-7 rounded-full" delay={300 + i * 90} />
                     </div>
-                    <div className="flex items-center gap-2">
-                      {i === 0 && (
-                        <div className="h-6 w-24 rounded-full bg-amber-500/15 border border-amber-500/25 flex items-center justify-center px-2.5">
-                          <Shimmer className="h-2.5 w-14 rounded-full" delay={320} />
-                        </div>
-                      )}
-                      <div className="h-6 w-20 rounded-full bg-blue-500/15 border border-blue-500/25 flex items-center justify-center px-2.5">
-                        <Shimmer className="h-2.5 w-12 rounded-full" delay={350 + i * 90} />
+                    <div className="space-y-2">
+                      <Shimmer className="h-4 w-32" delay={330 + i * 90} />
+                      <div className="flex items-center gap-2">
+                        <Shimmer className="h-3 w-20 rounded-md" delay={360 + i * 90} />
+                        <Shimmer className="h-3 w-24 rounded-md" delay={390 + i * 90} />
                       </div>
                     </div>
                   </div>
-
-                  {/* Post Title & Body */}
-                  <div className="space-y-3 mb-5">
-                    <Shimmer className="h-6 w-4/5 rounded-lg" delay={360 + i * 90} />
-                    <Shimmer className="h-4 w-full" delay={400 + i * 90} />
-                    <Shimmer className="h-4 w-11/12" delay={430 + i * 90} />
-                    <Shimmer className="h-4 w-2/3" delay={460 + i * 90} />
-                  </div>
-
-                  {/* Media Preview Placeholder on First Card */}
-                  {i === 0 && (
-                    <div className="mb-5 h-48 sm:h-56 w-full rounded-xl bg-gray-100/80 dark:bg-gray-800/60 border border-gray-200/50 dark:border-gray-700/40 flex items-center justify-center overflow-hidden">
-                      <Shimmer className="w-full h-full rounded-xl" delay={480} />
-                    </div>
-                  )}
-
-                  {/* Tags */}
-                  <div className="flex flex-wrap gap-2 mb-5">
-                    <Shimmer className="h-6 w-20 rounded-full" delay={500 + i * 90} />
-                    <Shimmer className="h-6 w-24 rounded-full" delay={530 + i * 90} />
-                    <Shimmer className="h-6 w-16 rounded-full" delay={560 + i * 90} />
-                  </div>
-
-                  {/* Engagement Bar */}
-                  <div className="flex items-center justify-between border-t border-gray-100 dark:border-gray-800 pt-4">
-                    <div className="flex items-center gap-3">
-                      <Shimmer className="h-8 w-16 rounded-xl" delay={580 + i * 90} />
-                      <Shimmer className="h-8 w-20 rounded-xl" delay={610 + i * 90} />
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Shimmer className="h-8 w-16 rounded-xl" delay={640 + i * 90} />
-                      <Shimmer className="h-8 w-9 rounded-xl" delay={670 + i * 90} />
+                  <div className="flex items-center gap-2">
+                    {i === 0 && (
+                      <div className="h-6 w-24 rounded-full bg-amber-500/15 border border-amber-500/25 flex items-center justify-center px-2.5">
+                        <Shimmer className="h-2.5 w-14 rounded-full" delay={360} />
+                      </div>
+                    )}
+                    <div className="h-6 w-20 rounded-full bg-blue-500/15 border border-blue-500/25 flex items-center justify-center px-2.5">
+                      <Shimmer className="h-2.5 w-12 rounded-full" delay={390 + i * 90} />
                     </div>
                   </div>
                 </div>
-              </div>
-            ))}
-          </div>
 
-          {/* Right Sidebar */}
-          <div className="hidden lg:block space-y-6">
-            {/* Community Stats Card */}
-            <div
-              className="bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800 p-6"
-              style={{ animation: 'csk-fade-in-up 0.55s 260ms both ease-out' }}
-            >
-              <div className="flex items-center justify-between mb-4">
-                <span className="text-base font-bold text-gray-800 dark:text-white">Community Stats</span>
-                <Shimmer className="h-4 w-12 rounded-full" delay={300} />
-              </div>
-              <div className="space-y-3.5">
-                {showActiveMembers && (
-                  <StatRowSkeleton
-                    label="Active Members"
-                    icon="👥"
-                    accentColor="#3b82f6"
-                    bgTint="bg-blue-50/70 dark:bg-blue-900/20 border-blue-100 dark:border-blue-800/60"
-                    delay={320}
-                  />
+                {/* Post Title & Body */}
+                <div className="space-y-3 mb-5">
+                  <Shimmer className="h-6 w-4/5 rounded-lg" delay={400 + i * 90} />
+                  <Shimmer className="h-4 w-full" delay={440 + i * 90} />
+                  <Shimmer className="h-4 w-11/12" delay={470 + i * 90} />
+                  <Shimmer className="h-4 w-2/3" delay={500 + i * 90} />
+                </div>
+
+                {/* Media Preview Placeholder on First Card */}
+                {i === 0 && (
+                  <div className="mb-5 h-48 sm:h-56 w-full rounded-xl bg-gray-100/80 dark:bg-gray-800/60 border border-gray-200/50 dark:border-gray-700/40 flex items-center justify-center overflow-hidden">
+                    <Shimmer className="w-full h-full rounded-xl" delay={520} />
+                  </div>
                 )}
-                <StatRowSkeleton
-                  label="Daily Posts"
-                  icon="💬"
-                  accentColor="#10b981"
-                  bgTint="bg-green-50/70 dark:bg-green-900/20 border-green-100 dark:border-green-800/60"
-                  delay={380}
-                />
-                <StatRowSkeleton
-                  label="Events This Week"
-                  icon="📅"
-                  accentColor="#8b5cf6"
-                  bgTint="bg-purple-50/70 dark:bg-purple-900/20 border-purple-100 dark:border-purple-800/60"
-                  delay={440}
-                />
-              </div>
-            </div>
 
-            {/* Trending Topics Card */}
-            <div
-              className="bg-gradient-to-br from-blue-600/90 to-indigo-700/90 dark:from-gray-900 dark:to-blue-950/90 rounded-2xl shadow-lg border border-blue-500/20 dark:border-blue-900/40 p-6 text-white overflow-hidden relative"
-              style={{ animation: 'csk-fade-in-up 0.55s 340ms both ease-out' }}
-            >
-              <div className="absolute top-0 right-0 w-32 h-32 bg-white opacity-10 rounded-full blur-2xl -mr-10 -mt-10 pointer-events-none" />
-              <div className="absolute bottom-0 left-0 w-24 h-24 bg-white opacity-10 rounded-full blur-2xl -ml-10 -mb-10 pointer-events-none" />
+                {/* Tags */}
+                <div className="flex flex-wrap gap-2 mb-5">
+                  <Shimmer className="h-6 w-20 rounded-full" delay={540 + i * 90} />
+                  <Shimmer className="h-6 w-24 rounded-full" delay={570 + i * 90} />
+                  <Shimmer className="h-6 w-16 rounded-full" delay={600 + i * 90} />
+                </div>
 
-              <div className="flex items-center gap-2 mb-4 relative z-10">
-                <span className="text-base">📢</span>
-                <span className="text-base font-bold text-white/95">Trending Topics</span>
-              </div>
-              <div className="space-y-3 relative z-10">
-                {[1, 2, 3].map((rank) => (
-                  <div key={rank} className="flex items-center gap-3 p-2 rounded-xl bg-white/10 border border-white/10">
-                    <span className="w-8 h-8 rounded-full bg-white/20 text-white flex items-center justify-center text-xs font-bold shrink-0">
-                      #{rank}
-                    </span>
-                    <div className="h-3.5 flex-1 rounded bg-white/25 animate-pulse" />
+                {/* Engagement Bar */}
+                <div className="flex items-center justify-between border-t border-gray-100 dark:border-gray-800 pt-4">
+                  <div className="flex items-center gap-3">
+                    <Shimmer className="h-8 w-16 rounded-xl" delay={620 + i * 90} />
+                    <Shimmer className="h-8 w-20 rounded-xl" delay={650 + i * 90} />
                   </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Guidelines Card */}
-            <div
-              className="bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800 p-6"
-              style={{ animation: 'csk-fade-in-up 0.55s 420ms both ease-out' }}
-            >
-              <div className="flex items-center gap-3 mb-4">
-                <div className="w-9 h-9 rounded-full bg-amber-500/15 text-amber-500 flex items-center justify-center text-sm">
-                  🛡️
+                  <div className="flex items-center gap-2">
+                    <Shimmer className="h-8 w-16 rounded-xl" delay={680 + i * 90} />
+                    <Shimmer className="h-8 w-9 rounded-xl" delay={710 + i * 90} />
+                  </div>
                 </div>
-                <span className="text-base font-bold text-gray-800 dark:text-white">Guidelines</span>
               </div>
-              <div className="space-y-2 mb-4">
-                <Shimmer className="h-3.5 w-full" delay={460} />
-                <Shimmer className="h-3.5 w-4/5" delay={510} />
-              </div>
-              <Shimmer className="h-4 w-32 rounded" delay={560} />
             </div>
-
-            {/* Community Support Card */}
-            <div
-              className="bg-gradient-to-br from-blue-50/50 to-indigo-50/50 dark:from-gray-900/70 dark:to-blue-950/25 rounded-2xl shadow-sm border border-blue-100/40 dark:border-gray-800 p-6"
-              style={{ animation: 'csk-fade-in-up 0.55s 500ms both ease-out' }}
-            >
-              <div className="flex items-center gap-3 mb-3">
-                <div className="w-9 h-9 rounded-full bg-blue-500/15 text-blue-500 flex items-center justify-center text-sm">
-                  ✉️
-                </div>
-                <span className="text-base font-bold text-gray-800 dark:text-white">Community Support</span>
-              </div>
-              <div className="space-y-2 mb-4">
-                <Shimmer className="h-3 w-full" delay={540} />
-                <Shimmer className="h-3 w-5/6" delay={590} />
-              </div>
-              <Shimmer className="h-3.5 w-44 rounded" delay={640} />
-            </div>
-          </div>
+          ))}
         </div>
       </div>
 

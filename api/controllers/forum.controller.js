@@ -87,56 +87,118 @@ export const createPost = async (req, res, next) => {
 
 export const getPosts = async (req, res, next) => {
     try {
-        const { city, neighborhood, category, sort, limit = 10, skip = 0, userId, postId } = req.query;
+        const { city, neighborhood, category, sort, limit = 10, skip = 0, userId, postId, pinnedOnly, hasMedia, filterType } = req.query;
 
-        let query = {};
+        const andConditions = [];
 
         if (postId) {
             if (!mongoose.Types.ObjectId.isValid(postId)) {
                 return res.status(200).json({ posts: [], total: 0, hasMore: false });
             }
-            query._id = postId;
+            andConditions.push({ _id: new mongoose.Types.ObjectId(postId) });
         } else {
             if (userId) {
                 if (!mongoose.Types.ObjectId.isValid(userId)) {
                     return res.status(200).json({ posts: [], total: 0, hasMore: false });
                 }
-                query.author = userId;
+                andConditions.push({ author: new mongoose.Types.ObjectId(userId) });
             }
 
-            if (city) query['location.city'] = { $regex: escapeRegex(city), $options: 'i' };
-            if (neighborhood) query['location.neighborhood'] = { $regex: escapeRegex(neighborhood), $options: 'i' };
+            if (city) andConditions.push({ 'location.city': { $regex: escapeRegex(city), $options: 'i' } });
+            if (neighborhood) andConditions.push({ 'location.neighborhood': { $regex: escapeRegex(neighborhood), $options: 'i' } });
             if (req.query.searchTerm) {
-                query.$or = [
-                    { title: { $regex: escapeRegex(req.query.searchTerm), $options: 'i' } },
-                    { content: { $regex: escapeRegex(req.query.searchTerm), $options: 'i' } }
-                ];
+                const escapedSearch = escapeRegex(req.query.searchTerm);
+                andConditions.push({
+                    $or: [
+                        { title: { $regex: escapedSearch, $options: 'i' } },
+                        { content: { $regex: escapedSearch, $options: 'i' } }
+                    ]
+                });
             }
-            if (category === 'Reported') {
-                query.$or = [
-                    { reports: { $exists: true, $not: { $size: 0 } } },
-                    { 'comments.reports': { $exists: true, $not: { $size: 0 } } },
-                    { 'comments.replies.reports': { $exists: true, $not: { $size: 0 } } }
-                ];
+            if (category === 'Reported' || filterType === 'reported') {
+                andConditions.push({
+                    $or: [
+                        { reports: { $exists: true, $not: { $size: 0 } } },
+                        { 'comments.reports': { $exists: true, $not: { $size: 0 } } },
+                        { 'comments.replies.reports': { $exists: true, $not: { $size: 0 } } }
+                    ]
+                });
             } else if (category && category !== 'All') {
-                query.category = category;
+                andConditions.push({ category });
+            }
+
+            if (pinnedOnly === 'true' || filterType === 'pinned') {
+                andConditions.push({ isPinned: true });
+            }
+            if (filterType === 'locked') {
+                andConditions.push({ isLocked: true });
+            }
+            if (filterType === 'unanswered') {
+                andConditions.push({ comments: { $size: 0 } });
+            }
+            if (hasMedia === 'true' || filterType === 'media') {
+                andConditions.push({
+                    $or: [
+                        { images: { $exists: true, $not: { $size: 0 } } },
+                        { imageUrls: { $exists: true, $not: { $size: 0 } } }
+                    ]
+                });
             }
         }
 
-        const sortOption = sort === 'popular' ? { isPinned: -1, 'likes': -1, createdAt: -1 } : { isPinned: -1, createdAt: -1 };
+        const query = andConditions.length > 0 ? { $and: andConditions } : {};
+        const parsedLimit = Math.max(1, parseInt(limit) || 10);
+        const parsedSkip = Math.max(0, parseInt(skip) || 0);
 
-        const posts = await ForumPost.find(query)
-            .populate('author', 'username avatar email type isVerified profileVisibility')
-            .populate('comments.user', 'username avatar profileVisibility')
-            .populate('comments.replies.user', 'username avatar profileVisibility')
-            .populate('comments.replies.replyToUser', 'username profileVisibility')
-            .sort(sortOption)
-            .limit(parseInt(limit))
-            .skip(parseInt(skip));
+        let posts;
+        if (sort === 'popular' || sort === 'mostLiked' || sort === 'mostCommented' || sort === 'discussed') {
+            const sortField = (sort === 'mostCommented' || sort === 'discussed')
+                ? { isPinned: -1, commentsCount: -1, createdAt: -1 }
+                : { isPinned: -1, likesCount: -1, createdAt: -1 };
+
+            const orderedIds = await ForumPost.aggregate([
+                { $match: query },
+                {
+                    $addFields: {
+                        likesCount: { $size: { $ifNull: ['$likes', []] } },
+                        commentsCount: { $size: { $ifNull: ['$comments', []] } }
+                    }
+                },
+                { $sort: sortField },
+                { $skip: parsedSkip },
+                { $limit: parsedLimit },
+                { $project: { _id: 1 } }
+            ]);
+
+            const ids = orderedIds.map(doc => doc._id);
+            const fetchedPosts = ids.length > 0
+                ? await ForumPost.find({ _id: { $in: ids } })
+                    .populate('author', 'username avatar email type isVerified profileVisibility')
+                    .populate('comments.user', 'username avatar profileVisibility')
+                    .populate('comments.replies.user', 'username avatar profileVisibility')
+                    .populate('comments.replies.replyToUser', 'username profileVisibility')
+                : [];
+
+            const postMap = new Map(fetchedPosts.map(p => [p._id.toString(), p]));
+            posts = ids.map(id => postMap.get(id.toString())).filter(Boolean);
+        } else {
+            const sortOption = sort === 'oldest'
+                ? { isPinned: -1, createdAt: 1 }
+                : { isPinned: -1, createdAt: -1 };
+
+            posts = await ForumPost.find(query)
+                .populate('author', 'username avatar email type isVerified profileVisibility')
+                .populate('comments.user', 'username avatar profileVisibility')
+                .populate('comments.replies.user', 'username avatar profileVisibility')
+                .populate('comments.replies.replyToUser', 'username profileVisibility')
+                .sort(sortOption)
+                .limit(parsedLimit)
+                .skip(parsedSkip);
+        }
 
         const total = await ForumPost.countDocuments(query);
 
-        res.status(200).json({ posts: posts.map(processPostPrivacy), total, hasMore: total > parseInt(skip) + posts.length });
+        res.status(200).json({ posts: posts.map(processPostPrivacy), total, hasMore: total > parsedSkip + posts.length });
     } catch (error) {
         next(error);
     }
@@ -701,6 +763,8 @@ export const getCommunityStats = async (req, res, next) => {
         const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
         const dailyPosts = await ForumPost.countDocuments({ createdAt: { $gte: oneDayAgo } });
 
+        const totalPosts = await ForumPost.countDocuments();
+
         const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
         const eventsThisWeek = await ForumPost.countDocuments({ category: 'Events', createdAt: { $gte: sevenDaysAgo } });
 
@@ -793,6 +857,7 @@ export const getCommunityStats = async (req, res, next) => {
 
         res.status(200).json({
             activeMembers: activeMembers || 0,
+            totalPosts: totalPosts || 0,
             dailyPosts,
             eventsThisWeek,
             trendingTopics
