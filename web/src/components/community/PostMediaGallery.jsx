@@ -1,13 +1,20 @@
 import React from 'react';
 import { FaPlay, FaExpand, FaImages } from 'react-icons/fa';
 
+const isVideoMediaUrl = (url = '') => {
+    const lower = url.toLowerCase();
+    return lower.includes('/video/upload/') || /\.(mp4|webm|ogg|mov|m4v|avi|mkv)(\?|#|$)/i.test(lower);
+};
+
 /**
  * Shared post media gallery for Community & AdminCommunity post cards.
  * Displays images (with adaptive grid & "+N" overlay) and videos (with lightbox launch).
  */
 export default function PostMediaGallery({ images = [], videos = [], onOpenImage, onOpenVideo }) {
-    const cleanImages = Array.isArray(images) ? images.filter(Boolean) : [];
-    const cleanVideos = Array.isArray(videos) ? videos.filter(Boolean) : [];
+    const rawImages = Array.isArray(images) ? images.filter(Boolean) : [];
+    const cleanImages = rawImages.filter(url => !isVideoMediaUrl(url));
+    const movedVideos = rawImages.filter(url => isVideoMediaUrl(url));
+    const cleanVideos = [...new Set([...(Array.isArray(videos) ? videos.filter(Boolean) : []), ...movedVideos])];
 
     if (cleanImages.length === 0 && cleanVideos.length === 0) return null;
 

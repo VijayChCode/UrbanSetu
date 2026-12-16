@@ -37,8 +37,10 @@ export default function DiscussionModal({
     isAdminView = false
 }) {
     const [tagInput, setTagInput] = useState('');
-    const [showImageUrlInput, setShowImageUrlInput] = useState(false);
-    const [imageUrlInput, setImageUrlInput] = useState('');
+    const [showMediaUrlInput, setShowMediaUrlInput] = useState(false);
+    const [mediaUrlInput, setMediaUrlInput] = useState('');
+    const [mediaUrlType, setMediaUrlType] = useState('auto'); // 'auto' | 'image' | 'video'
+    const [resolvingUrl, setResolvingUrl] = useState(false);
     const [imageUploads, setImageUploads] = useState([]); // [{ id, name, progress }]
     const [videoUploads, setVideoUploads] = useState([]); // [{ id, name, progress }]
 
@@ -49,8 +51,10 @@ export default function DiscussionModal({
     useEffect(() => {
         if (!isOpen) {
             setTagInput('');
-            setShowImageUrlInput(false);
-            setImageUrlInput('');
+            setShowMediaUrlInput(false);
+            setMediaUrlInput('');
+            setMediaUrlType('auto');
+            setResolvingUrl(false);
             setImageUploads([]);
             setVideoUploads([]);
         }
@@ -192,20 +196,89 @@ export default function DiscussionModal({
         }
     };
 
-    const handleAddImageUrl = () => {
-        const trimmed = imageUrlInput.trim();
-        if (!trimmed) return;
+    const inferUrlMediaKind = (url) => {
+        const lower = url.toLowerCase();
+        if (lower.includes('/video/upload/') || /\.(mp4|webm|ogg|mov|m4v|avi|mkv)(\?|#|$)/i.test(lower)) {
+            return 'video';
+        }
+        return 'image';
+    };
+
+    const handleAddMediaUrl = async () => {
+        const trimmed = mediaUrlInput.trim();
+        if (!trimmed || resolvingUrl) return;
+
         if (!/^https?:\/\/.+/i.test(trimmed)) {
-            toast.error('Please enter a valid http/https image URL.');
+            toast.error('Please enter a valid http/https photo or video URL.');
             return;
         }
-        if (currentImages.length >= MAX_IMAGES) {
-            toast.error(`Maximum ${MAX_IMAGES} images allowed.`);
+
+        let targetType = mediaUrlType;
+        let finalUrl = trimmed;
+
+        try {
+            const parsed = new URL(trimmed);
+            const videoEmbedMatch = parsed.pathname.match(/^\/(?:user\/|admin\/)?v\/([A-Za-z0-9_-]+)\/?$/);
+            const imageEmbedMatch = parsed.pathname.match(/^\/(?:user\/|admin\/)?i\/([A-Za-z0-9_-]+)\/?$/);
+
+            if (videoEmbedMatch) {
+                setResolvingUrl(true);
+                const res = await fetch(`${API_BASE_URL}/api/video/resolve/${encodeURIComponent(videoEmbedMatch[1])}`);
+                const data = await res.json();
+                if (!res.ok || !data?.videoUrl) {
+                    toast.error(data?.message || 'Could not resolve video link.');
+                    return;
+                }
+                finalUrl = data.videoUrl;
+                targetType = 'video';
+            } else if (imageEmbedMatch) {
+                setResolvingUrl(true);
+                const res = await fetch(`${API_BASE_URL}/api/image/resolve/${encodeURIComponent(imageEmbedMatch[1])}`);
+                const data = await res.json();
+                if (!res.ok || !data?.imageUrl) {
+                    toast.error(data?.message || 'Could not resolve image link.');
+                    return;
+                }
+                finalUrl = data.imageUrl;
+                targetType = 'image';
+            }
+        } catch (err) {
+            console.error('Media URL resolution error:', err);
+            toast.error('Failed to resolve media link.');
             return;
+        } finally {
+            setResolvingUrl(false);
         }
-        setNewPost(prev => ({ ...prev, images: [...(prev.images || []), trimmed] }));
-        setImageUrlInput('');
-        setShowImageUrlInput(false);
+
+        if (targetType === 'auto') {
+            targetType = inferUrlMediaKind(finalUrl);
+        }
+
+        if (targetType === 'video') {
+            if (currentVideos.length >= MAX_VIDEOS) {
+                toast.error(`Maximum ${MAX_VIDEOS} videos allowed.`);
+                return;
+            }
+            if (currentVideos.includes(finalUrl)) {
+                toast.info('This video is already attached.');
+                return;
+            }
+            setNewPost(prev => ({ ...prev, videos: [...(prev.videos || []), finalUrl] }));
+        } else {
+            if (currentImages.length >= MAX_IMAGES) {
+                toast.error(`Maximum ${MAX_IMAGES} images allowed.`);
+                return;
+            }
+            if (currentImages.includes(finalUrl)) {
+                toast.info('This photo is already attached.');
+                return;
+            }
+            setNewPost(prev => ({ ...prev, images: [...(prev.images || []), finalUrl] }));
+        }
+
+        setMediaUrlInput('');
+        setMediaUrlType('auto');
+        setShowMediaUrlInput(false);
     };
 
     const removeImage = (idx) => {
@@ -486,31 +559,54 @@ export default function DiscussionModal({
                                 </button>
                                 <button
                                     type="button"
-                                    onClick={() => setShowImageUrlInput(prev => !prev)}
-                                    disabled={currentImages.length >= MAX_IMAGES}
+                                    onClick={() => setShowMediaUrlInput(prev => !prev)}
+                                    disabled={currentImages.length >= MAX_IMAGES && currentVideos.length >= MAX_VIDEOS}
                                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400 text-xs font-semibold transition-colors disabled:opacity-40"
-                                    title="Add image via URL"
+                                    title="Add photo or video URL"
                                 >
                                     <FaLink className="text-[10px]" /> URL
                                 </button>
                             </div>
                         </div>
 
-                        {showImageUrlInput && (
-                            <div className="flex gap-2">
+                        {showMediaUrlInput && (
+                            <div className="flex flex-col sm:flex-row gap-2">
+                                <select
+                                    value={mediaUrlType}
+                                    onChange={(e) => setMediaUrlType(e.target.value)}
+                                    aria-label="Media URL type"
+                                    className="px-2.5 py-1.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500 shrink-0"
+                                >
+                                    <option value="auto">Auto Detect</option>
+                                    <option value="image">Photo URL</option>
+                                    <option value="video">Video URL</option>
+                                </select>
                                 <input
                                     type="url"
-                                    value={imageUrlInput}
-                                    onChange={(e) => setImageUrlInput(e.target.value)}
-                                    placeholder="https://example.com/photo.jpg"
+                                    value={mediaUrlInput}
+                                    onChange={(e) => setMediaUrlInput(e.target.value)}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            handleAddMediaUrl();
+                                        }
+                                    }}
+                                    placeholder="Paste image/video URL (e.g. .jpg, .mp4, or UrbanSetu /v/ or /i/ link)"
                                     className="flex-1 px-3 py-1.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                                 />
                                 <button
                                     type="button"
-                                    onClick={handleAddImageUrl}
-                                    className="px-3 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700"
+                                    onClick={handleAddMediaUrl}
+                                    disabled={resolvingUrl || !mediaUrlInput.trim()}
+                                    className="px-4 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-50 inline-flex items-center justify-center gap-1.5 shrink-0"
                                 >
-                                    Add
+                                    {resolvingUrl ? (
+                                        <>
+                                            <UrbanSetuSpinner size="xs" isBright={true} /> Adding...
+                                        </>
+                                    ) : (
+                                        'Add'
+                                    )}
                                 </button>
                             </div>
                         )}
