@@ -2,11 +2,12 @@ import React, { useState, useRef, useEffect } from 'react';
 import EmojiPicker from 'emoji-picker-react';
 import {
     FaTimes, FaSmile, FaImage, FaVideo, FaCloudUploadAlt,
-    FaTag, FaPlus, FaPlay, FaMapMarkerAlt, FaLink
+    FaTag, FaPlus, FaMapMarkerAlt, FaLink
 } from 'react-icons/fa';
 import { toast } from 'react-toastify';
 import { uploadWithProgress, uploadVideoDirectToCloudinary } from '../../utils/csrf';
 import UrbanSetuSpinner from '../UrbanSetuSpinner';
+import VideoMessageBubble from '../VideoMessageBubble';
 
 const MAX_IMAGES = 6;
 const MAX_VIDEOS = 2;
@@ -684,31 +685,21 @@ export default function DiscussionModal({
                         {currentVideos.length > 0 && (
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                 {currentVideos.map((url, idx) => (
-                                    <div
-                                        key={idx}
-                                        className="relative group aspect-video rounded-xl overflow-hidden border border-gray-200 dark:border-gray-700 bg-black"
-                                    >
-                                        <video
-                                            src={url}
-                                            muted
-                                            playsInline
-                                            preload="metadata"
-                                            className="w-full h-full object-cover opacity-85"
+                                    <div key={idx} className="relative">
+                                        <VideoMessageBubble
+                                            videoUrl={url}
+                                            onClick={() => onPreviewVideo && onPreviewVideo(currentVideos, idx)}
+                                            className="relative group w-full"
+                                            innerClassName="relative w-full aspect-video rounded-xl overflow-hidden bg-black cursor-pointer border border-gray-200 dark:border-gray-700 shadow-sm hover:shadow-md transition-all flex items-center justify-center"
+                                            mediaClassName="w-full h-full object-cover"
                                         />
                                         <button
                                             type="button"
-                                            onClick={() => onPreviewVideo && onPreviewVideo(currentVideos, idx)}
-                                            className="absolute inset-0 flex items-center justify-center bg-black/25 hover:bg-black/40 transition-colors"
-                                            title="Preview video"
-                                        >
-                                            <div className="w-10 h-10 rounded-full bg-white/25 backdrop-blur-sm flex items-center justify-center text-white">
-                                                <FaPlay className="text-xs ml-0.5" />
-                                            </div>
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => removeVideo(idx)}
-                                            className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-red-600/90 hover:bg-red-700 text-white flex items-center justify-center shadow-md z-10"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                removeVideo(idx);
+                                            }}
+                                            className="absolute top-2 right-2 w-6 h-6 rounded-full bg-red-600/95 hover:bg-red-700 text-white flex items-center justify-center shadow-md z-20"
                                             title="Remove video"
                                         >
                                             <FaTimes className="text-[10px]" />

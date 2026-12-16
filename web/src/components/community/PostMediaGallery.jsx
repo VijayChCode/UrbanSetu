@@ -1,5 +1,6 @@
 import React from 'react';
-import { FaPlay, FaExpand, FaImages } from 'react-icons/fa';
+import { FaExpand, FaImages } from 'react-icons/fa';
+import VideoMessageBubble from '../VideoMessageBubble';
 
 const isVideoMediaUrl = (url = '') => {
     const lower = url.toLowerCase();
@@ -81,38 +82,16 @@ export default function PostMediaGallery({ images = [], videos = [], onOpenImage
 
             {/* Videos Showcase */}
             {cleanVideos.length > 0 && (
-                <div className={`grid gap-3 ${cleanVideos.length === 1 ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
+                <div className={`grid gap-3 ${cleanVideos.length === 1 ? 'grid-cols-1 max-w-xl' : 'grid-cols-1 sm:grid-cols-2'}`}>
                     {cleanVideos.map((vidUrl, idx) => (
-                        <div
+                        <VideoMessageBubble
                             key={idx}
+                            videoUrl={vidUrl}
                             onClick={() => onOpenVideo(cleanVideos, idx)}
-                            role="button"
-                            tabIndex={0}
-                            onKeyDown={(e) => {
-                                if (e.key === 'Enter' || e.key === ' ') {
-                                    e.preventDefault();
-                                    onOpenVideo(cleanVideos, idx);
-                                }
-                            }}
-                            className="relative group rounded-2xl overflow-hidden border border-gray-200/70 dark:border-gray-700/80 bg-black aspect-video max-h-[360px] cursor-pointer"
-                            title="Play in Video Viewer"
-                        >
-                            <video
-                                src={vidUrl}
-                                muted
-                                playsInline
-                                preload="metadata"
-                                className="w-full h-full object-contain pointer-events-none"
-                            />
-                            <div className="absolute inset-0 bg-black/30 group-hover:bg-black/45 transition-colors flex items-center justify-center">
-                                <div className="w-14 h-14 rounded-full bg-white/25 backdrop-blur-sm border border-white/30 flex items-center justify-center group-hover:scale-110 transition-transform shadow-xl">
-                                    <FaPlay className="text-white text-lg ml-1" />
-                                </div>
-                            </div>
-                            <div className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-sm text-white text-[11px] font-semibold flex items-center gap-1.5 border border-white/15">
-                                <FaExpand className="text-[9px]" /> Video Player
-                            </div>
-                        </div>
+                            className="relative group w-full"
+                            innerClassName="relative w-full aspect-video rounded-2xl overflow-hidden bg-black cursor-pointer border border-gray-200/70 dark:border-gray-700/80 shadow-md hover:shadow-lg transition-all flex items-center justify-center"
+                            mediaClassName="w-full h-full object-cover"
+                        />
                     ))}
                 </div>
             )}

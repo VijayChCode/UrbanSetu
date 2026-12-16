@@ -21,20 +21,34 @@ export const getVideoPosterUrl = (url) => {
     return '';
 };
 
-const VideoMessageBubble = ({ videoUrl, onClick }) => {
+const VideoMessageBubble = ({
+    videoUrl,
+    onClick,
+    className = 'mb-2 relative group max-w-full inline-block',
+    innerClassName = 'relative rounded-lg overflow-hidden bg-black cursor-pointer shadow-md hover:shadow-lg transition-all min-w-[200px] min-h-[150px] flex items-center justify-center',
+    mediaClassName = 'max-w-full max-h-64 object-contain'
+}) => {
     const [isLoading, setIsLoading] = useState(true);
     const [hasError, setHasError] = useState(false);
     const [isLoaded, setIsLoaded] = useState(false);
+    const [posterFailed, setPosterFailed] = useState(false);
     const [retryToken, setRetryToken] = useState(0);
 
     const basePosterUrl = useMemo(() => getVideoPosterUrl(videoUrl), [videoUrl]);
 
+    useEffect(() => {
+        setPosterFailed(false);
+        setIsLoaded(false);
+        setHasError(false);
+        setIsLoading(true);
+    }, [videoUrl]);
+
     // Derived active URLs with cache-busting token on retry
     const currentPoster = useMemo(() => {
-        if (!basePosterUrl) return '';
+        if (!basePosterUrl || posterFailed) return '';
         if (retryToken === 0) return basePosterUrl;
         return `${basePosterUrl}${basePosterUrl.includes('?') ? '&' : '?'}retry=${retryToken}`;
-    }, [basePosterUrl, retryToken]);
+    }, [basePosterUrl, posterFailed, retryToken]);
 
     const currentVideoSrc = useMemo(() => {
         if (!videoUrl) return '';
@@ -79,6 +93,10 @@ const VideoMessageBubble = ({ videoUrl, onClick }) => {
         setHasError(false);
     };
 
+    const handlePosterError = () => {
+        setPosterFailed(true);
+    };
+
     const handleError = () => {
         if (!isLoaded) {
             setHasError(true);
@@ -87,9 +105,9 @@ const VideoMessageBubble = ({ videoUrl, onClick }) => {
     };
 
     return (
-        <div className="mb-2 relative group max-w-full inline-block">
+        <div className={className}>
             <div
-                className="relative rounded-lg overflow-hidden bg-black cursor-pointer shadow-md hover:shadow-lg transition-all min-w-[200px] min-h-[150px] flex items-center justify-center"
+                className={innerClassName}
                 onClick={onClick}
             >
                 {/* Loading State - shown only on initial load before any error */}
@@ -113,9 +131,9 @@ const VideoMessageBubble = ({ videoUrl, onClick }) => {
                     <img
                         src={currentPoster}
                         alt="Video thumbnail preview"
-                        className={`max-w-full max-h-64 object-contain transition-opacity duration-500 ${isLoaded ? 'opacity-90 group-hover:opacity-100' : 'opacity-0 absolute'}`}
+                        className={`${mediaClassName} transition-opacity duration-500 ${isLoaded ? 'opacity-90 group-hover:opacity-100' : 'opacity-0 absolute'}`}
                         onLoad={handleSuccess}
-                        onError={handleError}
+                        onError={handlePosterError}
                     />
                 )}
 
@@ -123,7 +141,7 @@ const VideoMessageBubble = ({ videoUrl, onClick }) => {
                 <video
                     key={currentVideoSrc}
                     src={currentVideoSrc}
-                    className={`max-w-full max-h-64 object-contain transition-opacity duration-500 ${isLoaded && !currentPoster ? 'opacity-90 group-hover:opacity-100' : 'opacity-0 absolute'}`}
+                    className={`${mediaClassName} transition-opacity duration-500 ${isLoaded && !currentPoster ? 'opacity-90 group-hover:opacity-100' : 'opacity-0 absolute'}`}
                     preload="metadata"
                     muted
                     playsInline
