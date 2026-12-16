@@ -3,7 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import {
     FaThumbsUp, FaThumbsDown, FaChevronLeft, FaChevronRight,
-    FaCalendarAlt, FaEye, FaClock, FaTag, FaArrowRight, FaHeadset, FaBookOpen, FaCheck
+    FaCalendarAlt, FaEye, FaClock, FaTag, FaArrowRight, FaHeadset, FaBookOpen, FaCheck, FaCopy
 } from 'react-icons/fa';
 import { Share2 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
@@ -265,7 +265,7 @@ const ArticleView = () => {
                             onClick={handleCopyLink}
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-blue-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors shadow-sm"
                         >
-                            {copiedLink ? <FaCheck className="text-green-500 text-[11px]" /> : <Share2 className="w-3.5 h-3.5" />}
+                            {copiedLink ? <FaCheck className="text-green-500 text-[11px]" /> : <FaCopy className="w-3.5 h-3.5" />}
                             <span>{copiedLink ? 'Copied' : 'Copy Link'}</span>
                         </button>
                         <button
@@ -358,20 +358,18 @@ const ArticleView = () => {
                                         <button
                                             type="button"
                                             onClick={() => handleVote('helpful')}
-                                            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-sm transition-all active:scale-95 ${
-                                                voteStatus === 'helpful'
+                                            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-sm transition-all active:scale-95 ${voteStatus === 'helpful'
                                                     ? 'bg-green-600 text-white border-green-600 shadow-sm shadow-green-500/20'
                                                     : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-green-50 dark:hover:bg-green-900/20 hover:text-green-600 border border-gray-200 dark:border-gray-600'
-                                            }`}
+                                                }`}
                                         >
                                             <FaThumbsUp className="text-xs" />
                                             <span>Yes</span>
                                             {(article.helpfulCount || 0) > 0 && (
-                                                <span className={`px-1.5 py-0.5 rounded-md text-xs ${
-                                                    voteStatus === 'helpful'
+                                                <span className={`px-1.5 py-0.5 rounded-md text-xs ${voteStatus === 'helpful'
                                                         ? 'bg-white/20 text-white'
                                                         : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300'
-                                                }`}>
+                                                    }`}>
                                                     {article.helpfulCount}
                                                 </span>
                                             )}
@@ -379,11 +377,10 @@ const ArticleView = () => {
                                         <button
                                             type="button"
                                             onClick={() => handleVote('not_helpful')}
-                                            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-sm transition-all active:scale-95 ${
-                                                voteStatus === 'not_helpful'
+                                            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-sm transition-all active:scale-95 ${voteStatus === 'not_helpful'
                                                     ? 'bg-red-600 text-white border-red-600 shadow-sm shadow-red-500/20'
                                                     : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-red-50 dark:hover:bg-red-900/20 hover:text-red-600 border border-gray-200 dark:border-gray-600'
-                                            }`}
+                                                }`}
                                         >
                                             <FaThumbsDown className="text-xs" />
                                             <span>No</span>
