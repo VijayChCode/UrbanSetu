@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { FaRoute, FaPlus, FaTrash, FaClock, FaMapMarkerAlt, FaCar, FaWalking, FaBicycle, FaBus, FaCog, FaDownload, FaShare, FaBookmark, FaHistory, FaFilter, FaSearch, FaLocationArrow, FaDirections, FaInfoCircle, FaTrafficLight, FaLayerGroup, FaChevronLeft, FaChevronRight, FaChevronDown, FaChevronUp, FaExpand, FaCompress, FaPrint, FaCrosshairs, FaGripVertical } from 'react-icons/fa';
+import { FaRoute, FaPlus, FaTrash, FaClock, FaMapMarkerAlt, FaCar, FaWalking, FaBicycle, FaBus, FaCog, FaDownload, FaShare, FaBookmark, FaHistory, FaFilter, FaSearch, FaLocationArrow, FaDirections, FaInfoCircle, FaTrafficLight, FaLayerGroup, FaArrowLeft, FaChevronLeft, FaChevronRight, FaChevronDown, FaChevronUp, FaExpand, FaCompress, FaPrint, FaCrosshairs, FaGripVertical } from 'react-icons/fa';
 import { toast } from 'react-toastify';
 import mapboxgl from 'mapbox-gl';
 import MapboxGeocoder from '@mapbox/mapbox-gl-geocoder';
@@ -7,7 +7,7 @@ import 'mapbox-gl/dist/mapbox-gl.css';
 import '@mapbox/mapbox-gl-geocoder/dist/mapbox-gl-geocoder.css';
 import '../styles/routePlannerSuggestions.css';
 
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { useHeader } from '../contexts/HeaderContext';
@@ -26,6 +26,7 @@ export default function RoutePlanner() {
   // Header context
   const { hideHeader, showHeader } = useHeader();
   const { currentUser } = useSelector((state) => state.user);
+  const navigate = useNavigate();
 
   // Always hide global header on Route Planner page (full-viewport workspace)
   useEffect(() => {
@@ -1935,14 +1936,21 @@ export default function RoutePlanner() {
             <div className="p-4 bg-gradient-to-r from-blue-700 to-purple-700 text-white shadow-md flex-shrink-0">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <Link
-                    to={!currentUser ? '/' : (currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? '/admin' : '/user'}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.history.state && window.history.state.idx > 0) {
+                        navigate(-1);
+                      } else {
+                        navigate(!currentUser ? '/' : (currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? '/admin' : '/user');
+                      }
+                    }}
                     className="p-2 rounded-full bg-white/15 hover:bg-white/25 transition-colors backdrop-blur-sm flex items-center justify-center"
-                    title={currentUser?.role === 'admin' || currentUser?.role === 'rootadmin' ? 'Back to Admin Dashboard' : currentUser ? 'Back to Dashboard' : 'Back to Home'}
-                    aria-label={currentUser?.role === 'admin' || currentUser?.role === 'rootadmin' ? 'Back to Admin Dashboard' : currentUser ? 'Back to Dashboard' : 'Back to Home'}
+                    title="Go Back"
+                    aria-label="Go Back"
                   >
-                    <FaChevronLeft className="text-white text-sm" />
-                  </Link>
+                    <FaArrowLeft className="text-white text-sm" />
+                  </button>
                   <div className="flex flex-col">
                     <h1 className="text-xl font-bold flex items-center gap-2">
                       <FaRoute className="text-yellow-300" />
