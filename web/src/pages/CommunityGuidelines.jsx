@@ -500,7 +500,7 @@ export default function CommunityGuidelines() {
                                 </p>
                             </div>
                         </div>
-                        <a 
+                        <a
                             href="mailto:urbansetu.noreply@gmail.com"
                             className="inline-flex items-center gap-2.5 px-5 py-3 rounded-xl bg-white dark:bg-gray-850 text-blue-600 dark:text-blue-400 font-bold border border-blue-100 dark:border-gray-700/60 hover:bg-blue-50 dark:hover:bg-gray-800 hover:border-blue-200 shadow-sm hover:shadow transition-all duration-200 group whitespace-nowrap text-sm"
                         >
@@ -547,3 +547,4 @@ export default function CommunityGuidelines() {
         </div>
     );
 }
+
