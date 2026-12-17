@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { FaRoute, FaPlus, FaTrash, FaClock, FaMapMarkerAlt, FaCar, FaWalking, FaBicycle, FaBus, FaCog, FaDownload, FaShare, FaBookmark, FaHistory, FaFilter, FaSearch, FaLocationArrow, FaDirections, FaInfoCircle, FaTrafficLight, FaLayerGroup, FaArrowLeft, FaChevronLeft, FaChevronRight, FaChevronDown, FaChevronUp, FaExpand, FaCompress, FaPrint, FaCrosshairs, FaGripVertical } from 'react-icons/fa';
+import { FaRoute, FaPlus, FaTrash, FaClock, FaMapMarkerAlt, FaCar, FaWalking, FaBicycle, FaBus, FaCog, FaDownload, FaShare, FaBookmark, FaHistory, FaFilter, FaSearch, FaLocationArrow, FaDirections, FaInfoCircle, FaTrafficLight, FaLayerGroup, FaArrowLeft, FaChevronLeft, FaChevronRight, FaChevronDown, FaChevronUp, FaPrint, FaCrosshairs, FaGripVertical } from 'react-icons/fa';
 import { toast } from 'react-toastify';
 import mapboxgl from 'mapbox-gl';
 import MapboxGeocoder from '@mapbox/mapbox-gl-geocoder';
@@ -58,7 +58,6 @@ export default function RoutePlanner() {
   const [showAlternatives, setShowAlternatives] = useState(false);
   const [savedRoutes, setSavedRoutes] = useState([]);
   const [routeHistory, setRouteHistory] = useState([]);
-  const [isFullscreen, setIsFullscreen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [currentLocation, setCurrentLocation] = useState(null);
   const [routeStats, setRouteStats] = useState(null);
@@ -1927,10 +1926,10 @@ export default function RoutePlanner() {
           }
         }
       `}</style>
-      <div className={`flex flex-col lg:flex-row h-screen bg-gray-50 dark:bg-gray-900 overflow-hidden relative ${isFullscreen ? 'fixed inset-0 z-50 h-screen' : ''}`}>
+      <div className="flex flex-col lg:flex-row h-screen bg-gray-50 dark:bg-gray-900 overflow-hidden relative">
 
         {/* LEFT SIDEBAR - CONTROLS & RESULTS */}
-        <div className={`lg:h-full bg-white dark:bg-gray-800 shadow-2xl z-20 flex flex-col order-2 lg:order-1 border-r border-gray-200 dark:border-gray-700 transition-all duration-300 ease-in-out ${isSidebarOpen ? 'h-[50vh] w-full lg:w-[420px] opacity-100' : 'h-16 w-full lg:w-0 lg:opacity-0 overflow-hidden'}`}>
+        <div className={`lg:h-full bg-white dark:bg-gray-800 shadow-2xl z-20 flex flex-col order-2 lg:order-1 border-r border-gray-200 dark:border-gray-700 transition-all duration-300 ease-in-out ${isSidebarOpen ? 'h-[50vh] w-full lg:w-[420px] opacity-100' : 'h-0 opacity-0 w-full lg:w-0 overflow-hidden border-0 pointer-events-none'}`}>
           <div className="w-full lg:min-w-[420px] h-full flex flex-col">
             {/* Header Section */}
             <div className="p-4 bg-gradient-to-r from-blue-700 to-purple-700 text-white shadow-md flex-shrink-0">
@@ -2320,7 +2319,7 @@ export default function RoutePlanner() {
         </div>
 
         {/* RIGHT/BOTTOM - MAP AREA */}
-        <div className="flex-1 h-[50vh] lg:h-full relative order-1 lg:order-2">
+        <div className="flex-1 min-h-0 lg:h-full relative order-1 lg:order-2">
           {/* Map Container */}
           {MAPBOX_ACCESS_TOKEN ? (
             <div className="w-full h-full relative">
@@ -2362,6 +2361,7 @@ export default function RoutePlanner() {
                     onClick={() => setIsSidebarOpen(true)}
                     className="w-10 h-10 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors hidden lg:flex items-center justify-center text-gray-600 dark:text-gray-300"
                     title="Open Sidebar"
+                    aria-label="Open Sidebar"
                   >
                     <FaChevronRight size={18} />
                   </button>
@@ -2375,18 +2375,20 @@ export default function RoutePlanner() {
                 </button>
               </div>
 
-              {/* Fullscreen control */}
-              <div className="absolute top-4 right-14 z-10">
-                <button
-                  onClick={() => {
-                    setIsFullscreen(!isFullscreen);
-                  }}
-                  className="p-3 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 rounded-lg shadow-lg transition-all"
-                  title={isFullscreen ? "Exit Fullscreen" : "Enter Fullscreen"}
-                >
-                  {isFullscreen ? <FaCompress /> : <FaExpand />}
-                </button>
-              </div>
+              {/* Mobile Bottom Panel Re-open Button */}
+              {!isSidebarOpen && (
+                <div className="absolute bottom-10 left-1/2 -translate-x-1/2 z-20 lg:hidden">
+                  <button
+                    onClick={() => setIsSidebarOpen(true)}
+                    className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-blue-700 to-purple-700 hover:from-blue-600 hover:to-purple-600 text-white font-semibold text-sm rounded-full shadow-2xl border border-white/20 backdrop-blur-md transition-all active:scale-95 whitespace-nowrap"
+                    title="Show Route Planner"
+                    aria-label="Show Route Planner"
+                  >
+                    <FaChevronUp className="text-xs" />
+                    <span>Route Planner</span>
+                  </button>
+                </div>
+              )}
 
               {/* Error Overlay */}
               {mapError && (
