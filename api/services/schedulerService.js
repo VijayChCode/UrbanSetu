@@ -393,7 +393,8 @@ export const startScheduler = (app) => {
   scheduleAutoPurge();
   scheduleAccountReminders();
   scheduleEmailMonitoring(app);
-  scheduleDataRetentionCleanup();
+  // Automatic daily chat data retention deletion disabled so user chat histories are preserved unless manually deleted
+  // scheduleDataRetentionCleanup();
   scheduleLoanReminders();
   scheduleRentReminders();
   scheduleEngagementJobs();

@@ -2208,7 +2208,7 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
     }, [suggestionLoadCount]);
     const [soundEnabled, setSoundEnabled] = useState(() => getUserSetting('gemini_sound_enabled', 'true') !== 'false');
     const [typingSounds, setTypingSounds] = useState(() => getUserSetting('gemini_typing_sounds', 'true') !== 'false');
-    const [dataRetention, setDataRetention] = useState(() => getUserSetting('gemini_data_retention', '30'));
+    const [dataRetention, setDataRetention] = useState('0');
     const [showCustomThemePicker, setShowCustomThemePicker] = useState(false);
 
     // Advanced Settings
@@ -3769,7 +3769,7 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
             setAiCreativity(getUserSetting('gemini_creativity', currentUser ? 'balanced' : 'conservative'));
             setSoundEnabled(getUserSetting('gemini_sound_enabled', 'true') !== 'false');
             setTypingSounds(getUserSetting('gemini_typing_sounds', 'true') !== 'false');
-            setDataRetention(getUserSetting('gemini_data_retention', '30'));
+            setDataRetention('0');
 
             // Advanced Settings
             setAutoSave(getUserSetting('gemini_auto_save', 'true') !== 'false');
@@ -4073,25 +4073,7 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
             fetchRateLimitStatus();
         }
     }, [currentUser]);
-    // Data retention cleanup effect
-    useEffect(() => {
-        const isForever = dataRetention === '0' || dataRetention === 0 || dataRetention === 'forever';
-        // Only run cleanup if dataRetention is a valid value and NOT forever
-        if (dataRetention && !isForever && !isNaN(parseInt(dataRetention))) {
-            cleanupOldData();
-        }
-
-        // Set up periodic cleanup (every hour) - only if data retention is enabled and not forever
-        if (dataRetention && !isForever) {
-            const cleanupInterval = setInterval(() => {
-                if (dataRetention && !isForever && !isNaN(parseInt(dataRetention))) {
-                    cleanupOldData();
-                }
-            }, 60 * 60 * 1000);
-
-            return () => clearInterval(cleanupInterval);
-        }
-    }, [dataRetention, currentUser]);
+    // Automatic client-side chat deletion has been removed so chat histories are retained until manually deleted.
 
     // Persist messages for public users
     useEffect(() => {
@@ -8682,67 +8664,7 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
         }, 500);
     };
 
-    // Data retention cleanup function
-    const cleanupOldData = async () => {
-        try {
-            if (dataRetention === '0' || dataRetention === 0 || dataRetention === 'forever') return; // Forever - no cleanup
-
-            const retentionDays = parseInt(dataRetention);
-            if (isNaN(retentionDays) || retentionDays <= 0) return; // Invalid retention days
-
-            const cutoffDate = new Date();
-            cutoffDate.setDate(cutoffDate.getDate() - retentionDays);
-
-            console.log(`Data retention cleanup: removing data older than ${retentionDays} days (${cutoffDate.toISOString()})`);
-
-            // Clean up old chat sessions
-            if (currentUser) {
-                loadChatSessions().then(async sessions => {
-                    // Check if sessions is an array before filtering
-                    if (Array.isArray(sessions) && sessions.length > 0) {
-                        const sessionsToDelete = sessions.filter(session => {
-                            try {
-                                const sessionDate = new Date(session.createdAt || session.timestamp);
-                                return sessionDate < cutoffDate;
-                            } catch (error) {
-                                console.warn('Invalid chat date:', session, error);
-                                return false;
-                            }
-                        });
-
-                        console.log(`Found ${sessionsToDelete.length} old chats to delete`);
-
-                        // Delete chats with a small delay between each to avoid overwhelming the server
-                        for (let i = 0; i < sessionsToDelete.length; i++) {
-                            const session = sessionsToDelete[i];
-                            try {
-                                console.log(`Deleting session ${i + 1}/${sessionsToDelete.length}:`, session.sessionId);
-                                await deleteSession(session.sessionId);
-
-                                // Small delay between deletions
-                                if (i < sessionsToDelete.length - 1) {
-                                    await new Promise(resolve => setTimeout(resolve, 100));
-                                }
-                            } catch (error) {
-                                console.error('Error deleting chat:', session, error);
-                            }
-                        }
-                    }
-                }).catch(error => {
-                    console.error('Error loading chats for cleanup:', error);
-                });
-            }
-
-            // NOTE: We intentionally do NOT filter messages from the current active session here.
-            // The frontend only has a partial/paginated view of messages, so removing messages
-            // from local state would cause data loss if any sync (edit/version switch) sends
-            // this truncated state back to the server, permanently overwriting the full DB history.
-            // Message-level retention cleanup should only be done server-side where the full
-            // message history is available.
-        } catch (error) {
-            console.error('Error in data retention cleanup:', error);
-        }
-    };
+    // NOTE: Automatic chat deletion (cleanupOldData) was removed so conversations are preserved until manually deleted by the user.
 
     const handleSmartSuggestion = (suggestion) => {
         setInputMessage(suggestion);
@@ -9651,7 +9573,6 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
             // Auto-save only syncs per-chat settings to the backend.
             const chatSettings = {
                 messageLimit,
-                dataRetention,
                 tone,
                 responseLength: aiResponseLength,
                 creativity: aiCreativity,
@@ -13843,21 +13764,18 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                                                     </h4>
                                                     <div className="space-y-4">
                                                         {/* Data Retention */}
-                                                        <div className="flex items-center justify-between">
-                                                            <span className={`text-sm ${isDarkMode ? 'text-gray-300' : 'text-gray-700'}`}>
-                                                                Data Retention <span className={`text-xs ${isDarkMode ? 'text-gray-500' : 'text-gray-400'}`}>(this chat)</span>
+                                                        <div className="flex items-center justify-between gap-3">
+                                                            <div>
+                                                                <span className={`text-sm ${isDarkMode ? 'text-gray-300' : 'text-gray-700'}`}>
+                                                                    Data Retention
+                                                                </span>
+                                                                <p className={`text-[11px] ${isDarkMode ? 'text-gray-500' : 'text-gray-400'}`}>
+                                                                    Auto-deletion is turned off; manage chats manually in History
+                                                                </p>
+                                                            </div>
+                                                            <span className={`px-2.5 py-1 rounded-md text-xs font-medium shrink-0 ${isDarkMode ? 'bg-gray-700 text-emerald-300 border border-gray-600' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`}>
+                                                                Forever
                                                             </span>
-                                                            <select
-                                                                value={dataRetention}
-                                                                onChange={(e) => updateDataRetention(e.target.value)}
-                                                                className={`px-3 py-1 rounded border text-sm ${isDarkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-300 text-gray-900'}`}
-                                                            >
-                                                                <option value="7">7 days</option>
-                                                                <option value="30">30 days</option>
-                                                                <option value="90">90 days</option>
-                                                                <option value="365">1 year</option>
-                                                                <option value="0">Forever</option>
-                                                            </select>
                                                         </div>
 
                                                         {/* Analytics */}

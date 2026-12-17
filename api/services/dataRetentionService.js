@@ -12,33 +12,28 @@ export const cleanupOldChatData = async (retentionDays = null) => {
         let deleteQuery;
 
         if (retentionDays !== null && retentionDays !== undefined) {
-            console.log(`Starting data retention cleanup overriding to ${retentionDays} days (excluding Forever)...`);
+            console.log(`Starting data retention cleanup overriding to ${retentionDays} days (excluding Forever & pinned)...`);
             const cutoffDate = new Date();
             cutoffDate.setDate(cutoffDate.getDate() - retentionDays);
             deleteQuery = {
-                "settings.dataRetention": { $ne: "0" },
-                createdAt: { $lt: cutoffDate }
+                isPinned: { $ne: true },
+                "settings.dataRetention": { $nin: ["0", "forever"] },
+                lastActivity: { $lt: cutoffDate }
             };
         } else {
-            console.log(`Starting data retention cleanup based on individual session settings...`);
+            console.log(`Starting data retention cleanup based on explicit session settings...`);
             const cutoff7 = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
             const cutoff30 = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
             const cutoff90 = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
             const cutoff365 = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000);
 
             deleteQuery = {
+                isPinned: { $ne: true },
                 $or: [
-                    { "settings.dataRetention": "7", createdAt: { $lt: cutoff7 } },
-                    { "settings.dataRetention": "30", createdAt: { $lt: cutoff30 } },
-                    { "settings.dataRetention": "90", createdAt: { $lt: cutoff90 } },
-                    { "settings.dataRetention": "365", createdAt: { $lt: cutoff365 } },
-                    { 
-                        $or: [
-                            { "settings.dataRetention": { $exists: false } },
-                            { "settings.dataRetention": null }
-                        ], 
-                        createdAt: { $lt: cutoff30 } // Default fallback 30 days
-                    }
+                    { "settings.dataRetention": "7", lastActivity: { $lt: cutoff7 } },
+                    { "settings.dataRetention": "30", lastActivity: { $lt: cutoff30 } },
+                    { "settings.dataRetention": "90", lastActivity: { $lt: cutoff90 } },
+                    { "settings.dataRetention": "365", lastActivity: { $lt: cutoff365 } }
                 ]
             };
         }
@@ -116,18 +111,12 @@ export const getDataRetentionStats = async () => {
         const cutoff365 = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000);
 
         const expiredChats = await ChatHistory.countDocuments({
+            isPinned: { $ne: true },
             $or: [
-                { "settings.dataRetention": "7", createdAt: { $lt: cutoff7 } },
-                { "settings.dataRetention": "30", createdAt: { $lt: cutoff30 } },
-                { "settings.dataRetention": "90", createdAt: { $lt: cutoff90 } },
-                { "settings.dataRetention": "365", createdAt: { $lt: cutoff365 } },
-                { 
-                    $or: [
-                        { "settings.dataRetention": { $exists: false } },
-                        { "settings.dataRetention": null }
-                    ], 
-                    createdAt: { $lt: cutoff30 } 
-                }
+                { "settings.dataRetention": "7", lastActivity: { $lt: cutoff7 } },
+                { "settings.dataRetention": "30", lastActivity: { $lt: cutoff30 } },
+                { "settings.dataRetention": "90", lastActivity: { $lt: cutoff90 } },
+                { "settings.dataRetention": "365", lastActivity: { $lt: cutoff365 } }
             ]
         });
         
@@ -167,16 +156,17 @@ export const cleanupUserData = async (userId, retentionDays = null) => {
         let deleteQuery;
 
         if (retentionDays !== null && retentionDays !== undefined) {
-            console.log(`Starting data retention cleanup for user ${userId} overriding to ${retentionDays} days (excluding Forever)...`);
+            console.log(`Starting data retention cleanup for user ${userId} overriding to ${retentionDays} days (excluding Forever & pinned)...`);
             const cutoffDate = new Date();
             cutoffDate.setDate(cutoffDate.getDate() - retentionDays);
             deleteQuery = {
                 userId,
-                "settings.dataRetention": { $ne: "0" },
-                createdAt: { $lt: cutoffDate }
+                isPinned: { $ne: true },
+                "settings.dataRetention": { $nin: ["0", "forever"] },
+                lastActivity: { $lt: cutoffDate }
             };
         } else {
-            console.log(`Starting data retention cleanup for user ${userId} based on session settings...`);
+            console.log(`Starting data retention cleanup for user ${userId} based on explicit session settings...`);
             const cutoff7 = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
             const cutoff30 = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
             const cutoff90 = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
@@ -184,18 +174,12 @@ export const cleanupUserData = async (userId, retentionDays = null) => {
 
             deleteQuery = {
                 userId,
+                isPinned: { $ne: true },
                 $or: [
-                    { "settings.dataRetention": "7", createdAt: { $lt: cutoff7 } },
-                    { "settings.dataRetention": "30", createdAt: { $lt: cutoff30 } },
-                    { "settings.dataRetention": "90", createdAt: { $lt: cutoff90 } },
-                    { "settings.dataRetention": "365", createdAt: { $lt: cutoff365 } },
-                    { 
-                        $or: [
-                            { "settings.dataRetention": { $exists: false } },
-                            { "settings.dataRetention": null }
-                        ], 
-                        createdAt: { $lt: cutoff30 } // Default fallback 30 days
-                    }
+                    { "settings.dataRetention": "7", lastActivity: { $lt: cutoff7 } },
+                    { "settings.dataRetention": "30", lastActivity: { $lt: cutoff30 } },
+                    { "settings.dataRetention": "90", lastActivity: { $lt: cutoff90 } },
+                    { "settings.dataRetention": "365", lastActivity: { $lt: cutoff365 } }
                 ]
             };
         }
