@@ -1152,6 +1152,11 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
     const messagesEndRef = useRef(null);
     const inputRef = useRef(null);
     const [authModal, setAuthModal] = useState({ isOpen: false, type: 'save' });
+    const [guestImportConsent, setGuestImportConsent] = useState(true);
+    const [showGuestImportModal, setShowGuestImportModal] = useState(false);
+    const [pendingGuestMessages, setPendingGuestMessages] = useState([]);
+    const [pendingGuestAction, setPendingGuestAction] = useState(null);
+    const [isImportingGuestChat, setIsImportingGuestChat] = useState(false);
     const [sendIconAnimating, setSendIconAnimating] = useState(false);
     const [sendIconSent, setSendIconSent] = useState(false);
     const messagesContainerRef = useRef(null);
@@ -3130,12 +3135,15 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                     }
 
                     // For public users: If rate limit is reset (remaining equals limit), clear the persisted history
+                    // unless the user chose to keep it for importing after login
                     if (!currentUser && data.rateLimit.remaining === data.rateLimit.limit && data.rateLimit.limit > 0) {
-                        console.log('Public user rate limit reset detected. Clearing local history.');
-                        localStorage.removeItem('gemini_public_history');
-                        // Only reset messages if we aren't currently typing or loading (to avoid interrupting active session)
-                        if (!isLoading && !isTyping) {
-                            setMessages([]);
+                        if (!localStorage.getItem('gemini_guest_import_intent')) {
+                            console.log('Public user rate limit reset detected. Clearing local history.');
+                            localStorage.removeItem('gemini_public_history');
+                            // Only reset messages if we aren't currently typing or loading (to avoid interrupting active session)
+                            if (!isLoading && !isTyping) {
+                                setMessages([]);
+                            }
                         }
                     }
                 }
@@ -3708,12 +3716,146 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
     // Force suggestions to appear above the message input (fixed placement)
     // We intentionally avoid dynamic positioning to keep the dropdown anchored above the footer input
 
+    // Pre-login guest chat helpers (read, export, import, discard)
+    const getStoredPublicChatMessages = () => {
+        try {
+            const raw = localStorage.getItem('gemini_public_history');
+            if (!raw) return [];
+            const parsed = JSON.parse(raw);
+            if (!Array.isArray(parsed)) return [];
+            const welcomePrefix = "Hello! I'm SetuAI";
+            const filtered = parsed.filter(m =>
+                m &&
+                (m.role === 'user' || m.role === 'assistant') &&
+                typeof m.content === 'string' &&
+                m.content.trim().length > 0 &&
+                !(m.role === 'assistant' && m.content.startsWith(welcomePrefix))
+            );
+            return filtered.some(m => m.role === 'user') ? filtered : [];
+        } catch {
+            return [];
+        }
+    };
+
+    const exportMessagesAsText = (messagesToExport) => {
+        const welcomePrefix = "Hello! I'm SetuAI";
+        const exportMessages = (messagesToExport || []).filter(m =>
+            !(m.role === 'assistant' && m.content && m.content.startsWith(welcomePrefix))
+        );
+        const lines = exportMessages.map(m => {
+            if (m.isRestricted) {
+                if (m.role === 'user') return `You: [Restricted Content - Violation Detected]`;
+                return `SetuAI: [Restricted Response]`;
+            }
+            return `${m.role === 'user' ? 'You' : 'SetuAI'}: ${m.content}`;
+        });
+        const blob = new Blob([lines.join('\n\n')], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `setuai_chat_${new Date().toISOString().split('T')[0]}.txt`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    };
+
+    const clearGuestImportStorage = () => {
+        localStorage.removeItem('gemini_public_history');
+        localStorage.removeItem('gemini_guest_import_intent');
+        sessionStorage.removeItem('gemini_guest_import_deferred');
+    };
+
+    const handleImportGuestChat = async (messagesOverride = null, actionOverride = null) => {
+        const msgsToImport = Array.isArray(messagesOverride) ? messagesOverride : pendingGuestMessages;
+        const postAction = actionOverride !== null ? actionOverride : pendingGuestAction;
+        if (!currentUser || !Array.isArray(msgsToImport) || msgsToImport.length === 0) return;
+
+        setIsImportingGuestChat(true);
+        try {
+            const response = await authenticatedFetch(`${API_BASE_URL}/api/gemini/import-guest`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ messages: msgsToImport })
+            });
+            const data = await response.json();
+
+            if (response.ok && data.success && data.sessionId) {
+                clearGuestImportStorage();
+                setPendingGuestMessages([]);
+                setShowGuestImportModal(false);
+                setPendingGuestAction(null);
+
+                setSessionId(data.sessionId);
+                localStorage.setItem('gemini_session_id', data.sessionId);
+                setMessages(msgsToImport);
+                setCurrentChatName(data.name || '');
+                setTotalMessageCount(msgsToImport.length);
+                setMessageHistoryPage(1);
+                setHasMoreHistory(false);
+                isLoadingPreviousRef.current = false;
+                await loadChatHistory(data.sessionId);
+                await loadChatSessions();
+
+                if (postAction === 'save') {
+                    exportMessagesAsText(msgsToImport);
+                    toast.success('Pre-login chat imported and downloaded!');
+                } else if (postAction === 'share') {
+                    setShareTargetSessionId(data.sessionId);
+                    setIsShareModalOpen(true);
+                    toast.success('Pre-login chat imported! Ready to share.');
+                } else {
+                    toast.success('Pre-login chat imported to your account!');
+                }
+            } else {
+                toast.error(data.message || 'Failed to import pre-login chat');
+            }
+        } catch (error) {
+            console.error('Error importing guest chat:', error);
+            toast.error('Failed to import pre-login chat');
+        } finally {
+            setIsImportingGuestChat(false);
+        }
+    };
+
+    const handleDiscardGuestChat = () => {
+        clearGuestImportStorage();
+        setPendingGuestMessages([]);
+        setPendingGuestAction(null);
+        setShowGuestImportModal(false);
+    };
+
+    const handleDeferGuestChat = () => {
+        sessionStorage.setItem('gemini_guest_import_deferred', 'true');
+        localStorage.removeItem('gemini_guest_import_intent');
+        setShowGuestImportModal(false);
+    };
+
+    const saveGuestImportIntentAndNavigate = (targetPath, postAction = null, consent = true) => {
+        const hasGuestMessages = messages.some(m => m.role === 'user');
+        if (hasGuestMessages) {
+            localStorage.setItem('gemini_guest_import_intent', JSON.stringify({
+                consent: Boolean(consent),
+                postAction,
+                openChatOnReturn: Boolean(consent),
+                timestamp: Date.now()
+            }));
+            sessionStorage.removeItem('gemini_guest_import_deferred');
+        }
+        setAuthModal(prev => ({ ...prev, isOpen: false }));
+        setShowSignInModal(false);
+        setIsOpen(false);
+        const redirectTarget = encodeURIComponent(`${location.pathname}${location.search}`);
+        navigate(`${targetPath}?redirect=${redirectTarget}`);
+    };
+
     // Clear chat history (server + local) from within the chatbox header
     const handleClearChatHistory = async () => {
         try {
             // If user is not authenticated, just clear local chat
             if (!currentUser) {
                 clearLocalChatHistory();
+                clearGuestImportStorage();
                 toast.success('Chat cleared');
                 return;
             }
@@ -4067,12 +4209,55 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
         localStorage.setItem(draftKey, inputMessage);
     }, [inputMessage, sessionId]);
 
-    // Reset rate limit info when user logs in
+    // Reset rate limit info and offer to import any pre-login guest chat when user logs in
     useEffect(() => {
-        if (currentUser) {
-            fetchRateLimitStatus();
+        if (!currentUser) {
+            setPendingGuestMessages([]);
+            setShowGuestImportModal(false);
+            setPendingGuestAction(null);
+            return;
         }
-    }, [currentUser]);
+
+        fetchRateLimitStatus();
+
+        const guestMsgs = getStoredPublicChatMessages();
+        let intent = null;
+        try {
+            const intentRaw = localStorage.getItem('gemini_guest_import_intent');
+            intent = intentRaw ? JSON.parse(intentRaw) : null;
+        } catch {
+            intent = null;
+        }
+
+        if (guestMsgs.length === 0) {
+            localStorage.removeItem('gemini_guest_import_intent');
+            setPendingGuestMessages([]);
+            setShowGuestImportModal(false);
+            return;
+        }
+
+        // Respect explicit opt-out chosen before logging in
+        if (intent && intent.consent === false) {
+            clearGuestImportStorage();
+            setPendingGuestMessages([]);
+            setShowGuestImportModal(false);
+            return;
+        }
+
+        setPendingGuestMessages(guestMsgs);
+        setPendingGuestAction(intent?.postAction || null);
+
+        if (intent?.openChatOnReturn) {
+            localStorage.setItem('gemini_guest_import_intent', JSON.stringify({
+                ...intent,
+                openChatOnReturn: false
+            }));
+            setIsOpen(true);
+            setShowGuestImportModal(true);
+        } else if ((isOpen || forceModalOpen) && !sessionStorage.getItem('gemini_guest_import_deferred')) {
+            setShowGuestImportModal(true);
+        }
+    }, [currentUser, isOpen, forceModalOpen]);
     // Automatic client-side chat deletion has been removed so chat histories are retained until manually deleted.
 
     // Persist messages for public users
@@ -10258,6 +10443,27 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                                                 </button>
                                             </li>
 
+                                            {/* Import Pre-Login Guest Chat (if user deferred earlier) */}
+                                            {currentUser && pendingGuestMessages.length > 0 && (
+                                                <li>
+                                                    <button
+                                                        onClick={() => {
+                                                            setIsHeaderMenuOpen(false);
+                                                            setShowGuestImportModal(true);
+                                                        }}
+                                                        className={`w-full text-left px-4 py-3 ${isDarkMode ? 'hover:bg-gray-700/50' : 'hover:bg-gray-100/80'} flex items-center gap-3 transition-all duration-200 hover:scale-[1.02] group`}
+                                                    >
+                                                        <div className={`p-1.5 rounded-lg ${isDarkMode ? 'bg-amber-500/20' : 'bg-amber-100'} group-hover:scale-110 transition-transform duration-200`}>
+                                                            <FaDownload size={14} className="text-amber-500" />
+                                                        </div>
+                                                        <div className="flex flex-col">
+                                                            <span className="font-medium">Import Guest Chat</span>
+                                                            <span className={`text-[10px] ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>{pendingGuestMessages.length} unsaved messages</span>
+                                                        </div>
+                                                    </button>
+                                                </li>
+                                            )}
+
                                             {/* Save current chat */}
                                             {(messages.length > 1 || messages.some(m => m.role === 'user')) && (
                                                 <li>
@@ -10265,6 +10471,7 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                                                         onClick={async () => {
                                                             setIsHeaderMenuOpen(false);
                                                             if (!currentUser) {
+                                                                setGuestImportConsent(true);
                                                                 setAuthModal({ isOpen: true, type: 'save' });
                                                                 return;
                                                             }
@@ -10287,28 +10494,7 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                                                                         console.warn('Could not fetch full history, saving locally loaded messages:', fetchErr);
                                                                     }
                                                                 }
-                                                                // Filter out the welcome message from the export
-                                                                const welcomePrefix = "Hello! I'm SetuAI";
-                                                                const exportMessages = allMessages.filter(m =>
-                                                                    !(m.role === 'assistant' && m.content && m.content.startsWith(welcomePrefix))
-                                                                );
-                                                                const lines = exportMessages.map(m => {
-                                                                    // Mask restricted content in downloaded file
-                                                                    if (m.isRestricted) {
-                                                                        if (m.role === 'user') return `You: [Restricted Content - Violation Detected]`;
-                                                                        return `SetuAI: [Restricted Response]`;
-                                                                    }
-                                                                    return `${m.role === 'user' ? 'You' : 'SetuAI'}: ${m.content}`;
-                                                                });
-                                                                const blob = new Blob([lines.join('\n\n')], { type: 'text/plain;charset=utf-8' });
-                                                                const url = URL.createObjectURL(blob);
-                                                                const a = document.createElement('a');
-                                                                a.href = url;
-                                                                a.download = `setuai_chat_${new Date().toISOString().split('T')[0]}.txt`;
-                                                                document.body.appendChild(a);
-                                                                a.click();
-                                                                document.body.removeChild(a);
-                                                                URL.revokeObjectURL(url);
+                                                                exportMessagesAsText(allMessages);
                                                                 toast.success('Chat saved successfully!');
                                                             } catch (e) {
                                                                 toast.error('Failed to save chat');
@@ -10331,6 +10517,7 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                                                         onClick={() => {
                                                             setIsHeaderMenuOpen(false);
                                                             if (!currentUser) {
+                                                                setGuestImportConsent(true);
                                                                 setAuthModal({ isOpen: true, type: 'share' });
                                                                 return;
                                                             }
@@ -12981,6 +13168,37 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
 
                                     {/* Scrollable Content */}
                                     <div className="flex-1 overflow-y-auto p-4">
+                                        {currentUser && pendingGuestMessages.length > 0 && (
+                                            <div className={`mb-3 p-3 rounded-xl border ${isDarkMode ? 'bg-blue-900/20 border-blue-700/50 text-blue-100' : 'bg-blue-50 border-blue-200 text-blue-900'}`}>
+                                                <div className="flex items-start justify-between gap-2">
+                                                    <div>
+                                                        <p className="text-xs font-semibold">Pre-Login Chat Available ({pendingGuestMessages.length} msgs)</p>
+                                                        <p className={`text-[11px] mt-0.5 line-clamp-1 ${isDarkMode ? 'text-blue-300' : 'text-blue-700'}`}>
+                                                            "{pendingGuestMessages.find(m => m.role === 'user')?.content}"
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                                <div className="flex gap-2 mt-2">
+                                                    <button
+                                                        disabled={isImportingGuestChat}
+                                                        onClick={async () => {
+                                                            await handleImportGuestChat();
+                                                            setShowHistory(false);
+                                                        }}
+                                                        className="px-2.5 py-1 text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50"
+                                                    >
+                                                        {isImportingGuestChat ? 'Importing...' : 'Import Chat'}
+                                                    </button>
+                                                    <button
+                                                        disabled={isImportingGuestChat}
+                                                        onClick={handleDiscardGuestChat}
+                                                        className={`px-2.5 py-1 text-xs font-medium rounded-lg ${isDarkMode ? 'bg-gray-700 hover:bg-gray-600 text-gray-300' : 'bg-white hover:bg-gray-100 text-gray-600 border border-gray-200'}`}
+                                                    >
+                                                        Discard
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        )}
                                         {isLoadingSessions ? (
                                             <div className="flex flex-col items-center justify-center py-10 space-y-3 animate-fadeIn">
                                                 <UrbanSetuSpinner size="md" />
@@ -13417,24 +13635,32 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                                                 <p className={`text-sm mb-4 ${isDarkMode ? 'text-gray-300' : 'text-gray-600'}`}>
                                                     Get access to advanced AI settings, voice input, file uploads, chat history, and much more!
                                                 </p>
-                                                <p className={`text-xs mb-6 ${isDarkMode ? 'text-gray-400' : 'text-gray-500'} italic border-t border-dashed pt-2 ${isDarkMode ? 'border-gray-700' : 'border-gray-200'}`}>
+                                                <p className={`text-xs mb-4 ${isDarkMode ? 'text-gray-400' : 'text-gray-500'} italic border-t border-dashed pt-2 ${isDarkMode ? 'border-gray-700' : 'border-gray-200'}`}>
                                                     To ensure fair usage and prevent system abuse on our servers, we have restricted guest access. Sign in to enjoy unlimited seamless conversations.
                                                 </p>
+                                                {messages.some(m => m.role === 'user') && (
+                                                    <label className={`flex items-start gap-2.5 text-left p-3 rounded-xl mb-5 border cursor-pointer ${isDarkMode ? 'bg-gray-900/60 border-gray-700 text-gray-200' : 'bg-blue-50/70 border-blue-200 text-gray-800'}`}>
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={guestImportConsent}
+                                                            onChange={(e) => setGuestImportConsent(e.target.checked)}
+                                                            className="mt-0.5 rounded text-blue-600 focus:ring-blue-500"
+                                                        />
+                                                        <span className="text-xs leading-relaxed">
+                                                            <strong className="block font-semibold">Import this chat after sign in</strong>
+                                                            <span className={isDarkMode ? 'text-gray-400' : 'text-gray-600'}>Keep this conversation and offer to import it into your account.</span>
+                                                        </span>
+                                                    </label>
+                                                )}
                                                 <div className="flex flex-col sm:flex-row gap-3 justify-center">
                                                     <button
-                                                        onClick={() => {
-                                                            setIsOpen(false);
-                                                            navigate('/sign-in?redirect=/setuai');
-                                                        }}
+                                                        onClick={() => saveGuestImportIntentAndNavigate('/sign-in', null, guestImportConsent)}
                                                         className="px-6 py-3 rounded-lg font-semibold bg-blue-600 hover:bg-blue-700 text-white transition-all duration-200 hover:shadow-lg hover:scale-105"
                                                     >
                                                         Sign In
                                                     </button>
                                                     <button
-                                                        onClick={() => {
-                                                            setIsOpen(false);
-                                                            navigate('/sign-up');
-                                                        }}
+                                                        onClick={() => saveGuestImportIntentAndNavigate('/sign-up', null, guestImportConsent)}
                                                         className={`px-6 py-3 rounded-lg font-semibold transition-all duration-200 hover:shadow-lg hover:scale-105 ${isDarkMode
                                                             ? 'bg-gray-700 hover:bg-gray-600 text-white border border-gray-600'
                                                             : 'bg-white hover:bg-gray-50 text-gray-700 border border-gray-300'
@@ -15450,7 +15676,7 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                                             {[
                                                 'End-to-End Encryption for all data in transit',
                                                 'No personal data training - your chats are private',
-                                                'Auto-deletion options for chat history',
+                                                'Full control over your chat history with manual deletion anytime',
                                                 'Enterprise-grade rate limiting and abuse protection'
                                             ].map((item, i) => (
                                                 <li key={i} className="flex items-start gap-3 text-sm">
@@ -16415,7 +16641,7 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                 authModal.isOpen && (
                     <div className="fixed inset-0 z-[130] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setAuthModal({ ...authModal, isOpen: false })}>
                         <div className={`w-full max-w-sm p-6 rounded-2xl shadow-xl transform transition-all scale-100 ${isDarkMode ? 'bg-gray-900 text-gray-100 border border-gray-800' : 'bg-white text-gray-900'}`} onClick={e => e.stopPropagation()}>
-                            <div className="text-center mb-6">
+                            <div className="text-center mb-5">
                                 <div className={`mx-auto w-16 h-16 rounded-full flex items-center justify-center mb-4 ${isDarkMode ? 'bg-blue-900/20' : 'bg-blue-100'}`}>
                                     <FaUser className="text-blue-500 text-2xl" />
                                 </div>
@@ -16424,17 +16650,122 @@ const GeminiChatbox = ({ forceModalOpen = false, onModalClose = null }) => {
                                 </h3>
                                 <p className={`text-sm ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>
                                     {authModal.type === 'save'
-                                        ? 'Login to save chat with login and signup links'
-                                        : 'Login to share chat publicy anywhere with signup and signin links'}
+                                        ? 'Sign in or create an account to save and download this conversation.'
+                                        : 'Sign in or create an account to share this conversation publicly.'}
                                 </p>
                             </div>
+                            {messages.some(m => m.role === 'user') && (
+                                <label className={`flex items-start gap-2.5 p-3 rounded-xl mb-5 border cursor-pointer ${isDarkMode ? 'bg-gray-800/70 border-gray-700 text-gray-200' : 'bg-blue-50/70 border-blue-200 text-gray-800'}`}>
+                                    <input
+                                        type="checkbox"
+                                        checked={guestImportConsent}
+                                        onChange={(e) => setGuestImportConsent(e.target.checked)}
+                                        className="mt-0.5 rounded text-blue-600 focus:ring-blue-500"
+                                    />
+                                    <span className="text-xs leading-relaxed">
+                                        <strong className="block font-semibold">Import this pre-login chat after login</strong>
+                                        <span className={isDarkMode ? 'text-gray-400' : 'text-gray-600'}>
+                                            {guestImportConsent
+                                                ? `Your conversation will be ready to import & ${authModal.type === 'save' ? 'download' : 'share'} once you sign in.`
+                                                : 'Your guest chat will not be imported when you log in.'}
+                                        </span>
+                                    </span>
+                                </label>
+                            )}
                             <div className="flex gap-3 flex-col sm:flex-row">
-                                <a href="/sign-in" className="flex-1 py-2.5 rounded-xl font-medium bg-blue-600 hover:bg-blue-700 text-white text-center transition-colors shadow-lg shadow-blue-500/25">
+                                <button
+                                    type="button"
+                                    onClick={() => saveGuestImportIntentAndNavigate('/sign-in', authModal.type, guestImportConsent)}
+                                    className="flex-1 py-2.5 rounded-xl font-medium bg-blue-600 hover:bg-blue-700 text-white text-center transition-colors shadow-lg shadow-blue-500/25"
+                                >
                                     Login
-                                </a>
-                                <a href="/sign-up" className={`flex-1 py-2.5 rounded-xl font-medium text-center transition-colors border ${isDarkMode ? 'border-gray-700 hover:bg-gray-800' : 'border-gray-200 hover:bg-gray-50'}`}>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => saveGuestImportIntentAndNavigate('/sign-up', authModal.type, guestImportConsent)}
+                                    className={`flex-1 py-2.5 rounded-xl font-medium text-center transition-colors border ${isDarkMode ? 'border-gray-700 hover:bg-gray-800' : 'border-gray-200 hover:bg-gray-50'}`}
+                                >
                                     Sign Up
-                                </a>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )
+            }
+
+            {/* Import Pre-Login Guest Chat Consent Modal */}
+            {
+                currentUser && showGuestImportModal && pendingGuestMessages.length > 0 && (
+                    <div className="fixed inset-0 z-[135] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
+                        <div className={`w-full max-w-md p-6 rounded-2xl shadow-2xl border ${isDarkMode ? 'bg-gray-900 text-gray-100 border-gray-800' : 'bg-white text-gray-900 border-gray-100'}`} onClick={e => e.stopPropagation()}>
+                            <div className="flex items-start gap-3 mb-4">
+                                <div className={`w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0 ${isDarkMode ? 'bg-blue-900/30 text-blue-400' : 'bg-blue-100 text-blue-600'}`}>
+                                    <FaComments className="text-xl" />
+                                </div>
+                                <div>
+                                    <h3 className="text-lg font-bold">Import Pre-Login Chat?</h3>
+                                    <p className={`text-xs mt-0.5 ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>
+                                        You had a conversation before signing in ({pendingGuestMessages.length} message{pendingGuestMessages.length === 1 ? '' : 's'}).
+                                    </p>
+                                </div>
+                            </div>
+
+                            {(() => {
+                                const firstPrompt = pendingGuestMessages.find(m => m.role === 'user')?.content;
+                                if (!firstPrompt) return null;
+                                return (
+                                    <div className={`p-3 rounded-xl mb-4 border text-xs ${isDarkMode ? 'bg-gray-800/70 border-gray-700 text-gray-300' : 'bg-gray-50 border-gray-200 text-gray-700'}`}>
+                                        <span className={`block text-[10px] uppercase tracking-wider font-semibold mb-1 ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>
+                                            Conversation Preview
+                                        </span>
+                                        <p className="line-clamp-2 italic">"{firstPrompt}"</p>
+                                    </div>
+                                );
+                            })()}
+
+                            {pendingGuestAction && (
+                                <p className={`text-xs mb-4 px-3 py-2 rounded-lg ${isDarkMode ? 'bg-emerald-900/20 text-emerald-300 border border-emerald-800/50' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`}>
+                                    {pendingGuestAction === 'save'
+                                        ? 'Importing will save this chat to your account and download a .txt copy.'
+                                        : 'Importing will save this chat to your account and open the share link modal.'}
+                                </p>
+                            )}
+
+                            <div className="flex flex-col sm:flex-row gap-2.5">
+                                <button
+                                    type="button"
+                                    disabled={isImportingGuestChat}
+                                    onClick={() => handleImportGuestChat()}
+                                    className="flex-1 py-2.5 px-4 rounded-xl font-semibold bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-sm transition-all shadow-lg shadow-blue-500/20 flex items-center justify-center gap-2 disabled:opacity-60"
+                                >
+                                    {isImportingGuestChat ? (
+                                        <>
+                                            <UrbanSetuSpinner size="xs" isBright={true} />
+                                            <span>Importing...</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <FaDownload size={13} />
+                                            <span>Import to Account</span>
+                                        </>
+                                    )}
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={isImportingGuestChat}
+                                    onClick={handleDeferGuestChat}
+                                    className={`py-2.5 px-4 rounded-xl font-medium text-sm transition-colors border ${isDarkMode ? 'border-gray-700 hover:bg-gray-800 text-gray-300' : 'border-gray-200 hover:bg-gray-50 text-gray-700'}`}
+                                >
+                                    Later
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={isImportingGuestChat}
+                                    onClick={handleDiscardGuestChat}
+                                    className={`py-2.5 px-4 rounded-xl font-medium text-sm transition-colors ${isDarkMode ? 'text-red-400 hover:bg-red-900/20' : 'text-red-600 hover:bg-red-50'}`}
+                                >
+                                    Discard
+                                </button>
                             </div>
                         </div>
                     </div>

@@ -1591,6 +1591,101 @@ export const createNewSession = async (req, res) => {
     }
 };
 
+// Import pre-login guest chat messages into a new authenticated session
+export const importGuestChat = async (req, res) => {
+    try {
+        const userId = req.user?.id;
+        const { messages } = req.body;
+
+        if (!userId) {
+            return res.status(401).json({
+                success: false,
+                message: 'Authentication required to import chats'
+            });
+        }
+
+        if (!Array.isArray(messages) || messages.length === 0) {
+            return res.status(400).json({
+                success: false,
+                message: 'No guest messages provided to import'
+            });
+        }
+
+        const welcomePrefix = "Hello! I'm SetuAI";
+        const validMessages = messages
+            .filter(m =>
+                m &&
+                (m.role === 'user' || m.role === 'assistant') &&
+                typeof m.content === 'string' &&
+                m.content.trim().length > 0 &&
+                !m.isRestricted &&
+                !(m.role === 'assistant' && m.content.startsWith(welcomePrefix))
+            )
+            .slice(0, 100)
+            .map(m => ({
+                role: m.role,
+                content: m.content,
+                isRestricted: false,
+                isError: Boolean(m.isError),
+                recommendations: Array.isArray(m.recommendations) ? m.recommendations : undefined,
+                timestamp: m.timestamp ? new Date(m.timestamp) : new Date(),
+                images: Array.isArray(m.images) ? m.images : undefined,
+                imageUrl: m.imageUrl || undefined,
+                audioUrl: m.audioUrl || undefined,
+                videoUrl: m.videoUrl || undefined,
+                documentUrl: m.documentUrl || undefined,
+                documentName: m.documentName || undefined,
+                variants: Array.isArray(m.variants) ? m.variants.map(v => ({
+                    role: v.role,
+                    content: v.content,
+                    recommendations: v.recommendations,
+                    timestamp: v.timestamp ? new Date(v.timestamp) : new Date(),
+                    tail: Array.isArray(v.tail) ? v.tail : [],
+                    isError: Boolean(v.isError),
+                    isRestricted: false
+                })) : undefined,
+                activeVersionIndex: m.activeVersionIndex || 0
+            }));
+
+        if (validMessages.length === 0 || !validMessages.some(m => m.role === 'user')) {
+            return res.status(400).json({
+                success: false,
+                message: 'No valid conversation messages found to import'
+            });
+        }
+
+        const firstUserMsg = validMessages.find(m => m.role === 'user')?.content?.trim() || '';
+        const cleanTitle = firstUserMsg
+            ? `Imported: ${firstUserMsg.replace(/\s+/g, ' ').slice(0, 60)}${firstUserMsg.length > 60 ? '...' : ''}`
+            : 'Imported Guest Chat';
+
+        const newSessionId = `session_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+
+        const chatHistory = new ChatHistory({
+            userId,
+            sessionId: newSessionId,
+            name: cleanTitle.slice(0, 80),
+            messages: validMessages,
+            totalMessages: validMessages.length
+        });
+
+        await chatHistory.save();
+
+        res.status(200).json({
+            success: true,
+            message: 'Guest chat imported successfully',
+            sessionId: newSessionId,
+            name: chatHistory.name
+        });
+    } catch (error) {
+        console.error('Error importing guest chat:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Failed to import guest chat'
+        });
+    }
+};
+
 // Delete a chat session
 export const deleteSession = async (req, res) => {
     try {

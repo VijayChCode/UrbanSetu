@@ -1,5 +1,5 @@
 import express from 'express';
-import { chatWithGemini, getUserChatSessions, rateMessage, getMessageRatings, createNewSession, deleteSession, deleteAllSessions, bookmarkMessage, removeBookmark, getBookmarkedMessages, getAllMessageRatings, deleteRating, getSmartSuggestions, updateSessionHistory, getPolicyStatus, getUserReminders, rescheduleReminder, deleteReminder, dismissReminder, createReminder, snoozeReminder } from '../controllers/gemini.controller.js';
+import { chatWithGemini, getUserChatSessions, rateMessage, getMessageRatings, createNewSession, importGuestChat, deleteSession, deleteAllSessions, bookmarkMessage, removeBookmark, getBookmarkedMessages, getAllMessageRatings, deleteRating, getSmartSuggestions, updateSessionHistory, getPolicyStatus, getUserReminders, rescheduleReminder, deleteReminder, dismissReminder, createReminder, snoozeReminder } from '../controllers/gemini.controller.js';
 import { optionalAuth, verifyToken } from '../utils/verify.js';
 import { aiChatRateLimit, getRateLimitStatus } from '../middleware/aiRateLimiter.js';
 import { cleanupOldChatData, getDataRetentionStats, cleanupUserData } from '../services/dataRetentionService.js';
@@ -14,6 +14,9 @@ router.get('/sessions', verifyToken, getUserChatSessions);
 
 // Create a new chat session (requires authentication)
 router.post('/sessions', verifyToken, createNewSession);
+
+// Import pre-login guest chat into a new authenticated session
+router.post('/import-guest', verifyToken, importGuestChat);
 
 // Delete a chat session (requires authentication)
 router.delete('/sessions/:sessionId', verifyToken, deleteSession);
