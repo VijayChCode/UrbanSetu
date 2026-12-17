@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useSelector } from 'react-redux';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { Shield, AlertCircle, RefreshCw, Wifi, WifiOff, FileText, Search, Lock, HelpCircle, HardDrive, ChevronLeft } from 'lucide-react';
 import ContactSupportWrapper from '../components/ContactSupportWrapper';
 import SEO from '../components/SEO';
 import { ERROR_CODES } from '../utils/errorRegistry';
+import { slugifyPolicyHeading } from '../hooks/usePolicyHashScroll';
 
 const categoryMap = {
   System: ['ERR_SYS_REACT_CRASH', 'ERR_SYS_UNDEFINED'],
@@ -140,12 +141,81 @@ const errorCodeDetails = {
 
 const ErrorCodes = () => {
   const { currentUser } = useSelector((state) => state.user);
+  const { hash } = useLocation();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const [highlightedCode, setHighlightedCode] = useState(null);
 
   const categories = ['All', ...Object.keys(categoryMap)];
 
   const allCodes = Object.keys(ERROR_CODES);
+
+  useEffect(() => {
+    if (!highlightedCode) return;
+    const timer = setTimeout(() => setHighlightedCode(null), 2500);
+    return () => clearTimeout(timer);
+  }, [highlightedCode]);
+
+  const scrollToElementId = (elementId) => {
+    setTimeout(() => {
+      const el = document.getElementById(elementId);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 120);
+  };
+
+  const handleAnchorClick = (e, code) => {
+    e.preventDefault();
+    const nextHash = `#${code}`;
+    if (window.location.hash !== nextHash) {
+      window.history.replaceState(null, '', nextHash);
+    }
+    setHighlightedCode(code);
+    scrollToElementId(code);
+  };
+
+  useEffect(() => {
+    const rawHash = (hash || window.location.hash || '').replace(/^#/, '');
+    if (!rawHash) return;
+
+    const decoded = decodeURIComponent(rawHash).trim();
+    const normalizedTarget = slugifyPolicyHeading(decoded, false);
+
+    // 1. Match specific error code (e.g. #ERR_AUTH_LOCKED, #err-auth-locked, or #account-temporarily-locked)
+    const matchedCode = allCodes.find((code) => {
+      const details = errorCodeDetails[code] || {};
+      return (
+        code.toLowerCase() === decoded.toLowerCase() ||
+        slugifyPolicyHeading(code, false) === normalizedTarget ||
+        (details.title && slugifyPolicyHeading(details.title, false) === normalizedTarget)
+      );
+    });
+
+    if (matchedCode) {
+      setSelectedCategory('All');
+      setSearchTerm('');
+      setHighlightedCode(matchedCode);
+      scrollToElementId(matchedCode);
+      return;
+    }
+
+    // 2. Match category heading (e.g. #Network, #Authentication, #category-api)
+    const matchedCategory = Object.keys(categoryMap).find((cat) => {
+      const catSlug = slugifyPolicyHeading(cat, false);
+      return (
+        cat.toLowerCase() === decoded.toLowerCase() ||
+        catSlug === normalizedTarget ||
+        `category-${catSlug}` === normalizedTarget
+      );
+    });
+
+    if (matchedCategory) {
+      setSelectedCategory(matchedCategory);
+      setSearchTerm('');
+      scrollToElementId('error-codes-directory');
+    }
+  }, [hash]);
 
   const filteredCodes = allCodes.filter(code => {
     const details = errorCodeDetails[code] || {};
@@ -191,7 +261,7 @@ const ErrorCodes = () => {
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 py-12">
+      <div id="error-codes-directory" className="scroll-mt-24 max-w-7xl mx-auto px-4 py-12">
         {/* Controls Panel */}
         <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-md p-6 mb-8 border border-gray-100 dark:border-gray-800/80 transition-colors duration-300">
           <div className="flex flex-col md:flex-row gap-4 items-center justify-between">
@@ -242,7 +312,8 @@ const ErrorCodes = () => {
               return (
                 <div
                   key={code}
-                  className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm hover:shadow-lg hover:border-blue-400 dark:hover:border-blue-500 border border-gray-100 dark:border-gray-800/80 p-6 flex flex-col justify-between transition-all duration-300 transform hover:-translate-y-1"
+                  id={code}
+                  className={`group scroll-mt-24 bg-white dark:bg-gray-900 rounded-2xl shadow-sm hover:shadow-lg hover:border-blue-400 dark:hover:border-blue-500 border p-6 flex flex-col justify-between transition-all duration-300 transform hover:-translate-y-1 ${highlightedCode === code ? 'border-blue-500 ring-2 ring-blue-500 shadow-lg' : 'border-gray-100 dark:border-gray-800/80'}`}
                 >
                   <div>
                     {/* Header */}
@@ -256,8 +327,17 @@ const ErrorCodes = () => {
                     </div>
 
                     {/* Title & Code */}
-                    <h3 className="text-xl font-bold text-gray-900 dark:text-white transition-colors duration-300">
+                    <h3 className="text-xl font-bold text-gray-900 dark:text-white transition-colors duration-300 flex items-center">
                       {details.title}
+                      <a
+                        href={`#${code}`}
+                        onClick={(e) => handleAnchorClick(e, code)}
+                        title={`Link to ${code}`}
+                        aria-label={`Link to ${code}`}
+                        className="ml-2 text-blue-400 dark:text-blue-500 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity text-lg font-normal no-underline hover:text-blue-600 dark:hover:text-blue-300"
+                      >
+                        #
+                      </a>
                     </h3>
                     <p className="font-mono text-sm text-red-600 dark:text-red-400 font-bold mt-1.5 mb-3 select-all">
                       {code}

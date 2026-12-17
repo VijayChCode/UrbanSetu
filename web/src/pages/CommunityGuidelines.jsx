@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
     FaShieldAlt, FaHandshake, FaComments, FaPhone, FaHome,
@@ -8,12 +9,15 @@ import {
     FaMicrophone, FaCamera, FaEdit, FaTrashAlt, FaDownload, FaFingerprint
 } from 'react-icons/fa';
 import { usePageTitle } from '../hooks/usePageTitle';
+import { slugifyPolicyHeading } from '../hooks/usePolicyHashScroll';
 import ContactSupportWrapper from '../components/ContactSupportWrapper';
 import SEO from '../components/SEO';
 
 export default function CommunityGuidelines() {
     usePageTitle("Community Guidelines - UrbanSetu");
     const [expandedSection, setExpandedSection] = useState(null);
+    const [highlightedId, setHighlightedId] = useState(null);
+    const { hash } = useLocation();
 
     const guidelines = [
         {
@@ -243,6 +247,79 @@ export default function CommunityGuidelines() {
         }
     ];
 
+    const staticSections = [
+        { id: 'your-safety-is-our-priority', title: 'Your Safety is Our Priority' },
+        { id: 'together-we-build-trust', title: 'Together We Build Trust' },
+        { id: 'guideline-questions-moderation-appeals', title: 'Guideline Questions & Moderation Appeals' },
+        { id: 'related-resources', title: 'Related Resources' }
+    ];
+
+    const scrollToGuidelineTarget = (targetId, shouldExpand = false) => {
+        if (shouldExpand) {
+            setExpandedSection(targetId);
+        }
+        setHighlightedId(targetId);
+        setTimeout(() => {
+            const el = document.getElementById(targetId);
+            if (el) {
+                el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+        }, shouldExpand ? 160 : 80);
+    };
+
+    const handleHashAnchorClick = (e, targetId, isGuidelineCard = false) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const nextHash = `#${targetId}`;
+        if (window.location.hash !== nextHash) {
+            window.history.replaceState(null, '', nextHash);
+        }
+        scrollToGuidelineTarget(targetId, isGuidelineCard);
+    };
+
+    useEffect(() => {
+        if (!highlightedId) return;
+        const timer = setTimeout(() => setHighlightedId(null), 2500);
+        return () => clearTimeout(timer);
+    }, [highlightedId]);
+
+    useEffect(() => {
+        const rawHash = (hash || window.location.hash || '').replace(/^#/, '');
+        if (!rawHash) return;
+
+        const decoded = decodeURIComponent(rawHash).trim();
+        const normalizedTarget = slugifyPolicyHeading(decoded, false);
+        const unnumberedTarget = slugifyPolicyHeading(decoded, true);
+
+        const matchedGuideline = guidelines.find((g) => {
+            const titleSlug = slugifyPolicyHeading(g.title, false);
+            return (
+                g.id.toLowerCase() === decoded.toLowerCase() ||
+                slugifyPolicyHeading(g.id, false) === normalizedTarget ||
+                titleSlug === normalizedTarget ||
+                titleSlug === unnumberedTarget
+            );
+        });
+
+        if (matchedGuideline) {
+            scrollToGuidelineTarget(matchedGuideline.id, true);
+            return;
+        }
+
+        const matchedStatic = staticSections.find((s) => {
+            const titleSlug = slugifyPolicyHeading(s.title, false);
+            return (
+                s.id.toLowerCase() === decoded.toLowerCase() ||
+                titleSlug === normalizedTarget ||
+                titleSlug === unnumberedTarget
+            );
+        });
+
+        if (matchedStatic) {
+            scrollToGuidelineTarget(matchedStatic.id, false);
+        }
+    }, [hash]);
+
     return (
         <div className="min-h-screen bg-gray-50 dark:bg-gray-950 py-10 px-4 sm:px-6 lg:px-8 transition-colors duration-300">
             <SEO
@@ -278,12 +355,24 @@ export default function CommunityGuidelines() {
                 </div>
 
                 {/* Introduction */}
-                <div className="bg-gradient-to-r from-blue-50 to-purple-50 dark:from-blue-900/20 dark:to-purple-900/20 border border-blue-200 dark:border-blue-800 rounded-xl p-6 mb-8 transition-colors">
+                <div
+                    id="your-safety-is-our-priority"
+                    className={`scroll-mt-24 bg-gradient-to-r from-blue-50 to-purple-50 dark:from-blue-900/20 dark:to-purple-900/20 border border-blue-200 dark:border-blue-800 rounded-xl p-6 mb-8 transition-all duration-300 ${highlightedId === 'your-safety-is-our-priority' ? 'ring-2 ring-blue-500 shadow-lg' : ''}`}
+                >
                     <div className="flex items-start gap-4">
                         <FaLock className="text-3xl text-blue-600 dark:text-blue-400 flex-shrink-0 mt-1" />
                         <div>
-                            <h2 className="text-xl font-bold text-blue-900 dark:text-blue-200 mb-2">
+                            <h2 className="group text-xl font-bold text-blue-900 dark:text-blue-200 mb-2 flex items-center">
                                 Your Safety is Our Priority
+                                <a
+                                    href="#your-safety-is-our-priority"
+                                    onClick={(e) => handleHashAnchorClick(e, 'your-safety-is-our-priority', false)}
+                                    title="Link to Your Safety is Our Priority"
+                                    aria-label="Link to Your Safety is Our Priority"
+                                    className="ml-2 text-blue-400 dark:text-blue-500 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity text-lg font-normal no-underline hover:text-blue-600 dark:hover:text-blue-300"
+                                >
+                                    #
+                                </a>
                             </h2>
                             <p className="text-gray-700 dark:text-gray-300 leading-relaxed">
                                 UrbanSetu is committed to providing a secure environment for property seekers, sellers, and agents. These guidelines help maintain the integrity of our platform and protect all users. Violations may result in warnings, suspensions, or permanent bans.
@@ -297,19 +386,29 @@ export default function CommunityGuidelines() {
                     {guidelines.map((section, index) => (
                         <div
                             key={section.id}
-                            className="bg-white dark:bg-gray-900 rounded-xl shadow-md dark:shadow-blue-900/10 overflow-hidden transition-all duration-300 hover:shadow-lg"
+                            id={section.id}
+                            className={`scroll-mt-24 bg-white dark:bg-gray-900 rounded-xl shadow-md dark:shadow-blue-900/10 overflow-hidden transition-all duration-300 hover:shadow-lg ${highlightedId === section.id ? 'ring-2 ring-blue-500 shadow-xl' : ''}`}
                         >
                             <button
                                 onClick={() => setExpandedSection(expandedSection === section.id ? null : section.id)}
-                                className={`w-full p-6 flex items-center justify-between text-left bg-gradient-to-r from-gray-50 to-${section.color}-50 dark:from-gray-800 dark:to-${section.color}-900/20 hover:from-${section.color}-50 dark:hover:from-${section.color}-900/30 transition-all duration-200`}
+                                className={`group w-full p-6 flex items-center justify-between text-left bg-gradient-to-r from-gray-50 to-${section.color}-50 dark:from-gray-800 dark:to-${section.color}-900/20 hover:from-${section.color}-50 dark:hover:from-${section.color}-900/30 transition-all duration-200`}
                             >
                                 <div className="flex items-center gap-4">
                                     <div className={`p-3 bg-white dark:bg-gray-800 rounded-lg shadow-md`}>
                                         {section.icon}
                                     </div>
                                     <div>
-                                        <h3 className="text-xl font-bold text-gray-800 dark:text-white">
+                                        <h3 className="text-xl font-bold text-gray-800 dark:text-white flex items-center">
                                             {section.title}
+                                            <a
+                                                href={`#${section.id}`}
+                                                onClick={(e) => handleHashAnchorClick(e, section.id, true)}
+                                                title={`Link to ${section.title}`}
+                                                aria-label={`Link to ${section.title}`}
+                                                className="ml-2 text-blue-400 dark:text-blue-500 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity text-lg font-normal no-underline hover:text-blue-600 dark:hover:text-blue-300"
+                                            >
+                                                #
+                                            </a>
                                         </h3>
                                         <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
                                             {section.rules.length} guidelines
@@ -351,23 +450,51 @@ export default function CommunityGuidelines() {
                 </div>
 
                 {/* Footer CTA */}
-                <div className="bg-gradient-to-r from-blue-600 to-purple-600 dark:from-blue-700 dark:to-purple-700 rounded-xl shadow-xl p-8 mt-8 text-center text-white transition-colors">
+                <div
+                    id="together-we-build-trust"
+                    className={`scroll-mt-24 bg-gradient-to-r from-blue-600 to-purple-600 dark:from-blue-700 dark:to-purple-700 rounded-xl shadow-xl p-8 mt-8 text-center text-white transition-all duration-300 ${highlightedId === 'together-we-build-trust' ? 'ring-2 ring-white shadow-2xl' : ''}`}
+                >
                     <FaUsers className="text-5xl mx-auto mb-4 opacity-90" />
-                    <h2 className="text-3xl font-bold mb-4">Together We Build Trust</h2>
+                    <h2 className="group text-3xl font-bold mb-4 inline-flex items-center justify-center">
+                        Together We Build Trust
+                        <a
+                            href="#together-we-build-trust"
+                            onClick={(e) => handleHashAnchorClick(e, 'together-we-build-trust', false)}
+                            title="Link to Together We Build Trust"
+                            aria-label="Link to Together We Build Trust"
+                            className="ml-2 text-blue-200 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity text-xl font-normal no-underline hover:text-white"
+                        >
+                            #
+                        </a>
+                    </h2>
                     <p className="text-lg opacity-90 max-w-2xl mx-auto">
                         By following these guidelines, you help create a safe and positive experience for everyone in the UrbanSetu community. Thank you for being a responsible member!
                     </p>
                 </div>
 
                 {/* Guidelines Contact Block */}
-                <div className="mt-8 bg-gradient-to-r from-blue-50/50 to-indigo-50/50 dark:from-gray-900/50 dark:to-blue-950/20 backdrop-blur-md rounded-2xl p-6 md:p-8 border border-blue-100/50 dark:border-gray-800 shadow-sm transition-all duration-300 hover:shadow-md hover:scale-[1.005]">
+                <div
+                    id="guideline-questions-moderation-appeals"
+                    className={`scroll-mt-24 mt-8 bg-gradient-to-r from-blue-50/50 to-indigo-50/50 dark:from-gray-900/50 dark:to-blue-950/20 backdrop-blur-md rounded-2xl p-6 md:p-8 border border-blue-100/50 dark:border-gray-800 shadow-sm transition-all duration-300 hover:shadow-md hover:scale-[1.005] ${highlightedId === 'guideline-questions-moderation-appeals' ? 'ring-2 ring-blue-500 shadow-lg' : ''}`}
+                >
                     <div className="flex flex-col md:flex-row items-center justify-between gap-6">
                         <div className="flex flex-col md:flex-row items-center gap-4 text-center md:text-left">
                             <div className="p-3.5 bg-blue-100 dark:bg-blue-900/40 rounded-2xl text-blue-600 dark:text-blue-400 shadow-inner">
                                 <FaShieldAlt className="text-2xl" />
                             </div>
                             <div>
-                                <h3 className="text-lg font-bold text-gray-900 dark:text-white">Guideline Questions & Moderation Appeals</h3>
+                                <h3 className="group text-lg font-bold text-gray-900 dark:text-white inline-flex items-center">
+                                    Guideline Questions & Moderation Appeals
+                                    <a
+                                        href="#guideline-questions-moderation-appeals"
+                                        onClick={(e) => handleHashAnchorClick(e, 'guideline-questions-moderation-appeals', false)}
+                                        title="Link to Guideline Questions & Moderation Appeals"
+                                        aria-label="Link to Guideline Questions & Moderation Appeals"
+                                        className="ml-2 text-blue-400 dark:text-blue-500 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity text-base font-normal no-underline hover:text-blue-600 dark:hover:text-blue-300"
+                                    >
+                                        #
+                                    </a>
+                                </h3>
                                 <p className="text-sm text-gray-600 dark:text-gray-400 mt-1 max-w-xl">
                                     Have questions about our community guidelines, need to report a policy violation, or want to appeal a moderation decision? Contact our team.
                                 </p>
@@ -384,9 +511,21 @@ export default function CommunityGuidelines() {
                 </div>
 
                 {/* Quick Links */}
-                <div className="bg-white dark:bg-gray-900 rounded-xl shadow-md dark:shadow-blue-900/10 p-6 mt-8 transition-colors">
-                    <h3 className="text-xl font-bold text-gray-800 dark:text-white mb-4 text-center">
+                <div
+                    id="related-resources"
+                    className={`scroll-mt-24 bg-white dark:bg-gray-900 rounded-xl shadow-md dark:shadow-blue-900/10 p-6 mt-8 transition-all duration-300 ${highlightedId === 'related-resources' ? 'ring-2 ring-blue-500 shadow-lg' : ''}`}
+                >
+                    <h3 className="group text-xl font-bold text-gray-800 dark:text-white mb-4 flex items-center justify-center">
                         Related Resources
+                        <a
+                            href="#related-resources"
+                            onClick={(e) => handleHashAnchorClick(e, 'related-resources', false)}
+                            title="Link to Related Resources"
+                            aria-label="Link to Related Resources"
+                            className="ml-2 text-blue-400 dark:text-blue-500 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity text-lg font-normal no-underline hover:text-blue-600 dark:hover:text-blue-300"
+                        >
+                            #
+                        </a>
                     </h3>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                         <a href="/privacy" className="p-4 bg-gray-50 dark:bg-gray-800 rounded-lg hover:shadow-md transition-all text-center group">
