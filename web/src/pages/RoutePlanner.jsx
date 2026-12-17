@@ -27,6 +27,12 @@ export default function RoutePlanner() {
   const { hideHeader, showHeader } = useHeader();
   const { currentUser } = useSelector((state) => state.user);
 
+  // Always hide global header on Route Planner page (full-viewport workspace)
+  useEffect(() => {
+    hideHeader();
+    return () => showHeader();
+  }, []);
+
   // State management
   const [stops, setStops] = useState([{ id: 'start-stop', address: '', coordinates: null }]);
   const [optimizing, setOptimizing] = useState(false);
@@ -1920,7 +1926,7 @@ export default function RoutePlanner() {
           }
         }
       `}</style>
-      <div className={`flex flex-col lg:flex-row h-[calc(100vh-64px)] bg-gray-50 dark:bg-gray-900 overflow-hidden relative ${isFullscreen ? 'fixed inset-0 z-50 h-screen' : ''}`}>
+      <div className={`flex flex-col lg:flex-row h-screen bg-gray-50 dark:bg-gray-900 overflow-hidden relative ${isFullscreen ? 'fixed inset-0 z-50 h-screen' : ''}`}>
 
         {/* LEFT SIDEBAR - CONTROLS & RESULTS */}
         <div className={`lg:h-full bg-white dark:bg-gray-800 shadow-2xl z-20 flex flex-col order-2 lg:order-1 border-r border-gray-200 dark:border-gray-700 transition-all duration-300 ease-in-out ${isSidebarOpen ? 'h-[50vh] w-full lg:w-[420px] opacity-100' : 'h-16 w-full lg:w-0 lg:opacity-0 overflow-hidden'}`}>
@@ -1928,15 +1934,25 @@ export default function RoutePlanner() {
             {/* Header Section */}
             <div className="p-4 bg-gradient-to-r from-blue-700 to-purple-700 text-white shadow-md flex-shrink-0">
               <div className="flex items-center justify-between">
-                <div className="flex flex-col">
-                  <h1 className="text-xl font-bold flex items-center gap-2">
-                    <FaRoute className="text-yellow-300" />
-                    <span>Route Planner</span>
-                  </h1>
-                  <span className="text-[10px] font-medium text-blue-200 mt-0.5 uppercase tracking-widest flex items-center gap-1">
-                    <div className="w-1 h-1 bg-yellow-400 rounded-full animate-pulse"></div>
-                    Powered by Sentinel v2.0
-                  </span>
+                <div className="flex items-center gap-3">
+                  <Link
+                    to={!currentUser ? '/' : (currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? '/admin' : '/user'}
+                    className="p-2 rounded-full bg-white/15 hover:bg-white/25 transition-colors backdrop-blur-sm flex items-center justify-center"
+                    title={currentUser?.role === 'admin' || currentUser?.role === 'rootadmin' ? 'Back to Admin Dashboard' : currentUser ? 'Back to Dashboard' : 'Back to Home'}
+                    aria-label={currentUser?.role === 'admin' || currentUser?.role === 'rootadmin' ? 'Back to Admin Dashboard' : currentUser ? 'Back to Dashboard' : 'Back to Home'}
+                  >
+                    <FaChevronLeft className="text-white text-sm" />
+                  </Link>
+                  <div className="flex flex-col">
+                    <h1 className="text-xl font-bold flex items-center gap-2">
+                      <FaRoute className="text-yellow-300" />
+                      <span>Route Planner</span>
+                    </h1>
+                    <span className="text-[10px] font-medium text-blue-200 mt-0.5 uppercase tracking-widest flex items-center gap-1">
+                      <div className="w-1 h-1 bg-yellow-400 rounded-full animate-pulse"></div>
+                      Powered by Sentinel v2.0
+                    </span>
+                  </div>
                 </div>
                 <div className="flex gap-2">
                   <button
@@ -2355,9 +2371,7 @@ export default function RoutePlanner() {
               <div className="absolute top-4 right-14 z-10">
                 <button
                   onClick={() => {
-                    const newFullscreen = !isFullscreen;
-                    setIsFullscreen(newFullscreen);
-                    if (newFullscreen) hideHeader(); else showHeader();
+                    setIsFullscreen(!isFullscreen);
                   }}
                   className="p-3 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 rounded-lg shadow-lg transition-all"
                   title={isFullscreen ? "Exit Fullscreen" : "Enter Fullscreen"}
