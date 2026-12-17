@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import EmojiPicker from 'emoji-picker-react';
 import {
     FaTimes, FaSmile, FaImage, FaVideo, FaCloudUploadAlt,
@@ -48,7 +49,47 @@ export default function DiscussionModal({
 
     const imageInputRef = useRef(null);
     const videoInputRef = useRef(null);
+    const formScrollRef = useRef(null);
+    const contentBoxRef = useRef(null);
+    const [popoverCoords, setPopoverCoords] = useState(null);
     const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
+
+    const isMentionOpen = Boolean(showMentionSuggestions?.show && showMentionSuggestions?.type === 'post');
+    const isEmojiOpen = Boolean(showEmojiPicker?.show && showEmojiPicker?.type === 'post');
+
+    const updatePopoverCoords = useCallback(() => {
+        const el = contentBoxRef.current;
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        const vh = window.innerHeight;
+        const vw = window.innerWidth;
+        const margin = 12;
+        const spaceBelow = Math.max(0, vh - rect.bottom - margin);
+        const spaceAbove = Math.max(0, rect.top - margin);
+        // Prefer opening below Content unless space above is significantly larger and spaceBelow is tight
+        const openBelow = spaceBelow >= 260 || spaceBelow >= spaceAbove;
+        setPopoverCoords({
+            left: Math.max(margin, rect.left),
+            right: Math.max(margin, vw - rect.right),
+            top: openBelow ? rect.bottom + 8 : null,
+            bottom: openBelow ? null : vh - rect.top + 8,
+            maxHeight: Math.max(180, (openBelow ? spaceBelow : spaceAbove) - 8),
+            maxWidth: Math.max(240, vw - margin * 2),
+            openBelow
+        });
+    }, []);
+
+    useEffect(() => {
+        if (!isOpen || (!isMentionOpen && !isEmojiOpen)) return;
+        updatePopoverCoords();
+        const formEl = formScrollRef.current;
+        window.addEventListener('resize', updatePopoverCoords);
+        formEl?.addEventListener('scroll', updatePopoverCoords, { passive: true });
+        return () => {
+            window.removeEventListener('resize', updatePopoverCoords);
+            formEl?.removeEventListener('scroll', updatePopoverCoords);
+        };
+    }, [isOpen, isMentionOpen, isEmojiOpen, updatePopoverCoords]);
 
     useEffect(() => {
         if (!isOpen) {
@@ -323,6 +364,7 @@ export default function DiscussionModal({
 
                 {/* Scrollable Body */}
                 <form
+                    ref={formScrollRef}
                     onSubmit={onSubmit}
                     className="p-6 space-y-4 overflow-y-auto flex-1"
                 >
@@ -408,10 +450,7 @@ export default function DiscussionModal({
                                 {(newPost.content || '').length}/5000 · Use @ to mention a property
                             </span>
                         </div>
-                        {showMentionSuggestions.show && showMentionSuggestions.type === 'post' && (
-                            isAdminView ? renderMentionsPanel('bottom-full mb-2') : renderMentionsPanel()
-                        )}
-                        <div className="relative">
+                        <div ref={contentBoxRef} className="relative">
                             <textarea
                                 maxLength={5000}
                                 value={newPost.content}
@@ -432,31 +471,64 @@ export default function DiscussionModal({
                             >
                                 <FaSmile className="text-lg" />
                             </button>
-                            {showEmojiPicker.show && showEmojiPicker.type === 'post' && (
-                                <div className="absolute bottom-full right-0 z-[100] mb-2 shadow-xl animate-fade-in bg-white dark:bg-gray-800 rounded-lg border border-gray-100 dark:border-gray-700">
-                                    <div className="flex justify-between items-center bg-gray-50 dark:bg-gray-700 px-3 py-2 border-b border-gray-100 dark:border-gray-600 rounded-t-lg">
-                                        <span className="text-xs font-semibold text-gray-500 dark:text-gray-300">Pick an emoji</span>
-                                        <button
-                                            type="button"
-                                            onClick={() => setShowEmojiPicker({ show: false, type: null, id: null })}
-                                            className="text-gray-400 hover:text-red-500 transition-colors"
-                                        >
-                                            <FaTimes size={12} />
-                                        </button>
-                                    </div>
-                                    <EmojiPicker
-                                        onEmojiClick={(emojiData) => handleEmojiClick(emojiData, 'post', 'new-post')}
-                                        width={300}
-                                        height={340}
-                                        theme={document.documentElement.classList.contains('dark') ? 'dark' : 'light'}
-                                        searchDisabled={false}
-                                        skinTonesDisabled
-                                        previewConfig={{ showPreview: false }}
-                                    />
-                                </div>
-                            )}
                         </div>
                     </div>
+
+                    {/* Portal Floating Overlays (@ Mentions & Emoji Picker) so they are never clipped by modal header or scroll area */}
+                    {isMentionOpen && popoverCoords && (() => {
+                        const mentionsNode = renderMentionsPanel('!static !m-0 w-72 max-w-full');
+                        if (!mentionsNode) return null;
+                        return createPortal(
+                            <div
+                                style={{
+                                    position: 'fixed',
+                                    left: `${Math.min(popoverCoords.left, window.innerWidth - Math.min(288, popoverCoords.maxWidth) - 12)}px`,
+                                    ...(popoverCoords.top !== null ? { top: `${popoverCoords.top}px` } : { bottom: `${popoverCoords.bottom}px` }),
+                                    maxWidth: `${popoverCoords.maxWidth}px`,
+                                    maxHeight: `${popoverCoords.maxHeight}px`,
+                                    zIndex: 120
+                                }}
+                                className="shadow-2xl rounded-xl overflow-hidden"
+                            >
+                                {mentionsNode}
+                            </div>,
+                            document.body
+                        );
+                    })()}
+
+                    {isEmojiOpen && popoverCoords && createPortal(
+                        <div
+                            style={{
+                                position: 'fixed',
+                                right: `${popoverCoords.right}px`,
+                                ...(popoverCoords.top !== null ? { top: `${popoverCoords.top}px` } : { bottom: `${popoverCoords.bottom}px` }),
+                                maxWidth: `${popoverCoords.maxWidth}px`,
+                                zIndex: 120
+                            }}
+                            className="shadow-2xl animate-fade-in bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden"
+                        >
+                            <div className="flex justify-between items-center bg-gray-50 dark:bg-gray-700 px-3 py-2 border-b border-gray-100 dark:border-gray-600">
+                                <span className="text-xs font-semibold text-gray-500 dark:text-gray-300">Pick an emoji</span>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowEmojiPicker({ show: false, type: null, id: null })}
+                                    className="text-gray-400 hover:text-red-500 transition-colors"
+                                >
+                                    <FaTimes size={12} />
+                                </button>
+                            </div>
+                            <EmojiPicker
+                                onEmojiClick={(emojiData) => handleEmojiClick(emojiData, 'post', 'new-post')}
+                                width={Math.min(300, popoverCoords.maxWidth)}
+                                height={Math.min(320, Math.max(220, popoverCoords.maxHeight - 36))}
+                                theme={document.documentElement.classList.contains('dark') ? 'dark' : 'light'}
+                                searchDisabled={false}
+                                skinTonesDisabled
+                                previewConfig={{ showPreview: false }}
+                            />
+                        </div>,
+                        document.body
+                    )}
 
                     {/* Tags Input */}
                     <div>

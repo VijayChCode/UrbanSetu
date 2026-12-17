@@ -851,10 +851,10 @@ export default function Community() {
         setShowMentionSuggestions({ show: false, query: '', type: null, id: null });
     };
 
-    const renderMentionsPanel = () => {
+    const renderMentionsPanel = (customClass = "bottom-full left-0 mb-2 w-64") => {
         if (!showMentionSuggestions.show || propertySuggestions.length === 0) return null;
         return (
-            <div className="absolute bottom-full left-0 w-64 bg-white dark:bg-gray-900 shadow-xl rounded-lg border border-gray-200 dark:border-gray-700 mb-2 z-[100] overflow-hidden animate-fade-in-up" style={{ opacity: 1 }}>
+            <div className={`absolute bg-white dark:bg-gray-900 shadow-xl rounded-lg border border-gray-200 dark:border-gray-700 z-[100] overflow-hidden animate-fade-in-up ${customClass}`} style={{ opacity: 1 }}>
                 <div className="bg-gray-50 dark:bg-gray-800 px-3 py-2 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
                     <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Mention Property</span>
                     {mentionSearchLoading && <UrbanSetuSpinner size="sm" />}
