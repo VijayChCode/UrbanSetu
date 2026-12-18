@@ -76,7 +76,7 @@ export const trackFailedAttempt = async (identifier, userId = null, email = null
             }
 
             await lockAccount(userId, 15 * 60 * 1000, { identifier, attempts: accountAttempts, ipAddress: identifier }); // 15 minutes lockout
-            
+
             // Send automated lockout email to user
             try {
                 const location = getLocationFromIP(identifier);
