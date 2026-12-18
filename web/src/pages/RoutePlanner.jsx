@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { FaRoute, FaPlus, FaTrash, FaClock, FaMapMarkerAlt, FaCar, FaWalking, FaBicycle, FaBus, FaCog, FaDownload, FaShare, FaBookmark, FaHistory, FaFilter, FaSearch, FaLocationArrow, FaDirections, FaInfoCircle, FaTrafficLight, FaLayerGroup, FaArrowLeft, FaChevronLeft, FaChevronRight, FaChevronDown, FaChevronUp, FaPrint, FaCrosshairs, FaGripVertical } from 'react-icons/fa';
+import { FaRoute, FaPlus, FaTrash, FaClock, FaMapMarkerAlt, FaCar, FaWalking, FaBicycle, FaBus, FaCog, FaDownload, FaShare, FaBookmark, FaHistory, FaFilter, FaSearch, FaLocationArrow, FaDirections, FaInfoCircle, FaTrafficLight, FaLayerGroup, FaArrowLeft, FaChevronLeft, FaChevronRight, FaChevronDown, FaChevronUp, FaPrint, FaCrosshairs, FaGripVertical, FaExclamationTriangle, FaTimes, FaRedo, FaShieldAlt } from 'react-icons/fa';
 import { toast } from 'react-toastify';
 import mapboxgl from 'mapbox-gl';
 import MapboxGeocoder from '@mapbox/mapbox-gl-geocoder';
@@ -8,7 +8,8 @@ import '@mapbox/mapbox-gl-geocoder/dist/mapbox-gl-geocoder.css';
 import '../styles/routePlannerSuggestions.css';
 
 import { Link, useNavigate } from 'react-router-dom';
-import { useSelector } from 'react-redux';
+import { useSelector, useDispatch } from 'react-redux';
+import { updateUserSuccess } from '../redux/user/userSlice';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { useHeader } from '../contexts/HeaderContext';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -26,6 +27,7 @@ export default function RoutePlanner() {
   // Header context
   const { hideHeader, showHeader } = useHeader();
   const { currentUser } = useSelector((state) => state.user);
+  const dispatch = useDispatch();
   const navigate = useNavigate();
 
   // Always hide global header on Route Planner page (full-viewport workspace)
@@ -85,6 +87,15 @@ export default function RoutePlanner() {
     onConfirm: () => { },
     isDestructive: false
   });
+
+  // Location Access / Error Modal State
+  const [locationModal, setLocationModal] = useState({
+    isOpen: false,
+    reason: 'settings_disabled', // 'settings_disabled' | 'permission_denied' | 'position_unavailable' | 'timeout' | 'unsupported' | 'fetch_failed'
+    action: 'stop', // 'stop' | 'map'
+    stopIndex: null
+  });
+  const [isEnablingLocation, setIsEnablingLocation] = useState(false);
 
   // Share Panel State
   const [showSharePanel, setShowSharePanel] = useState(false);
@@ -393,12 +404,8 @@ export default function RoutePlanner() {
       });
     } catch (error) {
       console.error('Error placing user location marker:', error);
-      toast.update(loadingToast, {
-        render: 'Failed to resolve location details.',
-        type: 'error',
-        isLoading: false,
-        autoClose: 3000
-      });
+      toast.dismiss(loadingToast);
+      openLocationModal('fetch_failed', { action: 'map' });
     }
   };
 
@@ -550,6 +557,12 @@ export default function RoutePlanner() {
           const coordinates = [e.coords.longitude, e.coords.latitude];
           setCurrentLocation(coordinates);
           placeUserLocationMarker(coordinates, mapInstance);
+        });
+
+        geolocate.on('error', (error) => {
+          console.error('Mapbox Geolocate error:', error);
+          const reason = mapGeolocationErrorReason(error?.code);
+          openLocationModal(reason, { action: 'map' });
         });
 
         mapInstance.addControl(geolocate, 'top-right');
@@ -1585,22 +1598,134 @@ export default function RoutePlanner() {
     }
   };
 
+  const mapGeolocationErrorReason = (code) => {
+    if (code === 1) return 'permission_denied';
+    if (code === 2) return 'position_unavailable';
+    if (code === 3) return 'timeout';
+    return 'fetch_failed';
+  };
+
+  const openLocationModal = (reason, { action = 'stop', stopIndex = null } = {}) => {
+    setLocationModal({
+      isOpen: true,
+      reason,
+      action,
+      stopIndex
+    });
+  };
+
+  const applyStopPosition = async (index, position) => {
+    const { latitude, longitude } = position.coords;
+    const coordinates = [longitude, latitude];
+    setCurrentLocation(coordinates);
+
+    try {
+      const response = await fetch(
+        `https://api.mapbox.com/geocoding/v5/mapbox.places/${longitude},${latitude}.json?access_token=${MAPBOX_ACCESS_TOKEN}&types=address,poi`
+      );
+      const data = await response.json();
+
+      let address = 'Current Location';
+      if (data.features && data.features.length > 0) {
+        address = data.features[0].place_name;
+      }
+
+      updateStop(index, address, coordinates);
+      toast.success('Current location added successfully!', { autoClose: 3000 });
+    } catch (geocodingError) {
+      console.warn('Reverse geocoding failed:', geocodingError);
+      updateStop(index, 'Current Location', coordinates);
+      toast.success('Current location added!', { autoClose: 3000 });
+    }
+  };
+
+  const applyMapPosition = (position) => {
+    const { latitude, longitude } = position.coords;
+    const coordinates = [longitude, latitude];
+    setCurrentLocation(coordinates);
+    placeUserLocationMarker(coordinates);
+  };
+
+  const handleEnableLocationFromModal = async () => {
+    if (!navigator.geolocation) {
+      setLocationModal(prev => ({ ...prev, reason: 'unsupported' }));
+      return;
+    }
+
+    setIsEnablingLocation(true);
+    try {
+      const position = await new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 10000,
+          maximumAge: 0
+        });
+      });
+
+      localStorage.setItem('allowLocationAccess', 'true');
+
+      if (currentUser?._id) {
+        try {
+          const res = await authenticatedFetch(`${import.meta.env.VITE_API_BASE_URL}/api/user/update/${currentUser._id}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ settings: { allowLocationAccess: true } })
+          });
+          const data = await res.json();
+          if (res.ok && data?.updatedUser) {
+            dispatch(updateUserSuccess(data.updatedUser));
+          }
+        } catch (syncErr) {
+          console.warn('Failed to sync allowLocationAccess setting to profile:', syncErr);
+        }
+      }
+
+      const targetAction = locationModal.action;
+      const targetIndex = locationModal.stopIndex;
+      setLocationModal(prev => ({ ...prev, isOpen: false }));
+
+      if (targetAction === 'stop' && targetIndex !== null) {
+        setLoadingLocation(targetIndex);
+        try {
+          await applyStopPosition(targetIndex, position);
+        } finally {
+          setLoadingLocation(null);
+        }
+      } else {
+        applyMapPosition(position);
+      }
+    } catch (error) {
+      console.error('Enable location error:', error);
+      setLocationModal(prev => ({
+        ...prev,
+        reason: mapGeolocationErrorReason(error?.code)
+      }));
+    } finally {
+      setIsEnablingLocation(false);
+    }
+  };
+
+  const handleRetryLocationFromModal = async () => {
+    const { action, stopIndex } = locationModal;
+    setLocationModal(prev => ({ ...prev, isOpen: false }));
+    if (action === 'stop' && stopIndex !== null) {
+      await useCurrentLocation(stopIndex);
+    } else {
+      await showUserLocationOnMap();
+    }
+  };
+
   // Use current location
   const useCurrentLocation = async (index) => {
     // Check for location permission in settings
     const allowLocationAccess = localStorage.getItem('allowLocationAccess');
     if (allowLocationAccess !== 'true') {
-      const settingsPath = currentUser?.role?.includes('admin') ? '/admin/settings' : '/user/settings';
-      toast.info(
-        <div>
-          Please enable Location Access in <Link to={settingsPath} className="font-bold underline">Settings &gt; Privacy</Link>
-        </div>
-      );
+      openLocationModal('settings_disabled', { action: 'stop', stopIndex: index });
       return;
     }
 
     if (!navigator.geolocation) {
-      toast.error('Geolocation is not supported by this browser');
+      openLocationModal('unsupported', { action: 'stop', stopIndex: index });
       return;
     }
 
@@ -1623,89 +1748,28 @@ export default function RoutePlanner() {
         );
       });
 
-      const { latitude, longitude } = position.coords;
-      const coordinates = [longitude, latitude];
-
-      // Update current location state
-      setCurrentLocation(coordinates);
-
-      // Get address from coordinates using reverse geocoding
-      try {
-        const response = await fetch(
-          `https://api.mapbox.com/geocoding/v5/mapbox.places/${longitude},${latitude}.json?access_token=${MAPBOX_ACCESS_TOKEN}&types=address,poi`
-        );
-        const data = await response.json();
-
-        let address = 'Current Location';
-        if (data.features && data.features.length > 0) {
-          address = data.features[0].place_name;
-        }
-
-        // Update the stop with current location
-        updateStop(index, address, coordinates);
-
-        toast.update(loadingToast, {
-          render: 'Current location added successfully!',
-          type: 'success',
-          isLoading: false,
-          autoClose: 3000
-        });
-
-      } catch (geocodingError) {
-        console.warn('Reverse geocoding failed:', geocodingError);
-        // Still update with coordinates even if reverse geocoding fails
-        updateStop(index, 'Current Location', coordinates);
-
-        toast.update(loadingToast, {
-          render: 'Current location added!',
-          type: 'success',
-          isLoading: false,
-          autoClose: 3000
-        });
-      }
+      toast.dismiss(loadingToast);
+      await applyStopPosition(index, position);
 
     } catch (error) {
-      let errorMsg = 'An error occurred while getting your location. Please try again.';
-      switch (error.code) {
-        case error.PERMISSION_DENIED:
-          errorMsg = 'Location access denied. Please enable location permissions in your browser settings.';
-          break;
-        case error.POSITION_UNAVAILABLE:
-          errorMsg = 'Location information is unavailable. Please check your GPS settings.';
-          break;
-        case error.TIMEOUT:
-          errorMsg = 'Location request timed out. Please try again.';
-          break;
-      }
-      toast.update(loadingToast, {
-        render: errorMsg,
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000
-      });
+      toast.dismiss(loadingToast);
+      openLocationModal(mapGeolocationErrorReason(error?.code), { action: 'stop', stopIndex: index });
     } finally {
       // Clear loading state
       setLoadingLocation(null);
     }
   };
 
-
-
   // Show user's current location on the map
   const showUserLocationOnMap = async () => {
     const allowLocationAccess = localStorage.getItem('allowLocationAccess');
     if (allowLocationAccess !== 'true') {
-      const settingsPath = currentUser?.role?.includes('admin') ? '/admin/settings' : '/user/settings';
-      toast.info(
-        <div>
-          Please enable Location Access in <Link to={settingsPath} className="font-bold underline">Settings &gt; Privacy</Link>
-        </div>
-      );
+      openLocationModal('settings_disabled', { action: 'map' });
       return;
     }
 
     if (!navigator.geolocation) {
-      toast.error('Geolocation is not supported by this browser');
+      openLocationModal('unsupported', { action: 'map' });
       return;
     }
 
@@ -1724,28 +1788,13 @@ export default function RoutePlanner() {
         );
       });
 
-      const { latitude, longitude } = position.coords;
-      const coordinates = [longitude, latitude];
-
-      // Update current location state
-      setCurrentLocation(coordinates);
       toast.dismiss(loadingToast);
-
-      // Place unified pulsing location marker
-      placeUserLocationMarker(coordinates);
+      applyMapPosition(position);
 
     } catch (error) {
       console.error('Error showing user location:', error);
-      let errorMsg = 'Failed to retrieve location.';
-      if (error.code === error.PERMISSION_DENIED) {
-        errorMsg = 'Location access denied by browser.';
-      }
-      toast.update(loadingToast, {
-        render: errorMsg,
-        type: 'error',
-        isLoading: false,
-        autoClose: 3000
-      });
+      toast.dismiss(loadingToast);
+      openLocationModal(mapGeolocationErrorReason(error?.code), { action: 'map' });
     }
   };
 
@@ -1756,7 +1805,7 @@ export default function RoutePlanner() {
 
   // Prevent body scroll when modal is open
   useEffect(() => {
-    if (showSettings) {
+    if (showSettings || locationModal.isOpen) {
       document.body.style.overflow = 'hidden';
     } else {
       document.body.style.overflow = 'unset';
@@ -1766,7 +1815,7 @@ export default function RoutePlanner() {
     return () => {
       document.body.style.overflow = 'unset';
     };
-  }, [showSettings]);
+  }, [showSettings, locationModal.isOpen]);
 
   // Animation variants
   const containerVariants = {
@@ -2526,6 +2575,186 @@ export default function RoutePlanner() {
         confirmText={confirmModal.confirmText}
         isDestructive={confirmModal.isDestructive}
       />
+
+      {/* Location Access / Error Modal */}
+      <AnimatePresence>
+        {locationModal.isOpen && (() => {
+          const settingsPath = currentUser
+            ? ((currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? '/admin/settings' : '/user/settings')
+            : null;
+          const modalConfigMap = {
+            settings_disabled: {
+              title: 'Enable Location Access',
+              description: 'Location access is currently turned off in your Privacy Settings. Enable it now to detect your current position automatically for Route Planner.',
+              tip: 'You can revoke location access anytime in Settings > Privacy.',
+              iconWrap: 'bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400',
+              IconComp: FaCrosshairs,
+              canEnable: true,
+              canRetry: false
+            },
+            permission_denied: {
+              title: 'Browser Location Blocked',
+              description: 'Your browser denied location permission for this site, so we could not detect your current position.',
+              tip: 'Click the lock or site-settings icon in your browser address bar, set Location to "Allow", and click Retry.',
+              iconWrap: 'bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400',
+              IconComp: FaShieldAlt,
+              canEnable: false,
+              canRetry: true
+            },
+            position_unavailable: {
+              title: 'Unable to Fetch Location',
+              description: 'Your device could not determine your location right now. GPS or network positioning may be disabled or unreachable.',
+              tip: 'Check that Location Services / GPS and Wi-Fi are turned on, then retry or enter your stop manually.',
+              iconWrap: 'bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400',
+              IconComp: FaExclamationTriangle,
+              canEnable: false,
+              canRetry: true
+            },
+            timeout: {
+              title: 'Location Request Timed Out',
+              description: 'Fetching your GPS coordinates took longer than expected.',
+              tip: 'Ensure a stable signal or Wi-Fi connection and click Retry, or pick a location directly on the map.',
+              iconWrap: 'bg-orange-100 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400',
+              IconComp: FaClock,
+              canEnable: false,
+              canRetry: true
+            },
+            unsupported: {
+              title: 'Location Not Supported',
+              description: 'Geolocation is not supported in this browser or requires a secure (HTTPS) connection.',
+              tip: 'You can still type an address in the stop search box or click any point on the map to add a stop.',
+              iconWrap: 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300',
+              IconComp: FaInfoCircle,
+              canEnable: false,
+              canRetry: false
+            },
+            fetch_failed: {
+              title: 'Failed to Fetch Location',
+              description: 'Something went wrong while retrieving your location details.',
+              tip: 'Try again in a moment, or search for your address manually / click on the map.',
+              iconWrap: 'bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400',
+              IconComp: FaExclamationTriangle,
+              canEnable: false,
+              canRetry: true
+            }
+          };
+          const cfg = modalConfigMap[locationModal.reason] || modalConfigMap.fetch_failed;
+          const ModalIcon = cfg.IconComp;
+
+          return (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[60] flex items-center justify-center p-4"
+              onClick={(e) => {
+                if (e.target === e.currentTarget && !isEnablingLocation) {
+                  setLocationModal(prev => ({ ...prev, isOpen: false }));
+                }
+              }}
+            >
+              <motion.div
+                initial={{ scale: 0.95, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.95, opacity: 0 }}
+                className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-gray-100 dark:border-gray-700 w-full max-w-md overflow-hidden"
+              >
+                <div className="p-6">
+                  <div className="flex items-start justify-between gap-3 mb-4">
+                    <div className="flex items-center gap-3.5">
+                      <div className={`w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0 ${cfg.iconWrap}`}>
+                        <ModalIcon className="text-xl" />
+                      </div>
+                      <div>
+                        <h3 className="text-lg font-bold text-gray-900 dark:text-white leading-snug">
+                          {cfg.title}
+                        </h3>
+                        <p className="text-[11px] font-medium text-gray-400 dark:text-gray-400 uppercase tracking-wider mt-0.5">
+                          Route Planner Location
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isEnablingLocation}
+                      onClick={() => setLocationModal(prev => ({ ...prev, isOpen: false }))}
+                      className="p-1.5 rounded-full text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors disabled:opacity-40"
+                      aria-label="Close modal"
+                    >
+                      <FaTimes className="text-sm" />
+                    </button>
+                  </div>
+
+                  <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed mb-4">
+                    {cfg.description}
+                  </p>
+
+                  {cfg.tip && (
+                    <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-gray-900/60 border border-gray-200/80 dark:border-gray-700 text-xs text-gray-600 dark:text-gray-300 leading-relaxed mb-5">
+                      <span className="font-semibold text-gray-800 dark:text-gray-100">Tip: </span>
+                      {cfg.tip}
+                    </div>
+                  )}
+
+                  <div className="flex flex-col sm:flex-row-reverse gap-2.5">
+                    {cfg.canEnable && (
+                      <button
+                        type="button"
+                        disabled={isEnablingLocation}
+                        onClick={handleEnableLocationFromModal}
+                        className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-semibold text-sm shadow-lg shadow-blue-500/20 flex items-center justify-center gap-2 transition-all disabled:opacity-60"
+                      >
+                        {isEnablingLocation ? (
+                          <>
+                            <UrbanSetuSpinner size="xs" isBright={true} />
+                            <span>Enabling...</span>
+                          </>
+                        ) : (
+                          <>
+                            <FaCrosshairs className="text-xs" />
+                            <span>Enable Location</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+
+                    {cfg.canRetry && (
+                      <button
+                        type="button"
+                        onClick={handleRetryLocationFromModal}
+                        className="flex-1 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-md flex items-center justify-center gap-2 transition-colors"
+                      >
+                        <FaRedo className="text-xs" />
+                        <span>Retry Location</span>
+                      </button>
+                    )}
+
+                    {settingsPath && (locationModal.reason === 'settings_disabled' || locationModal.reason === 'permission_denied') && (
+                      <Link
+                        to={settingsPath}
+                        onClick={() => setLocationModal(prev => ({ ...prev, isOpen: false }))}
+                        className="py-2.5 px-4 rounded-xl bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-800 dark:text-gray-100 font-semibold text-sm flex items-center justify-center gap-2 transition-colors text-center"
+                      >
+                        <FaCog className="text-xs" />
+                        <span>Privacy Settings</span>
+                      </Link>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={isEnablingLocation}
+                      onClick={() => setLocationModal(prev => ({ ...prev, isOpen: false }))}
+                      className="py-2.5 px-4 rounded-xl border border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 font-medium text-sm transition-colors disabled:opacity-50"
+                    >
+                      {cfg.canEnable || cfg.canRetry ? 'Cancel' : 'Enter Manually'}
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
       <SocialSharePanel
         isOpen={showSharePanel}
         onClose={() => setShowSharePanel(false)}
