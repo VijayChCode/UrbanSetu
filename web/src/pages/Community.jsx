@@ -23,6 +23,7 @@ import ImageMessageBubble from '../components/ImageMessageBubble';
 import VideoMessageBubble from '../components/VideoMessageBubble';
 import DiscussionModal from '../components/community/DiscussionModal';
 import CommunityInfoModal from '../components/community/CommunityInfoModal';
+import { sanitizeForumPost, sanitizeForumComment, sanitizeForumReply } from '../utils/forumPrivacy';
 
 export default function Community() {
     const { currentUser } = useSelector((state) => state.user);
@@ -403,8 +404,9 @@ export default function Community() {
     useEffect(() => {
         // Socket listeners
         const handlePostCreated = (newPost) => {
-            if (activeTab === 'All' || activeTab === newPost.category) {
-                setPosts(prev => [newPost, ...prev]);
+            const safePost = sanitizeForumPost(newPost);
+            if (activeTab === 'All' || activeTab === safePost.category) {
+                setPosts(prev => [safePost, ...prev]);
                 setStats(prev => ({ ...prev, dailyPosts: prev.dailyPosts !== null ? prev.dailyPosts + 1 : 1 }));
             }
         };
@@ -414,13 +416,14 @@ export default function Community() {
         };
 
         const handlePostUpdated = (updatedPost) => {
+            const safePost = sanitizeForumPost(updatedPost);
             setPosts(prev => {
                 const updated = prev.map(p => {
-                    if (p._id === updatedPost._id) {
+                    if (p._id === safePost._id) {
                         return {
-                            ...updatedPost,
-                            author: updatedPost.author || p.author,
-                            comments: updatedPost.comments || p.comments
+                            ...safePost,
+                            author: safePost.author || p.author,
+                            comments: Array.isArray(safePost.comments) ? safePost.comments : p.comments
                         };
                     }
                     return p;
@@ -430,11 +433,12 @@ export default function Community() {
         };
 
         const handleCommentAdded = ({ postId, comment }) => {
+            const safeComment = sanitizeForumComment(comment);
             setPosts(prev => prev.map(post => {
                 if (post._id === postId) {
                     // Check if comment already exists (optimistic update prevention)
-                    if (post.comments.some(c => c._id === comment._id)) return post;
-                    return { ...post, comments: [...post.comments, comment] };
+                    if (post.comments.some(c => c._id === safeComment._id)) return post;
+                    return { ...post, comments: [...post.comments, safeComment] };
                 }
                 return post;
             }));
@@ -458,6 +462,7 @@ export default function Community() {
         };
 
         const handleReplyAdded = ({ postId, commentId, reply }) => {
+            const safeReply = sanitizeForumReply(reply);
             setPosts(prev => prev.map(post => {
                 if (post._id === postId) {
                     return {
@@ -465,10 +470,10 @@ export default function Community() {
                         comments: post.comments.map(comment => {
                             if (comment._id === commentId) {
                                 // Check if reply exists
-                                if (comment.replies && comment.replies.some(r => r._id === reply._id)) return comment;
+                                if (comment.replies && comment.replies.some(r => r._id === safeReply._id)) return comment;
                                 return {
                                     ...comment,
-                                    replies: [...(comment.replies || []), reply]
+                                    replies: [...(comment.replies || []), safeReply]
                                 };
                             }
                             return comment;
@@ -505,11 +510,12 @@ export default function Community() {
         };
 
         const handleCommentUpdated = ({ postId, comment }) => {
+            const safeComment = sanitizeForumComment(comment);
             setPosts(prev => prev.map(post => {
                 if (post._id === postId) {
                     return {
                         ...post,
-                        comments: post.comments.map(c => c._id === comment._id ? { ...c, ...comment } : c)
+                        comments: post.comments.map(c => c._id === safeComment._id ? { ...c, ...safeComment } : c)
                     };
                 }
                 return post;
@@ -517,6 +523,7 @@ export default function Community() {
         };
 
         const handleReplyUpdated = ({ postId, commentId, reply }) => {
+            const safeReply = sanitizeForumReply(reply);
             setPosts(prev => prev.map(post => {
                 if (post._id === postId) {
                     return {
@@ -525,7 +532,7 @@ export default function Community() {
                             if (c._id === commentId) {
                                 return {
                                     ...c,
-                                    replies: c.replies ? c.replies.map(r => r._id === reply._id ? { ...r, ...reply } : r) : []
+                                    replies: c.replies ? c.replies.map(r => r._id === safeReply._id ? { ...r, ...safeReply } : r) : []
                                 };
                             }
                             return c;
@@ -1871,7 +1878,7 @@ export default function Community() {
                                     {/* Post Content */}
                                     <div className="mb-6 pl-2 border-l-4 border-gray-100 dark:border-gray-800 hover:border-blue-100 dark:hover:border-blue-900 transition-colors">
                                         <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-2 leading-tight">{post.title}</h2>
-                                        <CommunityMarkdown content={post.content} onImageClick={openImagePreview} />
+                                        <CommunityMarkdown content={post.content} onImageClick={openImagePreview} collapsible fadeBgClass="from-white dark:from-gray-900" />
                                         {post.isEdited && <span className="text-[10px] text-gray-400 italic font-normal ml-2">(edited)</span>}
 
                                         {post.tags && post.tags.length > 0 && (

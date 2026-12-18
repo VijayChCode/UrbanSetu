@@ -7,9 +7,11 @@ import { sendCommunityPostConfirmationEmail, sendCommunityReportAcknowledgementE
 import { notifyAdminsOfCommunityReport } from './notification.controller.js';
 
 const maskUser = (user) => {
-    if (user && (user.profileVisibility === 'private' || user.profileVisibility === 'friends')) {
+    if (!user) return user;
+    const u = user.toObject ? user.toObject() : user;
+    if (u.profileVisibility === 'private' || u.profileVisibility === 'friends') {
         return {
-            ...user,
+            ...u,
             username: 'UrbanSetu Member',
             avatar: 'https://cdn.pixabay.com/photo/2015/10/05/22/37/blank-profile-picture-973460_1280.png',
             email: undefined,
@@ -17,7 +19,18 @@ const maskUser = (user) => {
             profileVisibility: 'private' // Treat friends only as private for public forum
         };
     }
-    return user;
+    return u;
+};
+
+const populateFullPost = async (post) => {
+    if (!post) return post;
+    await post.populate([
+        { path: 'author', select: 'username avatar email type isVerified profileVisibility' },
+        { path: 'comments.user', select: 'username avatar profileVisibility' },
+        { path: 'comments.replies.user', select: 'username avatar profileVisibility' },
+        { path: 'comments.replies.replyToUser', select: 'username profileVisibility' }
+    ]);
+    return post;
 };
 
 const processReplyPrivacy = (reply) => {
@@ -83,9 +96,7 @@ export const createPost = async (req, res, next) => {
             .populate('author', 'username avatar email type isVerified profileVisibility')
             .exec();
 
-        req.app.get('io').emit('forum:postCreated', populatedPost);
-
-        // Send confirmation email asynchronously
+        // Send confirmation email asynchronously before masking author fields
         sendCommunityPostConfirmationEmail(
             populatedPost.author.email,
             populatedPost.author.username,
@@ -93,7 +104,10 @@ export const createPost = async (req, res, next) => {
             populatedPost._id
         ).catch(err => console.error("Failed to send community post email:", err));
 
-        res.status(201).json(processPostPrivacy(populatedPost));
+        const safePost = processPostPrivacy(populatedPost);
+        req.app.get('io').emit('forum:postCreated', safePost);
+
+        res.status(201).json(safePost);
     } catch (error) {
         next(error);
     }
@@ -237,7 +251,7 @@ export const getPostById = async (req, res, next) => {
 
         const post = await ForumPost.findById(req.params.id)
             .populate('author', 'username avatar email type isVerified profileVisibility')
-            .populate('comments.user', 'username avatar')
+            .populate('comments.user', 'username avatar profileVisibility')
             .populate('comments.replies.user', 'username avatar profileVisibility')
             .populate('comments.replies.replyToUser', 'username profileVisibility');
 
@@ -299,9 +313,10 @@ export const togglePin = async (req, res, next) => {
 
         post.isPinned = !post.isPinned;
         await post.save();
-        await post.populate('author', 'username avatar email type isVerified profileVisibility');
-        req.app.get('io').emit('forum:postUpdated', post);
-        res.status(200).json(processPostPrivacy(post));
+        await populateFullPost(post);
+        const safePost = processPostPrivacy(post);
+        req.app.get('io').emit('forum:postUpdated', safePost);
+        res.status(200).json(safePost);
     } catch (error) {
         next(error);
     }
@@ -330,9 +345,10 @@ export const likePost = async (req, res, next) => {
         }
 
         await post.save();
-        await post.populate('author', 'username avatar type profileVisibility');
-        req.app.get('io').emit('forum:postUpdated', post);
-        res.status(200).json(processPostPrivacy(post));
+        await populateFullPost(post);
+        const safePost = processPostPrivacy(post);
+        req.app.get('io').emit('forum:postUpdated', safePost);
+        res.status(200).json(safePost);
     } catch (error) {
         next(error);
     }
@@ -361,9 +377,10 @@ export const dislikePost = async (req, res, next) => {
         }
 
         await post.save();
-        await post.populate('author', 'username avatar type profileVisibility');
-        req.app.get('io').emit('forum:postUpdated', post);
-        res.status(200).json(post);
+        await populateFullPost(post);
+        const safePost = processPostPrivacy(post);
+        req.app.get('io').emit('forum:postUpdated', safePost);
+        res.status(200).json(safePost);
     } catch (error) {
         next(error);
     }
@@ -394,12 +411,13 @@ export const addComment = async (req, res, next) => {
         const updatedPost = await ForumPost.findById(req.params.id)
             .populate('comments.user', 'username avatar profileVisibility');
 
-        // Return the last added comment (which is now populated)
+        // Return the last added comment (which is now populated and masked)
         const addedComment = updatedPost.comments[updatedPost.comments.length - 1];
+        const safeComment = processCommentPrivacy(addedComment);
 
-        req.app.get('io').emit('forum:commentAdded', { postId: req.params.id, comment: addedComment });
+        req.app.get('io').emit('forum:commentAdded', { postId: req.params.id, comment: safeComment });
 
-        res.status(200).json(processCommentPrivacy(addedComment));
+        res.status(200).json(safeComment);
     } catch (error) {
         next(error);
     }
@@ -466,12 +484,16 @@ export const updateComment = async (req, res, next) => {
         }
         await post.save();
 
-        // Re-fetch to populate user (and ensure fresh data)
-        const updatedPost = await ForumPost.findById(req.params.id).populate('comments.user', 'username avatar');
+        // Re-fetch to populate user and replies (with privacy fields)
+        const updatedPost = await ForumPost.findById(req.params.id)
+            .populate('comments.user', 'username avatar profileVisibility')
+            .populate('comments.replies.user', 'username avatar profileVisibility')
+            .populate('comments.replies.replyToUser', 'username profileVisibility');
         const updatedComment = updatedPost.comments.id(req.params.commentId);
+        const safeComment = processCommentPrivacy(updatedComment);
 
-        req.app.get('io').emit('forum:commentUpdated', { postId: req.params.id, comment: updatedComment });
-        res.status(200).json(processCommentPrivacy(updatedComment));
+        req.app.get('io').emit('forum:commentUpdated', { postId: req.params.id, comment: safeComment });
+        res.status(200).json(safeComment);
     } catch (error) {
         next(error);
     }
@@ -514,10 +536,11 @@ export const addReply = async (req, res, next) => {
 
         const updatedComment = updatedPost.comments.id(req.params.commentId);
         const addedReply = updatedComment.replies[updatedComment.replies.length - 1];
+        const safeReply = processReplyPrivacy(addedReply);
 
-        req.app.get('io').emit('forum:replyAdded', { postId: req.params.id, commentId: req.params.commentId, reply: addedReply });
+        req.app.get('io').emit('forum:replyAdded', { postId: req.params.id, commentId: req.params.commentId, reply: safeReply });
 
-        res.status(200).json(processReplyPrivacy(addedReply));
+        res.status(200).json(safeReply);
     } catch (error) {
         next(error);
     }
@@ -597,13 +620,15 @@ export const updateReply = async (req, res, next) => {
         await post.save();
 
         const updatedPost = await ForumPost.findById(req.params.id)
-            .populate('comments.replies.user', 'username avatar profileVisibility');
+            .populate('comments.replies.user', 'username avatar profileVisibility')
+            .populate('comments.replies.replyToUser', 'username profileVisibility');
 
         const updatedComment = updatedPost.comments.id(req.params.commentId);
         const updatedReply = updatedComment.replies.id(req.params.replyId);
+        const safeReply = processReplyPrivacy(updatedReply);
 
-        req.app.get('io').emit('forum:replyUpdated', { postId: req.params.id, commentId: req.params.commentId, reply: updatedReply });
-        res.status(200).json(processReplyPrivacy(updatedReply));
+        req.app.get('io').emit('forum:replyUpdated', { postId: req.params.id, commentId: req.params.commentId, reply: safeReply });
+        res.status(200).json(safeReply);
     } catch (error) {
         next(error);
     }
@@ -638,12 +663,10 @@ export const likeComment = async (req, res, next) => {
         }
 
         await post.save();
-        await post.populate('author', 'username avatar email type isVerified profileVisibility');
-        await post.populate('comments.user', 'username avatar profileVisibility');
-        await post.populate('comments.replies.user', 'username avatar profileVisibility');
-        await post.populate('comments.replies.replyToUser', 'username profileVisibility');
-        req.app.get('io').emit('forum:postUpdated', post);
-        res.status(200).json(processPostPrivacy(post));
+        await populateFullPost(post);
+        const safePost = processPostPrivacy(post);
+        req.app.get('io').emit('forum:postUpdated', safePost);
+        res.status(200).json(safePost);
     } catch (error) {
         next(error);
     }
@@ -678,12 +701,10 @@ export const dislikeComment = async (req, res, next) => {
         }
 
         await post.save();
-        await post.populate('author', 'username avatar email type isVerified profileVisibility');
-        await post.populate('comments.user', 'username avatar profileVisibility');
-        await post.populate('comments.replies.user', 'username avatar profileVisibility');
-        await post.populate('comments.replies.replyToUser', 'username profileVisibility');
-        req.app.get('io').emit('forum:postUpdated', post);
-        res.status(200).json(processPostPrivacy(post));
+        await populateFullPost(post);
+        const safePost = processPostPrivacy(post);
+        req.app.get('io').emit('forum:postUpdated', safePost);
+        res.status(200).json(safePost);
     } catch (error) {
         next(error);
     }
@@ -725,12 +746,10 @@ export const likeReply = async (req, res, next) => {
         }
 
         await post.save();
-        await post.populate('author', 'username avatar email type isVerified profileVisibility');
-        await post.populate('comments.user', 'username avatar profileVisibility');
-        await post.populate('comments.replies.user', 'username avatar profileVisibility');
-        await post.populate('comments.replies.replyToUser', 'username profileVisibility');
-        req.app.get('io').emit('forum:postUpdated', post);
-        res.status(200).json(processPostPrivacy(post));
+        await populateFullPost(post);
+        const safePost = processPostPrivacy(post);
+        req.app.get('io').emit('forum:postUpdated', safePost);
+        res.status(200).json(safePost);
     } catch (error) {
         next(error);
     }
@@ -772,12 +791,10 @@ export const dislikeReply = async (req, res, next) => {
         }
 
         await post.save();
-        await post.populate('author', 'username avatar email type isVerified profileVisibility');
-        await post.populate('comments.user', 'username avatar profileVisibility');
-        await post.populate('comments.replies.user', 'username avatar profileVisibility');
-        await post.populate('comments.replies.replyToUser', 'username profileVisibility');
-        req.app.get('io').emit('forum:postUpdated', post);
-        res.status(200).json(processPostPrivacy(post));
+        await populateFullPost(post);
+        const safePost = processPostPrivacy(post);
+        req.app.get('io').emit('forum:postUpdated', safePost);
+        res.status(200).json(safePost);
     } catch (error) {
         next(error);
     }
@@ -909,10 +926,9 @@ export const lockPost = async (req, res, next) => {
 
         post.isLocked = !post.isLocked;
         await post.save();
-        await post.populate('author', 'username avatar email type isVerified');
-        req.app.get('io').emit('forum:postUpdated', post);
+        await populateFullPost(post);
 
-        // Send email notification based on lock status
+        // Send email notification based on lock status using raw author details before masking
         if (post.isLocked) {
             sendPostLockedEmail(post.author.email, post.author.username, post.title, post._id)
                 .catch(err => console.error("Failed to send post locked email:", err));
@@ -921,7 +937,9 @@ export const lockPost = async (req, res, next) => {
                 .catch(err => console.error("Failed to send post unlocked email:", err));
         }
 
-        res.status(200).json(post);
+        const safePost = processPostPrivacy(post);
+        req.app.get('io').emit('forum:postUpdated', safePost);
+        res.status(200).json(safePost);
     } catch (error) {
         next(error);
     }
@@ -1153,20 +1171,18 @@ export const updatePost = async (req, res, next) => {
         await post.save();
 
         // Fully populate to prevent data loss on frontend
-        await post.populate('author', 'username avatar email type isVerified profileVisibility');
-        await post.populate('comments.user', 'username avatar profileVisibility');
-        await post.populate('comments.replies.user', 'username avatar profileVisibility');
-        await post.populate('comments.replies.replyToUser', 'username profileVisibility');
+        await populateFullPost(post);
 
-        req.app.get('io').emit('forum:postUpdated', post);
-
-        // Send email if updated by admin (not author)
+        // Send email if updated by admin (not author) before masking author details
         if (req.user.id !== post.author._id.toString()) {
             sendPostEditedEmail(post.author.email, post.author.username, post.title, post._id)
                 .catch(err => console.error("Failed to send post edited email:", err));
         }
 
-        res.status(200).json(processPostPrivacy(post));
+        const safePost = processPostPrivacy(post);
+        req.app.get('io').emit('forum:postUpdated', safePost);
+
+        res.status(200).json(safePost);
     } catch (error) {
         next(error);
     }
