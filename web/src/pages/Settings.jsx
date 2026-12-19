@@ -1,7 +1,15 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useSelector, useDispatch } from "react-redux";
 import { useNavigate, Link } from "react-router-dom";
-import { FaKey, FaTrash, FaSignOutAlt, FaUser, FaTools, FaCloudUploadAlt, FaClipboardList, FaMobileAlt, FaCrown, FaTimes, FaCheck, FaBell, FaEnvelope, FaLock, FaGlobe, FaPalette, FaDownload, FaHistory, FaCode, FaShieldAlt, FaEye, FaEyeSlash, FaMoon, FaSun, FaLanguage, FaClock, FaFileDownload, FaDatabase, FaExclamationTriangle, FaPhone, FaVideo, FaInfoCircle, FaUsers, FaBullhorn, FaDesktop, FaLocationArrow, FaChartLine, FaComments, FaMapMarkedAlt, FaRocket, FaCoins } from "react-icons/fa";
+import {
+  FaKey, FaTrash, FaSignOutAlt, FaUser, FaTools, FaCloudUploadAlt, FaClipboardList,
+  FaMobileAlt, FaCrown, FaTimes, FaCheck, FaBell, FaLock, FaGlobe, FaPalette,
+  FaDownload, FaHistory, FaShieldAlt, FaEye, FaMoon, FaSun, FaClock, FaFileDownload,
+  FaDatabase, FaExclamationTriangle, FaPhone, FaVideo, FaInfoCircle, FaUsers,
+  FaBullhorn, FaDesktop, FaLocationArrow, FaChartLine, FaComments, FaMapMarkedAlt,
+  FaRocket, FaCoins, FaChevronRight, FaFileContract, FaCookieBite, FaBookOpen,
+  FaBug, FaSignal, FaCheckCircle, FaUserShield, FaSlidersH
+} from "react-icons/fa";
 import UrbanSetuSpinner from '../components/UrbanSetuSpinner';
 import { authenticatedFetch } from '../utils/auth';
 import {
@@ -26,13 +34,6 @@ import { LogOut } from "lucide-react";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
-// Animation CSS classes
-const animationClasses = {
-  fadeInUp: "opacity-100 translate-y-0",
-  slideInUp: "opacity-100 translate-y-0",
-  scaleIn: "opacity-100 scale-100",
-};
-
 const EXPORT_MODULES = [
   { key: 'wishlist', label: 'Wishlist items', icon: FaDownload, color: 'text-teal-500' },
   { key: 'watchlist', label: 'Watchlist properties', icon: FaEye, color: 'text-teal-500' },
@@ -55,26 +56,47 @@ const EXPORT_MODULES = [
 ];
 
 
-const SettingSection = ({ title, icon: Icon, children, onInfoClick }) => (
-  <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6 mb-6 transition-colors duration-200">
-    <div className="flex items-center mb-4">
-      <div className="flex items-center flex-1">
-        {Icon && <Icon className="w-5 h-5 mr-3 text-blue-600 dark:text-blue-400" />}
-        <h2 className="text-xl font-bold text-gray-800 dark:text-white">{title}</h2>
-        {onInfoClick && (
-          <button
-            type="button"
-            onClick={onInfoClick}
-            className="ml-2 text-gray-400 hover:text-blue-500 dark:hover:text-blue-400 transition-colors focus:outline-none"
-            title="More information"
-          >
-            <FaInfoCircle className="w-4 h-4" />
-          </button>
+const SettingSection = ({ id, title, subtitle, icon: Icon, iconBg = 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400', children, onInfoClick, danger = false }) => (
+  <section
+    id={id}
+    className={`scroll-mt-24 rounded-2xl border transition-colors duration-200 overflow-hidden shadow-sm ${
+      danger
+        ? 'bg-white dark:bg-gray-800/90 border-red-200 dark:border-red-900/60'
+        : 'bg-white dark:bg-gray-800/90 border-gray-200/80 dark:border-gray-700/80'
+    }`}
+  >
+    <div className={`px-4 sm:px-6 py-4 border-b flex items-start sm:items-center gap-3 ${
+      danger
+        ? 'border-red-100 dark:border-red-900/40 bg-red-50/40 dark:bg-red-950/20'
+        : 'border-gray-100 dark:border-gray-700/70'
+    }`}>
+      {Icon && (
+        <div className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0 ${iconBg}`}>
+          <Icon className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+        </div>
+      )}
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2 flex-wrap">
+          <h2 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white leading-tight">{title}</h2>
+          {onInfoClick && (
+            <button
+              type="button"
+              onClick={onInfoClick}
+              className="text-gray-400 hover:text-blue-500 dark:hover:text-blue-400 transition-colors focus:outline-none p-1 rounded-full hover:bg-blue-50 dark:hover:bg-blue-900/30"
+              title="More information"
+              aria-label="More information"
+            >
+              <FaInfoCircle className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+        {subtitle && (
+          <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-0.5 leading-snug">{subtitle}</p>
         )}
       </div>
     </div>
-    {children}
-  </div>
+    <div className="px-4 sm:px-6 py-4 sm:py-5">{children}</div>
+  </section>
 );
 
 const ToggleSwitch = ({ label, checked, onChange, description, isLoading }) => {
@@ -84,24 +106,24 @@ const ToggleSwitch = ({ label, checked, onChange, description, isLoading }) => {
     onChange(e.target.checked);
   };
   return (
-    <div className="flex items-center justify-between py-3 border-b border-gray-200 dark:border-gray-700 last:border-b-0">
-      <div className="flex-1">
-        <div className="flex items-center gap-2">
-          <p className="font-medium text-gray-800 dark:text-gray-200">{label}</p>
-          {isLoading && (
-            <UrbanSetuSpinner size="sm" />
-          )}
+    <div className="flex items-center justify-between gap-3 sm:gap-4 py-3.5 border-b border-gray-100 dark:border-gray-700/70 last:border-b-0">
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2 flex-wrap">
+          <p className="text-sm sm:text-[15px] font-medium text-gray-800 dark:text-gray-100 leading-snug">{label}</p>
+          {isLoading && <UrbanSetuSpinner size="sm" />}
         </div>
-        {description && <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{description}</p>}
+        {description && (
+          <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-0.5 leading-relaxed">{description}</p>
+        )}
       </div>
-      <label className="relative inline-flex items-center cursor-pointer">
+      <label className="relative inline-flex items-center cursor-pointer shrink-0 select-none">
         <input
           type="checkbox"
           checked={checked}
           onChange={handleChange}
           className="sr-only peer"
         />
-        <div className="w-11 h-6 bg-gray-200 dark:bg-gray-600 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300 dark:peer-focus:ring-blue-800 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 dark:after:border-gray-500 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+        <div className="w-11 h-6 bg-gray-200 dark:bg-gray-600 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300/60 dark:peer-focus:ring-blue-800/60 rounded-full peer peer-checked:after:translate-x-5 peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 dark:after:border-gray-500 after:border after:rounded-full after:h-5 after:w-5 after:shadow-sm after:transition-all peer-checked:bg-blue-600"></div>
       </label>
     </div>
   );
@@ -114,39 +136,79 @@ const SelectOption = ({ label, value, options, onChange, description, onInfoClic
     onChange(e.target.value);
   };
   return (
-    <div className="py-3 border-b border-gray-200 dark:border-gray-700 last:border-b-0">
-      <div className="mb-2">
-        <div className="flex items-center gap-2">
-          <p className="font-medium text-gray-800 dark:text-gray-200">{label}</p>
-          {onInfoClick && (
-            <button
-              type="button"
-              onClick={onInfoClick}
-              className="text-blue-500 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors"
-              title="More information"
-            >
-              <FaInfoCircle />
-            </button>
-          )}
-          {isLoading && (
-            <UrbanSetuSpinner size="sm" />
+    <div className="py-3.5 border-b border-gray-100 dark:border-gray-700/70 last:border-b-0">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <p className="text-sm sm:text-[15px] font-medium text-gray-800 dark:text-gray-100 leading-snug">{label}</p>
+            {onInfoClick && (
+              <button
+                type="button"
+                onClick={onInfoClick}
+                className="text-blue-500 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors p-0.5"
+                title="More information"
+                aria-label="More information"
+              >
+                <FaInfoCircle className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {isLoading && <UrbanSetuSpinner size="sm" />}
+          </div>
+          {description && (
+            <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-0.5 leading-relaxed">{description}</p>
           )}
         </div>
-        {description && <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{description}</p>}
-        {extraContent && <div className="mt-2">{extraContent}</div>}
+        <select
+          value={value}
+          onChange={handleChange}
+          className="w-full sm:w-56 md:w-64 shrink-0 px-3 py-2.5 text-sm border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700/80 text-gray-900 dark:text-white rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors cursor-pointer"
+        >
+          {options.map(opt => (
+            <option key={opt.value} value={opt.value}>{opt.label}</option>
+          ))}
+        </select>
       </div>
-      <select
-        value={value}
-        onChange={handleChange}
-        className="w-full p-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-      >
-        {options.map(opt => (
-          <option key={opt.value} value={opt.value}>{opt.label}</option>
-        ))}
-      </select>
+      {extraContent && <div className="mt-2.5">{extraContent}</div>}
     </div>
   );
 };
+
+const ActionRowButton = ({ icon: Icon, iconBg, title, description, onClick, badge, trailing, danger = false, disabled = false }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    disabled={disabled}
+    className={`w-full flex items-center gap-3 sm:gap-3.5 p-3.5 sm:p-4 rounded-xl border text-left transition-all duration-200 group min-h-[58px] disabled:opacity-50 disabled:cursor-not-allowed ${
+      danger
+        ? 'border-red-200 dark:border-red-900/60 bg-red-50/50 dark:bg-red-950/20 hover:bg-red-100/70 dark:hover:bg-red-900/30 hover:border-red-300 dark:hover:border-red-800'
+        : 'border-gray-200/80 dark:border-gray-700/80 bg-gray-50/60 dark:bg-gray-900/30 hover:bg-white dark:hover:bg-gray-700/50 hover:border-blue-200 dark:hover:border-blue-700/60 hover:shadow-sm'
+    }`}
+  >
+    <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105 ${iconBg}`}>
+      <Icon className="w-4 h-4" />
+    </div>
+    <div className="flex-1 min-w-0">
+      <div className="flex items-center gap-2 flex-wrap">
+        <p className={`text-sm sm:text-[15px] font-semibold leading-tight ${danger ? 'text-red-700 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>
+          {title}
+        </p>
+        {badge && (
+          <span className="text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300">
+            {badge}
+          </span>
+        )}
+      </div>
+      {description && (
+        <p className={`text-xs mt-0.5 leading-snug ${danger ? 'text-red-600/80 dark:text-red-400/80' : 'text-gray-500 dark:text-gray-400'}`}>
+          {description}
+        </p>
+      )}
+    </div>
+    <div className="shrink-0 text-gray-400 dark:text-gray-500 group-hover:text-blue-600 dark:group-hover:text-blue-400 group-hover:translate-x-0.5 transition-all">
+      {trailing || <FaChevronRight className="w-3.5 h-3.5" />}
+    </div>
+  </button>
+);
 
 export default function Settings() {
   const { t, i18n } = useTranslation();
@@ -327,7 +389,7 @@ export default function Settings() {
     return () => {
       document.body.classList.remove('modal-open');
     };
-  }, [showPasswordModal, showTransferPasswordModal, showTransferModal, showAdminModal]);
+  }, [showPasswordModal, showTransferPasswordModal, showTransferModal, showAdminModal, showSignOutModal]);
 
   // Handle mobile state updates
   useEffect(() => {
@@ -1267,571 +1329,819 @@ export default function Settings() {
     document.documentElement.style.fontSize = fontSize === 'small' ? '14px' : fontSize === 'large' ? '18px' : '16px';
   }, [fontSize]);
 
+  // Active section navigation state (desktop sidebar + mobile pill strip)
+  const [activeSection, setActiveSection] = useState('security');
+  const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'rootadmin';
+  const isRootAdmin = currentUser?.role === 'rootadmin';
+
+  const navSections = React.useMemo(() => {
+    const list = [
+      { id: 'security', label: 'Security', icon: FaShieldAlt },
+      ...(isAdmin ? [{ id: 'admin-access', label: 'Admin Hub', icon: FaUserShield }] : []),
+      { id: 'notifications', label: 'Notifications', icon: FaBell },
+      { id: 'privacy', label: 'Privacy', icon: FaLock },
+      { id: 'language', label: 'Language', icon: FaGlobe },
+      { id: 'appearance', label: 'Appearance', icon: FaPalette },
+      { id: 'data', label: 'Data', icon: FaDatabase },
+      { id: 'calls', label: 'Calls', icon: FaPhone },
+      ...(isAdmin ? [{ id: 'admin-tools', label: 'Admin Tools', icon: FaSlidersH }] : []),
+      ...(currentUser?.isDefaultAdmin ? [{ id: 'admin-rights', label: 'Root Rights', icon: FaCrown }] : []),
+      { id: 'legal', label: 'Legal', icon: FaFileContract },
+      { id: 'account', label: 'Account', icon: FaExclamationTriangle, danger: true },
+    ];
+    return list;
+  }, [isAdmin, currentUser?.isDefaultAdmin]);
+
+  const scrollToSection = (sectionId) => {
+    setActiveSection(sectionId);
+    const el = document.getElementById(sectionId);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  useEffect(() => {
+    if (!currentUser) return;
+    const ids = navSections.map(s => s.id);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter(e => e.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        if (visible[0]?.target?.id) {
+          setActiveSection(visible[0].target.id);
+        }
+      },
+      { rootMargin: '-90px 0px -65% 0px', threshold: 0.05 }
+    );
+
+    ids.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) observer.observe(el);
+    });
+    return () => observer.disconnect();
+  }, [navSections, currentUser]);
+
+  const timezoneOptions = React.useMemo(() => {
+    const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const base = [
+      { value: 'Asia/Kolkata', label: 'India Standard Time (IST)' },
+      { value: 'America/New_York', label: 'Eastern Time (ET)' },
+      { value: 'America/Chicago', label: 'Central Time (CT)' },
+      { value: 'America/Denver', label: 'Mountain Time (MT)' },
+      { value: 'America/Los_Angeles', label: 'Pacific Time (PT)' },
+      { value: 'Europe/London', label: 'Greenwich Mean Time (GMT)' },
+    ];
+    if (localTz && !base.some(opt => opt.value === localTz)) {
+      return [{ value: localTz, label: `${localTz} (Local)` }, ...base];
+    }
+    return base;
+  }, []);
+
   if (!currentUser) {
-    return <div className="text-center text-red-600 mt-10">Please sign in to access settings.</div>;
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center px-4">
+        <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-6 text-center max-w-sm w-full shadow-sm">
+          <div className="w-12 h-12 rounded-xl bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 flex items-center justify-center mx-auto mb-3">
+            <FaLock className="w-5 h-5" />
+          </div>
+          <p className="font-semibold text-gray-900 dark:text-white">Please sign in to access settings.</p>
+        </div>
+      </div>
+    );
   }
 
+  const userInitial = (currentUser.username || currentUser.email || 'U').charAt(0).toUpperCase();
+  const roleLabel = isRootAdmin ? 'Root Admin' : isAdmin ? 'Admin' : 'Member';
+  const roleBadgeClass = isRootAdmin
+    ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 border-amber-200 dark:border-amber-800/60'
+    : isAdmin
+      ? 'bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300 border-purple-200 dark:border-purple-800/60'
+      : 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300 border-blue-200 dark:border-blue-800/60';
 
-
-
-
-
+  const legalLinks = [
+    {
+      label: t('settings.terms_conditions'),
+      to: isAdmin ? '/admin/terms' : '/user/terms',
+      icon: FaFileContract,
+      color: 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30',
+    },
+    {
+      label: t('settings.privacy_policy'),
+      to: isAdmin ? '/admin/privacy' : '/user/privacy',
+      icon: FaShieldAlt,
+      color: 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/30',
+    },
+    {
+      label: t('settings.cookie_policy'),
+      to: isAdmin ? '/admin/cookie-policy' : '/user/cookie-policy',
+      icon: FaCookieBite,
+      color: 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/30',
+    },
+    {
+      label: t('settings.community_guidelines') || 'Community Guidelines',
+      to: isAdmin ? '/admin/community-guidelines' : '/user/community-guidelines',
+      icon: FaBookOpen,
+      color: 'text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-900/30',
+    },
+    {
+      label: t('settings.error_directory') || 'Error Directory',
+      to: isAdmin ? '/admin/error-codes' : '/user/error-codes',
+      icon: FaBug,
+      color: 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-900/30',
+    },
+    {
+      label: 'System Status',
+      to: isAdmin ? '/admin/status?tab=currentstatus' : '/user/status?tab=currentstatus',
+      icon: FaSignal,
+      color: 'text-cyan-600 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-900/30',
+    },
+  ];
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-purple-100 dark:from-gray-900 dark:to-gray-950 py-10 px-2 md:px-8 transition-colors duration-300">
-      {/* Signout Loading Modal */}
-
-      <div className="max-w-4xl mx-auto">
-        <div className="mb-6">
-          <h1 className="text-3xl font-bold text-gray-800 dark:text-white mb-2">
-            <span className="bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
-              {t('settings.title')}
-            </span>
-          </h1>
-          <p className="text-gray-600 dark:text-gray-400">{t('settings.subtitle')}</p>
-        </div>
-
-        {/* Security Settings */}
-        <SettingSection title={t('settings.section_security')} icon={FaShieldAlt}>
-          <div className="space-y-4">
-            <button
-              onClick={() => navigate((currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? '/admin/change-password' : '/user/change-password')}
-              className={`w-full bg-purple-500 text-white px-6 py-3 rounded-lg hover:bg-purple-600 transition-all duration-300 transform hover:scale-105 hover:shadow-lg flex items-center justify-center font-semibold group ${animationClasses.slideInUp}`}
-            >
-              <FaKey className={`w-4 h-4 mr-2 transition-transform duration-300 group-hover:animate-wiggle`} />
-              {t('settings.change_password')}
-            </button>
-
-            <button
-              onClick={() => navigate((currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? '/admin/device-management' : '/user/device-management')}
-              className={`w-full bg-indigo-500 text-white px-6 py-3 rounded-lg hover:bg-indigo-600 transition-all duration-300 transform hover:scale-105 hover:shadow-lg flex items-center justify-center font-semibold group ${animationClasses.slideInUp}`}
-            >
-              <FaMobileAlt className={`w-4 h-4 mr-2 transition-transform duration-300 group-hover:animate-pulse`} />
-              {t('settings.device_management')}
-            </button>
-
-            {(currentUser.role === 'admin' || currentUser.role === 'rootadmin') && (
-              <button
-                onClick={() => navigate('/admin/session-management')}
-                className={`w-full bg-orange-500 text-white px-6 py-3 rounded-lg hover:bg-orange-600 transition-all duration-300 transform hover:scale-105 hover:shadow-lg flex items-center justify-center font-semibold group ${animationClasses.slideInUp}`}
-              >
-                <FaHistory className={`w-4 h-4 mr-2 transition-transform duration-300 group-hover:animate-pulse`} />
-                {t('settings.session_management')}
-              </button>
-            )}
-          </div>
-        </SettingSection>
- 
-        {/* Administrative Access */}
-        {(currentUser.role === 'admin' || currentUser.role === 'rootadmin') && (
-          <SettingSection title="Administrative Access" icon={FaShieldAlt}>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <button
-                onClick={() => navigate('/admin/audit-trail')}
-                className={`flex items-center gap-3 p-4 bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-100 dark:border-indigo-800 rounded-xl hover:bg-indigo-100 dark:hover:bg-indigo-800/40 transition-all duration-300 group ${animationClasses.scaleIn}`}
-              >
-                <div className="p-3 bg-indigo-600 text-white rounded-lg shadow-lg shadow-indigo-500/30 group-hover:scale-110 transition-transform">
-                  <FaHistory className="w-5 h-5" />
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/40 to-purple-50/50 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950 py-5 sm:py-8 px-3 sm:px-6 lg:px-8 transition-colors duration-300 overflow-x-clip">
+      <div className="max-w-6xl mx-auto">
+        {/* Hero Account Header */}
+        <header className="mb-5 sm:mb-7 bg-white dark:bg-gray-800/90 border border-gray-200/80 dark:border-gray-700/80 rounded-2xl p-4 sm:p-6 shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+              {currentUser.avatar ? (
+                <img
+                  src={currentUser.avatar}
+                  alt={currentUser.username || 'Profile'}
+                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border-2 border-blue-100 dark:border-blue-900/60 shrink-0"
+                />
+              ) : (
+                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-purple-600 text-white font-bold text-xl flex items-center justify-center shrink-0 shadow-sm">
+                  {userInitial}
                 </div>
-                <div className="text-left">
-                  <p className="font-bold text-gray-800 dark:text-gray-100">Audit Trail</p>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">Security & Fraud Logs</p>
+              )}
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h1 className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-gray-900 dark:text-white tracking-tight">
+                    <span className="bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+                      {t('settings.title')}
+                    </span>
+                  </h1>
+                  <span className={`inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${roleBadgeClass}`}>
+                    {isRootAdmin && <FaCrown className="w-2.5 h-2.5" />}
+                    {roleLabel}
+                  </span>
                 </div>
-              </button>
-
-              <button
-                onClick={() => navigate('/admin/coin-stats')}
-                className={`flex items-center gap-3 p-4 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-100 dark:border-yellow-800 rounded-xl hover:bg-yellow-100 dark:hover:bg-yellow-800/40 transition-all duration-300 group ${animationClasses.scaleIn}`}
-              >
-                <div className="p-3 bg-yellow-500 text-white rounded-lg shadow-lg shadow-yellow-500/30 group-hover:scale-110 transition-transform">
-                  <FaCoins className="w-5 h-5" />
-                </div>
-                <div className="text-left">
-                  <p className="font-bold text-gray-800 dark:text-gray-100">SetuCoins</p>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">Loyalty & Management</p>
-                </div>
-              </button>
-            </div>
-          </SettingSection>
-        )}
-
-        {/* Notification Preferences */}
-        <SettingSection title={t('settings.section_notifications')} icon={FaBell}>
-          <div className="space-y-0">
-            <ToggleSwitch
-              label={t('settings.email_notifications')}
-              checked={emailNotifications}
-              onChange={handleEmailNotificationsChange}
-              description="Receive notifications via email"
-            />
-            <ToggleSwitch
-              label={t('settings.in_app_notifications')}
-              checked={inAppNotifications}
-              onChange={handleInAppNotificationsChange}
-              description="Show notifications within the app"
-            />
-
-            <div className="mt-6 mb-2">
-              <h3 className="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                Notification Categories
-              </h3>
-            </div>
-
-            <ToggleSwitch
-              label="Property Alerts"
-              checked={propertyAlerts}
-              onChange={handlePropertyAlertsChange}
-              description="New listings, price drops, and watchlist updates"
-            />
-            <ToggleSwitch
-              label="Booking Updates"
-              checked={bookingUpdates}
-              onChange={handleBookingUpdatesChange}
-              description="Important updates about your appointments"
-            />
-            <ToggleSwitch
-              label="Chat Messages"
-              checked={chatMessages}
-              onChange={handleChatMessagesChange}
-              description="Instant alerts for new messages"
-            />
-            <ToggleSwitch
-              label="Marketing & Promotions"
-              checked={marketingNotifications}
-              onChange={handleMarketingNotificationsChange}
-              description="Offers, newsletters, and new feature updates"
-            />
-            <ToggleSwitch
-              label="Community & Social"
-              checked={communitySocial}
-              onChange={handleCommunitySocialChange}
-              description="Forum activity and community events"
-            />
-            <ToggleSwitch
-              label="Security Alerts"
-              checked={securityAlerts}
-              onChange={handleSecurityAlertsChange}
-              description="Account security and sign-in notifications"
-            />
-
-            <SelectOption
-              label={t('settings.notification_sound')}
-              value={notificationSound}
-              options={[
-                { value: 'default', label: 'Default' },
-                { value: 'none', label: 'None' },
-                { value: 'gentle', label: 'Gentle' },
-                { value: 'alert', label: 'Alert' }
-              ]}
-              onChange={handleNotificationSoundChange}
-              description="Choose notification sound preference"
-            />
-          </div>
-        </SettingSection>
-
-        {/* Privacy Settings */}
-        <SettingSection title={t('settings.section_privacy')} icon={FaLock}>
-          <div className="space-y-0">
-            <SelectOption
-              label={t('settings.profile_visibility')}
-              value={profileVisibility}
-              options={[
-                { value: 'public', label: 'Public' },
-                { value: 'friends', label: 'Friends Only' },
-                { value: 'private', label: 'Private' }
-              ]}
-              onChange={handleProfileVisibilityChange}
-              description="Control who can see your profile"
-              onInfoClick={() => setShowVisibilityInfoModal(true)}
-              isLoading={isUpdatingVisibility}
-            />
-            <ToggleSwitch
-              label={t('settings.show_email')}
-              checked={showEmail}
-              onChange={handleShowEmailChange}
-              description="Display your email on your profile"
-            />
-            <ToggleSwitch
-              label={t('settings.show_phone')}
-              checked={showPhone}
-              onChange={handleShowPhoneChange}
-              description="Display your phone number on your profile"
-            />
-            <ToggleSwitch
-              label={t('settings.data_sharing')}
-              checked={dataSharing}
-              onChange={handleDataSharingChange}
-              description="Allow anonymous data sharing to improve our services"
-            />
-            <ToggleSwitch
-              label="Location Access for Route Planner"
-              checked={allowLocationAccess}
-              onChange={handleLocationAccessChange}
-              description="Allow Route Planner to automatically access your location"
-              isLoading={isRequestingLocation}
-            />
-            <div className="flex justify-end pt-2 pb-1">
-              <Link
-                to={currentUser.role === 'admin' || currentUser.role === 'rootadmin' ? '/admin/route-planner' : '/user/route-planner'}
-                className="text-sm font-medium text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline flex items-center gap-2 transition-colors"
-              >
-                Go to Route Planner <FaLocationArrow className="text-xs" />
-              </Link>
-            </div>
-          </div>
-        </SettingSection>
-
-        {/* Language & Region */}
-        <SettingSection title={t('settings.section_language')} icon={FaGlobe}>
-          <div className="space-y-0">
-            <SelectOption
-              label={t('settings.language')}
-              value={language}
-              options={[
-                { value: 'en', label: 'English' },
-                { value: 'hi', label: 'Hindi (हिंदी)' },
-                { value: 'bn', label: 'Bengali (বাংলা)' },
-                { value: 'te', label: 'Telugu (తెలుగు)' },
-                { value: 'mr', label: 'Marathi (मराठी)' },
-                { value: 'ta', label: 'Tamil (தமிழ்)' },
-                { value: 'gu', label: 'Gujarati (ગુજરાતી)' },
-                { value: 'kn', label: 'Kannada (ಕನ್ನಡ)' },
-                { value: 'ml', label: 'Malayalam (മലയാളം)' },
-                { value: 'pa', label: 'Punjabi (ਪੰਜਾਬੀ)' },
-                { value: 'es', label: 'Spanish (Español)' },
-                { value: 'fr', label: 'French (Français)' }
-              ]}
-              onChange={handleLanguageChange}
-              description="Choose your preferred language"
-            />
-            <SelectOption
-              label={t('settings.timezone')}
-              value={timezone}
-              options={[
-                { value: Intl.DateTimeFormat().resolvedOptions().timeZone, label: Intl.DateTimeFormat().resolvedOptions().timeZone },
-                { value: 'America/New_York', label: 'Eastern Time (ET)' },
-                { value: 'America/Chicago', label: 'Central Time (CT)' },
-                { value: 'America/Denver', label: 'Mountain Time (MT)' },
-                { value: 'America/Los_Angeles', label: 'Pacific Time (PT)' },
-                { value: 'Asia/Kolkata', label: 'India Standard Time (IST)' },
-                { value: 'Europe/London', label: 'Greenwich Mean Time (GMT)' }
-              ]}
-              onChange={handleTimezoneChange}
-              description="Set your timezone"
-              extraContent={
-                currentTimePreview && (
-                  <div className="flex items-center text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 px-3 py-2 rounded-lg border border-blue-100 dark:border-blue-800/50">
-                    <FaClock className="w-4 h-4 mr-2" />
-                    <span>Current Time: {currentTimePreview}</span>
-                  </div>
-                )
-              }
-            />
-            <SelectOption
-              label={t('settings.date_format')}
-              value={dateFormat}
-              options={[
-                { value: 'MM/DD/YYYY', label: 'MM/DD/YYYY' },
-                { value: 'DD/MM/YYYY', label: 'DD/MM/YYYY' },
-                { value: 'YYYY-MM-DD', label: 'YYYY-MM-DD' },
-                { value: 'DD MMM YYYY', label: 'DD MMM YYYY' }
-              ]}
-              onChange={handleDateFormatChange}
-              description="Choose your preferred date format"
-            />
-          </div>
-        </SettingSection>
-
-        {/* Appearance */}
-        <SettingSection title={t('settings.section_appearance')} icon={FaPalette}>
-          <div className="space-y-0">
-            <div className="py-3 border-b border-gray-200 dark:border-gray-700">
-              <p className="font-medium text-gray-800 dark:text-gray-200 mb-2">{t('settings.theme')}</p>
-              <div className="flex gap-4">
-                <button
-                  onClick={() => handleThemeChange('light')}
-                  className={`flex-1 p-3 rounded-lg border-2 transition-all ${theme === 'light' ? 'border-blue-600 bg-blue-50 dark:bg-blue-900/30 dark:text-blue-400' : 'border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600 dark:text-gray-300'}`}
-                >
-                  <FaSun className="w-5 h-5 mx-auto mb-1 text-yellow-500" />
-                  <span className="text-sm font-medium">{t('settings.theme_light')}</span>
-                </button>
-                <button
-                  onClick={() => handleThemeChange('dark')}
-                  className={`flex-1 p-3 rounded-lg border-2 transition-all ${theme === 'dark' ? 'border-blue-600 bg-blue-50 dark:bg-blue-900/30 dark:text-blue-400' : 'border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600 dark:text-gray-300'}`}
-                >
-                  <FaMoon className="w-5 h-5 mx-auto mb-1 text-blue-500" />
-                  <span className="text-sm font-medium">{t('settings.theme_dark')}</span>
-                </button>
-                <button
-                  onClick={() => handleThemeChange('system')}
-                  className={`flex-1 p-3 rounded-lg border-2 transition-all ${theme === 'system' ? 'border-blue-600 bg-blue-50 dark:bg-blue-900/30 dark:text-blue-400' : 'border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600 dark:text-gray-300'}`}
-                >
-                  <FaDesktop className="w-5 h-5 mx-auto mb-1 text-gray-500" />
-                  <span className="text-sm font-medium">{t('settings.theme_system') === 'settings.theme_system' ? 'System' : t('settings.theme_system')}</span>
-                </button>
+                <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-0.5 truncate">
+                  {currentUser.username}{currentUser.email ? ` • ${currentUser.email}` : ''}
+                </p>
+                <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5 hidden sm:block">
+                  {t('settings.subtitle')}
+                </p>
               </div>
             </div>
-            <SelectOption
-              label={t('settings.font_size')}
-              value={fontSize}
-              options={[
-                { value: 'small', label: t('settings.font_small') },
-                { value: 'medium', label: t('settings.font_medium') },
-                { value: 'large', label: t('settings.font_large') }
-              ]}
-              onChange={handleFontSizeChange}
-              description="Adjust text size for better readability"
-            />
-          </div>
-        </SettingSection>
 
-        {/* Data Management */}
-        <SettingSection title={t('settings.section_data')} icon={FaDatabase} onInfoClick={() => setShowExportInfoModal(true)}>
-          <div className="space-y-4">
-            <button
-              onClick={handleExportDataClick}
-              disabled={exportingData}
-              className={`w-full bg-green-500 text-white px-6 py-3 rounded-lg hover:bg-green-600 transition-all duration-300 transform hover:scale-[1.01] hover:shadow-lg flex items-center justify-center font-semibold disabled:opacity-50 disabled:cursor-not-allowed ${animationClasses.slideInUp}`}
-            >
-              {exportingData ? (
-                <>
-                  <UrbanSetuSpinner size="sm" isBright={true} className="mr-2" />
-                  Exporting...
-                </>
-              ) : (
-                <>
-                  <FaFileDownload className={`w-4 h-4 mr-2`} />
-                  {t('settings.export_data')}
-                </>
-              )}
-            </button>
-            <p className="text-sm text-gray-500 dark:text-gray-400">Get a copy of your account data in JSON/text format</p>
-          </div>
-        </SettingSection>
-
-        {/* Call Management */}
-        <SettingSection title={t('settings.section_call')} icon={FaPhone}>
-          <div className="space-y-4">
-            {/* Only show Call History for regular users, not admins */}
-            {(currentUser.role !== 'admin' && currentUser.role !== 'rootadmin') && (
-              <>
-                <button
-                  onClick={() => navigate('/user/call-history')}
-                  className={`w-full bg-blue-500 text-white px-6 py-3 rounded-lg hover:bg-blue-600 transition-all duration-300 transform hover:scale-105 hover:shadow-lg flex items-center justify-center font-semibold group ${animationClasses.slideInUp}`}
-                >
-                  <FaPhone className={`w-4 h-4 mr-2 transition-transform duration-300 group-hover:animate-pulse`} />
-                  {t('settings.call_history')}
-                </button>
-                <p className="text-sm text-gray-500 dark:text-gray-400">View your audio and video call history with buyers and sellers</p>
-              </>
-            )}
-
-            {/* Show Admin Call History for admins only */}
-            {(currentUser.role === 'admin' || currentUser.role === 'rootadmin') && (
-              <>
-                <button
-                  onClick={() => navigate('/admin/call-history')}
-                  className={`w-full bg-purple-500 text-white px-6 py-3 rounded-lg hover:bg-purple-600 transition-all duration-300 transform hover:scale-105 hover:shadow-lg flex items-center justify-center font-semibold group ${animationClasses.slideInUp}`}
-                >
-                  <FaVideo className={`w-4 h-4 mr-2 transition-transform duration-300 group-hover:animate-pulse`} />
-                  {t('settings.admin_call_history')}
-                </button>
-                <p className="text-sm text-gray-500 dark:text-gray-400">View and manage all call history across the platform</p>
-              </>
-            )}
-          </div>
-        </SettingSection>
-
-        {/* Admin Settings */}
-        {(currentUser.role === 'admin' || currentUser.role === 'rootadmin') && (
-          <SettingSection title={t('settings.section_admin')} icon={FaUser}>
-            <div className="space-y-4">
+            <div className="flex items-center gap-2 sm:gap-2.5 w-full sm:w-auto">
               <button
-                onClick={() => navigate('/admin/management')}
-                className={`w-full bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 transition-all duration-300 transform hover:scale-105 hover:shadow-lg flex items-center justify-center font-semibold group ${animationClasses.slideInUp}`}
+                type="button"
+                onClick={() => navigate(isAdmin ? '/admin/profile' : '/user/profile')}
+                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700/60 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors min-h-[40px]"
               >
-                <FaUser className={`w-4 h-4 mr-2 transition-transform duration-300 group-hover:animate-pulse`} />
-                {t('settings.account_management')}
+                <FaUser className="w-3.5 h-3.5" />
+                Profile
               </button>
-
               <button
-                onClick={() => navigate('/admin/updates')}
-                className={`w-full bg-indigo-500 text-white px-6 py-3 rounded-lg hover:bg-indigo-600 transition-all duration-300 transform hover:scale-105 hover:shadow-lg flex items-center justify-center font-semibold group ${animationClasses.slideInUp}`}
+                type="button"
+                onClick={handleSettingsSignout}
+                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold border border-red-200 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/30 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors min-h-[40px]"
               >
-                <FaBullhorn className={`w-4 h-4 mr-2 transition-transform duration-300 group-hover:animate-shake`} />
-                {t('settings.platform_updates')}
+                <FaSignOutAlt className="w-3.5 h-3.5" />
+                {t('settings.sign_out')}
               </button>
-
-              {currentUser.role === 'rootadmin' && (
-                <button
-                  onClick={() => navigate('/admin/deployment-management')}
-                  className={`w-full bg-teal-500 text-white px-6 py-3 rounded-lg hover:bg-teal-600 transition-all duration-300 transform hover:scale-105 hover:shadow-lg flex items-center justify-center font-semibold group ${animationClasses.slideInUp}`}
-                >
-                  <FaCloudUploadAlt className={`w-4 h-4 mr-2 transition-transform duration-300 group-hover:animate-pulse`} />
-                  {t('settings.deployment_management')}
-                </button>
-              )}
-
-              {currentUser.role === 'rootadmin' && (
-                <button
-                  onClick={() => navigate('/admin/cloudinary-pool')}
-                  className={`w-full bg-cyan-600 text-white px-6 py-3 rounded-lg hover:bg-cyan-700 transition-all duration-300 transform hover:scale-105 hover:shadow-lg flex items-center justify-center font-semibold group ${animationClasses.slideInUp}`}
-                >
-                  <FaDatabase className={`w-4 h-4 mr-2 transition-transform duration-300 group-hover:animate-pulse`} />
-                  Cloudinary Pool Dashboard
-                </button>
-              )}
-
-              <button
-                onClick={() => navigate('/admin/session-audit-logs')}
-                className={`w-full bg-red-500 text-white px-6 py-3 rounded-lg hover:bg-red-600 transition-all duration-300 transform hover:scale-105 hover:shadow-lg flex items-center justify-center font-semibold group ${animationClasses.slideInUp}`}
-              >
-                <FaClipboardList className={`w-4 h-4 mr-2 transition-transform duration-300 group-hover:animate-pulse`} />
-                {t('settings.audit_logs')}
-              </button>
-
-              <button
-                onClick={() => navigate('/admin/client-errors')}
-                className={`w-full bg-red-600 text-white px-6 py-3 rounded-lg hover:bg-red-700 transition-all duration-300 transform hover:scale-105 hover:shadow-lg flex items-center justify-center font-semibold group ${animationClasses.slideInUp}`}
-              >
-                <FaExclamationTriangle className={`w-4 h-4 mr-2 transition-transform duration-300 group-hover:animate-pulse`} />
-                {t('settings.client_error_monitoring')}
-              </button>
-
-              <button
-                onClick={() => navigate('/admin/marketing-intelligence')}
-                className={`w-full bg-indigo-600 text-white px-6 py-3 rounded-lg hover:bg-indigo-700 transition-all duration-300 transform hover:scale-105 hover:shadow-lg flex items-center justify-center font-semibold group ${animationClasses.slideInUp}`}
-              >
-                <FaRocket className={`w-4 h-4 mr-2 transition-transform duration-300 group-hover:animate-fly`} />
-                {t('settings.sponsor_intelligence')}
-              </button>
-
-              <button
-                onClick={() => navigate('/admin/security-intelligence')}
-                className={`w-full bg-blue-700 text-white px-6 py-3 rounded-lg hover:bg-blue-800 transition-all duration-300 transform hover:scale-105 hover:shadow-lg flex items-center justify-center font-semibold group ${animationClasses.slideInUp}`}
-              >
-                <FaShieldAlt className={`w-4 h-4 mr-2 transition-transform duration-300 group-hover:animate-pulse`} />
-                {t('settings.android_security_intelligence')}
-              </button>
-
-              <button
-                onClick={() => navigate('/admin/sentinel')}
-                className={`w-full bg-indigo-900 text-white px-6 py-3 rounded-lg hover:bg-indigo-800 transition-all duration-300 transform hover:scale-105 hover:shadow-lg flex items-center justify-center font-semibold group ${animationClasses.slideInUp}`}
-              >
-                <FaShieldAlt className={`w-4 h-4 mr-2 transition-transform duration-300 group-hover:animate-pulse text-indigo-400`} />
-                Sentinel Dashboard
-              </button>
-
-
             </div>
-          </SettingSection>
-        )}
+          </div>
+        </header>
 
-        {/* Default Admin Settings */}
-        {currentUser.isDefaultAdmin && (
-          <SettingSection title={t('settings.section_admin_rights')} icon={FaCrown}>
-            <div className="space-y-4">
-              <button
-                onClick={onShowTransferModal}
-                className={`w-full bg-yellow-500 text-white px-6 py-3 rounded-lg hover:bg-yellow-600 transition-all duration-300 transform hover:scale-105 hover:shadow-lg flex items-center justify-center font-semibold group ${animationClasses.slideInUp}`}
-              >
-                <FaCrown className={`w-4 h-4 mr-2 transition-transform duration-300 group-hover:animate-bounce text-yellow-200`} />
-                {t('settings.transfer_rights')}
-              </button>
-              <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-3">
-                <div className="flex items-start">
-                  <div className="flex-shrink-0">
-                    <svg className="h-4 w-4 text-blue-400 dark:text-blue-500 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
-                      <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" />
-                    </svg>
+        {/* Mobile Sticky Horizontal Section Pills */}
+        <nav
+          aria-label="Settings sections"
+          className="lg:hidden sticky top-2 z-20 -mx-1 px-1 mb-4 py-1.5 bg-slate-50/85 dark:bg-gray-950/85 backdrop-blur-md rounded-xl border border-gray-200/70 dark:border-gray-800/80 shadow-sm"
+        >
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-1">
+            {navSections.map((sec) => {
+              const NavIcon = sec.icon;
+              const isActive = activeSection === sec.id;
+              return (
+                <button
+                  key={sec.id}
+                  type="button"
+                  onClick={() => scrollToSection(sec.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all min-h-[34px] ${
+                    isActive
+                      ? sec.danger
+                        ? 'bg-red-600 text-white shadow-sm'
+                        : 'bg-blue-600 text-white shadow-sm'
+                      : sec.danger
+                        ? 'text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30'
+                        : 'text-gray-600 dark:text-gray-300 hover:bg-gray-200/60 dark:hover:bg-gray-800'
+                  }`}
+                >
+                  <NavIcon className="w-3 h-3" />
+                  {sec.label}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+
+        <div className="flex flex-col lg:flex-row gap-6 items-start">
+          {/* Desktop Sticky Sidebar Rail */}
+          <aside className="hidden lg:block w-60 shrink-0 sticky top-20">
+            <nav
+              aria-label="Settings navigation"
+              className="bg-white dark:bg-gray-800/90 border border-gray-200/80 dark:border-gray-700/80 rounded-2xl p-2.5 shadow-sm space-y-0.5"
+            >
+              <p className="px-3 pt-1.5 pb-2 text-[11px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500">
+                Quick Jump
+              </p>
+              {navSections.map((sec) => {
+                const NavIcon = sec.icon;
+                const isActive = activeSection === sec.id;
+                return (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    onClick={() => scrollToSection(sec.id)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium transition-all text-left ${
+                      isActive
+                        ? sec.danger
+                          ? 'bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-400 font-semibold'
+                          : 'bg-blue-50 dark:bg-blue-900/35 text-blue-700 dark:text-blue-300 font-semibold'
+                        : sec.danger
+                          ? 'text-red-600/80 dark:text-red-400/80 hover:bg-red-50/70 dark:hover:bg-red-950/30'
+                          : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100/80 dark:hover:bg-gray-700/50'
+                    }`}
+                  >
+                    <NavIcon className={`w-4 h-4 shrink-0 ${
+                      isActive
+                        ? sec.danger
+                          ? 'text-red-600 dark:text-red-400'
+                          : 'text-blue-600 dark:text-blue-400'
+                        : sec.danger
+                          ? 'text-red-500/80 dark:text-red-400/80'
+                          : 'text-gray-400 dark:text-gray-500'
+                    }`} />
+                    <span className="truncate">{sec.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
+
+          {/* Main Settings Stack */}
+          <main className="flex-1 min-w-0 w-full space-y-5">
+            {/* Security Settings */}
+            <SettingSection
+              id="security"
+              title={t('settings.section_security')}
+              subtitle="Password protection, active devices, and login sessions"
+              icon={FaShieldAlt}
+              iconBg="bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <ActionRowButton
+                  icon={FaKey}
+                  iconBg="bg-purple-100 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400"
+                  title={t('settings.change_password')}
+                  description="Update your account password securely"
+                  onClick={() => navigate(isAdmin ? '/admin/change-password' : '/user/change-password')}
+                />
+                <ActionRowButton
+                  icon={FaMobileAlt}
+                  iconBg="bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400"
+                  title={t('settings.device_management')}
+                  description="Review & revoke signed-in devices"
+                  onClick={() => navigate(isAdmin ? '/admin/device-management' : '/user/device-management')}
+                />
+                {isAdmin && (
+                  <div className="sm:col-span-2">
+                    <ActionRowButton
+                      icon={FaHistory}
+                      iconBg="bg-orange-100 dark:bg-orange-900/40 text-orange-600 dark:text-orange-400"
+                      title={t('settings.session_management')}
+                      description="Monitor and manage active user & admin sessions"
+                      onClick={() => navigate('/admin/session-management')}
+                    />
                   </div>
-                  <div className="ml-2">
-                    <p className="text-sm text-blue-700 dark:text-blue-300">
+                )}
+              </div>
+            </SettingSection>
+
+            {/* Administrative Access */}
+            {isAdmin && (
+              <SettingSection
+                id="admin-access"
+                title="Administrative Access"
+                subtitle="High-priority security logs and loyalty controls"
+                icon={FaUserShield}
+                iconBg="bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <ActionRowButton
+                    icon={FaHistory}
+                    iconBg="bg-indigo-600 text-white shadow-sm shadow-indigo-500/30"
+                    title="Audit Trail"
+                    description="Security & Fraud Logs"
+                    onClick={() => navigate('/admin/audit-trail')}
+                  />
+                  <ActionRowButton
+                    icon={FaCoins}
+                    iconBg="bg-amber-500 text-white shadow-sm shadow-amber-500/30"
+                    title="SetuCoins"
+                    description="Loyalty & Management"
+                    onClick={() => navigate('/admin/coin-stats')}
+                  />
+                </div>
+              </SettingSection>
+            )}
+
+            {/* Notification Preferences */}
+            <SettingSection
+              id="notifications"
+              title={t('settings.section_notifications')}
+              subtitle="Control how and when UrbanSetu notifies you"
+              icon={FaBell}
+              iconBg="bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400"
+            >
+              <div>
+                <p className="text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider mb-1">
+                  Delivery Channels
+                </p>
+                <ToggleSwitch
+                  label={t('settings.email_notifications')}
+                  checked={emailNotifications}
+                  onChange={handleEmailNotificationsChange}
+                  description="Receive notifications via email"
+                />
+                <ToggleSwitch
+                  label={t('settings.in_app_notifications')}
+                  checked={inAppNotifications}
+                  onChange={handleInAppNotificationsChange}
+                  description="Show notifications within the app"
+                />
+
+                <p className="text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider mt-5 mb-1">
+                  Notification Categories
+                </p>
+                <ToggleSwitch
+                  label="Property Alerts"
+                  checked={propertyAlerts}
+                  onChange={handlePropertyAlertsChange}
+                  description="New listings, price drops, and watchlist updates"
+                />
+                <ToggleSwitch
+                  label="Booking Updates"
+                  checked={bookingUpdates}
+                  onChange={handleBookingUpdatesChange}
+                  description="Important updates about your appointments"
+                />
+                <ToggleSwitch
+                  label="Chat Messages"
+                  checked={chatMessages}
+                  onChange={handleChatMessagesChange}
+                  description="Instant alerts for new messages"
+                />
+                <ToggleSwitch
+                  label="Marketing & Promotions"
+                  checked={marketingNotifications}
+                  onChange={handleMarketingNotificationsChange}
+                  description="Offers, newsletters, and new feature updates"
+                />
+                <ToggleSwitch
+                  label="Community & Social"
+                  checked={communitySocial}
+                  onChange={handleCommunitySocialChange}
+                  description="Forum activity and community events"
+                />
+                <ToggleSwitch
+                  label="Security Alerts"
+                  checked={securityAlerts}
+                  onChange={handleSecurityAlertsChange}
+                  description="Account security and sign-in notifications"
+                />
+
+                <div className="mt-2 pt-1 border-t border-gray-100 dark:border-gray-700/70">
+                  <SelectOption
+                    label={t('settings.notification_sound')}
+                    value={notificationSound}
+                    options={[
+                      { value: 'default', label: 'Default' },
+                      { value: 'none', label: 'None' },
+                      { value: 'gentle', label: 'Gentle' },
+                      { value: 'alert', label: 'Alert' }
+                    ]}
+                    onChange={handleNotificationSoundChange}
+                    description="Choose notification sound preference"
+                  />
+                </div>
+              </div>
+            </SettingSection>
+
+            {/* Privacy Settings */}
+            <SettingSection
+              id="privacy"
+              title={t('settings.section_privacy')}
+              subtitle="Manage profile visibility, contact display, and location permissions"
+              icon={FaLock}
+              iconBg="bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400"
+            >
+              <div>
+                <SelectOption
+                  label={t('settings.profile_visibility')}
+                  value={profileVisibility}
+                  options={[
+                    { value: 'public', label: 'Public' },
+                    { value: 'friends', label: 'Friends Only' },
+                    { value: 'private', label: 'Private' }
+                  ]}
+                  onChange={handleProfileVisibilityChange}
+                  description="Control who can see your profile"
+                  onInfoClick={() => setShowVisibilityInfoModal(true)}
+                  isLoading={isUpdatingVisibility}
+                />
+                <ToggleSwitch
+                  label={t('settings.show_email')}
+                  checked={showEmail}
+                  onChange={handleShowEmailChange}
+                  description="Display your email on your profile"
+                />
+                <ToggleSwitch
+                  label={t('settings.show_phone')}
+                  checked={showPhone}
+                  onChange={handleShowPhoneChange}
+                  description="Display your phone number on your profile"
+                />
+                <ToggleSwitch
+                  label={t('settings.data_sharing')}
+                  checked={dataSharing}
+                  onChange={handleDataSharingChange}
+                  description="Allow anonymous data sharing to improve our services"
+                />
+                <ToggleSwitch
+                  label="Location Access for Route Planner"
+                  checked={allowLocationAccess}
+                  onChange={handleLocationAccessChange}
+                  description="Allow Route Planner to automatically access your location"
+                  isLoading={isRequestingLocation}
+                />
+                <div className="flex justify-end pt-3">
+                  <Link
+                    to={isAdmin ? '/admin/route-planner' : '/user/route-planner'}
+                    className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/25 hover:bg-blue-100 dark:hover:bg-blue-900/40 px-3.5 py-2 rounded-xl transition-colors"
+                  >
+                    Go to Route Planner <FaLocationArrow className="w-3 h-3" />
+                  </Link>
+                </div>
+              </div>
+            </SettingSection>
+
+            {/* Language & Region */}
+            <SettingSection
+              id="language"
+              title={t('settings.section_language')}
+              subtitle="Language, local timezone, and date formatting preferences"
+              icon={FaGlobe}
+              iconBg="bg-cyan-50 dark:bg-cyan-900/30 text-cyan-600 dark:text-cyan-400"
+            >
+              <div>
+                <SelectOption
+                  label={t('settings.language')}
+                  value={language}
+                  options={[
+                    { value: 'en', label: 'English' },
+                    { value: 'hi', label: 'Hindi (हिंदी)' },
+                    { value: 'bn', label: 'Bengali (বাংলা)' },
+                    { value: 'te', label: 'Telugu (తెలుగు)' },
+                    { value: 'mr', label: 'Marathi (मराठी)' },
+                    { value: 'ta', label: 'Tamil (தமிழ்)' },
+                    { value: 'gu', label: 'Gujarati (ગુજરાતી)' },
+                    { value: 'kn', label: 'Kannada (ಕನ್ನಡ)' },
+                    { value: 'ml', label: 'Malayalam (മലയാളം)' },
+                    { value: 'pa', label: 'Punjabi (ਪੰਜਾਬੀ)' },
+                    { value: 'es', label: 'Spanish (Español)' },
+                    { value: 'fr', label: 'French (Français)' }
+                  ]}
+                  onChange={handleLanguageChange}
+                  description="Choose your preferred language"
+                />
+                <SelectOption
+                  label={t('settings.timezone')}
+                  value={timezone}
+                  options={timezoneOptions}
+                  onChange={handleTimezoneChange}
+                  description="Set your timezone"
+                  extraContent={
+                    currentTimePreview && (
+                      <div className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-900/25 px-3 py-1.5 rounded-lg border border-blue-100 dark:border-blue-800/50">
+                        <FaClock className="w-3.5 h-3.5 shrink-0" />
+                        <span>Current Time: {currentTimePreview}</span>
+                      </div>
+                    )
+                  }
+                />
+                <SelectOption
+                  label={t('settings.date_format')}
+                  value={dateFormat}
+                  options={[
+                    { value: 'MM/DD/YYYY', label: 'MM/DD/YYYY' },
+                    { value: 'DD/MM/YYYY', label: 'DD/MM/YYYY' },
+                    { value: 'YYYY-MM-DD', label: 'YYYY-MM-DD' },
+                    { value: 'DD MMM YYYY', label: 'DD MMM YYYY' }
+                  ]}
+                  onChange={handleDateFormatChange}
+                  description="Choose your preferred date format"
+                />
+              </div>
+            </SettingSection>
+
+            {/* Appearance */}
+            <SettingSection
+              id="appearance"
+              title={t('settings.section_appearance')}
+              subtitle="Personalize theme colors and comfortable reading size"
+              icon={FaPalette}
+              iconBg="bg-pink-50 dark:bg-pink-900/30 text-pink-600 dark:text-pink-400"
+            >
+              <div>
+                <div className="pb-4 border-b border-gray-100 dark:border-gray-700/70">
+                  <p className="text-sm sm:text-[15px] font-medium text-gray-800 dark:text-gray-100 mb-3">{t('settings.theme')}</p>
+                  <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                    {[
+                      { key: 'light', icon: FaSun, label: t('settings.theme_light'), iconColor: 'text-amber-500' },
+                      { key: 'dark', icon: FaMoon, label: t('settings.theme_dark'), iconColor: 'text-blue-500' },
+                      { key: 'system', icon: FaDesktop, label: t('settings.theme_system') === 'settings.theme_system' ? 'System' : t('settings.theme_system'), iconColor: 'text-gray-500 dark:text-gray-400' },
+                    ].map((opt) => {
+                      const ThemeIcon = opt.icon;
+                      const active = theme === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => handleThemeChange(opt.key)}
+                          className={`relative p-3 sm:p-4 rounded-xl border-2 transition-all flex flex-col items-center justify-center gap-1.5 min-h-[82px] ${
+                            active
+                              ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 shadow-sm'
+                              : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-900/20 hover:border-gray-300 dark:hover:border-gray-600 text-gray-700 dark:text-gray-300'
+                          }`}
+                        >
+                          {active && (
+                            <FaCheckCircle className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 absolute top-2 right-2" />
+                          )}
+                          <ThemeIcon className={`w-5 h-5 ${opt.iconColor}`} />
+                          <span className="text-xs sm:text-sm font-semibold text-center leading-tight">{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="pt-1">
+                  <SelectOption
+                    label={t('settings.font_size')}
+                    value={fontSize}
+                    options={[
+                      { value: 'small', label: t('settings.font_small') },
+                      { value: 'medium', label: t('settings.font_medium') },
+                      { value: 'large', label: t('settings.font_large') }
+                    ]}
+                    onChange={handleFontSizeChange}
+                    description="Adjust text size for better readability"
+                  />
+                </div>
+              </div>
+            </SettingSection>
+
+            {/* Data Management */}
+            <SettingSection
+              id="data"
+              title={t('settings.section_data')}
+              subtitle="Download a portable archive of your UrbanSetu account data"
+              icon={FaDatabase}
+              iconBg="bg-green-50 dark:bg-green-900/30 text-green-600 dark:text-green-400"
+              onInfoClick={() => setShowExportInfoModal(true)}
+            >
+              <ActionRowButton
+                icon={exportingData ? () => <UrbanSetuSpinner size="sm" isBright={true} /> : FaFileDownload}
+                iconBg="bg-green-600 text-white shadow-sm shadow-green-500/30"
+                title={exportingData ? 'Exporting your data...' : t('settings.export_data')}
+                description="Get a copy of your account data in JSON/text format (once every 24h)"
+                onClick={handleExportDataClick}
+                disabled={exportingData}
+              />
+            </SettingSection>
+
+            {/* Call Management */}
+            <SettingSection
+              id="calls"
+              title={t('settings.section_call')}
+              subtitle="Access audio and video call logs"
+              icon={FaPhone}
+              iconBg="bg-sky-50 dark:bg-sky-900/30 text-sky-600 dark:text-sky-400"
+            >
+              {!isAdmin ? (
+                <ActionRowButton
+                  icon={FaPhone}
+                  iconBg="bg-blue-600 text-white shadow-sm shadow-blue-500/30"
+                  title={t('settings.call_history')}
+                  description="View your audio and video call history with buyers and sellers"
+                  onClick={() => navigate('/user/call-history')}
+                />
+              ) : (
+                <ActionRowButton
+                  icon={FaVideo}
+                  iconBg="bg-purple-600 text-white shadow-sm shadow-purple-500/30"
+                  title={t('settings.admin_call_history')}
+                  description="View and manage all call history across the platform"
+                  onClick={() => navigate('/admin/call-history')}
+                />
+              )}
+            </SettingSection>
+
+            {/* Admin Settings */}
+            {isAdmin && (
+              <SettingSection
+                id="admin-tools"
+                title={t('settings.section_admin')}
+                subtitle="Platform operations, monitoring, and infrastructure consoles"
+                icon={FaSlidersH}
+                iconBg="bg-slate-100 dark:bg-slate-700/60 text-slate-700 dark:text-slate-200"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                  <ActionRowButton
+                    icon={FaUser}
+                    iconBg="bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400"
+                    title={t('settings.account_management')}
+                    description="Users & approvals"
+                    onClick={() => navigate('/admin/management')}
+                  />
+                  <ActionRowButton
+                    icon={FaBullhorn}
+                    iconBg="bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400"
+                    title={t('settings.platform_updates')}
+                    description="Announcements & releases"
+                    onClick={() => navigate('/admin/updates')}
+                  />
+                  {isRootAdmin && (
+                    <ActionRowButton
+                      icon={FaCloudUploadAlt}
+                      iconBg="bg-teal-100 dark:bg-teal-900/40 text-teal-600 dark:text-teal-400"
+                      title={t('settings.deployment_management')}
+                      description="App builds & rollout"
+                      badge="Root"
+                      onClick={() => navigate('/admin/deployment-management')}
+                    />
+                  )}
+                  {isRootAdmin && (
+                    <ActionRowButton
+                      icon={FaDatabase}
+                      iconBg="bg-cyan-100 dark:bg-cyan-900/40 text-cyan-600 dark:text-cyan-400"
+                      title="Cloudinary Pool"
+                      description="Credits, routing & rate limits"
+                      badge="Root"
+                      onClick={() => navigate('/admin/cloudinary-pool')}
+                    />
+                  )}
+                  <ActionRowButton
+                    icon={FaClipboardList}
+                    iconBg="bg-rose-100 dark:bg-rose-900/40 text-rose-600 dark:text-rose-400"
+                    title={t('settings.audit_logs')}
+                    description="Session audit trail"
+                    onClick={() => navigate('/admin/session-audit-logs')}
+                  />
+                  <ActionRowButton
+                    icon={FaExclamationTriangle}
+                    iconBg="bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400"
+                    title={t('settings.client_error_monitoring')}
+                    description="Crash & error reports"
+                    onClick={() => navigate('/admin/client-errors')}
+                  />
+                  <ActionRowButton
+                    icon={FaRocket}
+                    iconBg="bg-violet-100 dark:bg-violet-900/40 text-violet-600 dark:text-violet-400"
+                    title={t('settings.sponsor_intelligence')}
+                    description="Marketing & sponsors"
+                    onClick={() => navigate('/admin/marketing-intelligence')}
+                  />
+                  <ActionRowButton
+                    icon={FaShieldAlt}
+                    iconBg="bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300"
+                    title={t('settings.android_security_intelligence')}
+                    description="Mobile app security"
+                    onClick={() => navigate('/admin/security-intelligence')}
+                  />
+                  <ActionRowButton
+                    icon={FaShieldAlt}
+                    iconBg="bg-indigo-900 text-indigo-300"
+                    title="Sentinel Dashboard"
+                    description="Threat monitoring"
+                    onClick={() => navigate('/admin/sentinel')}
+                  />
+                </div>
+              </SettingSection>
+            )}
+
+            {/* Default Admin Settings */}
+            {currentUser.isDefaultAdmin && (
+              <SettingSection
+                id="admin-rights"
+                title={t('settings.section_admin_rights')}
+                subtitle="Delegate primary root administrator ownership"
+                icon={FaCrown}
+                iconBg="bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400"
+              >
+                <div className="space-y-3">
+                  <ActionRowButton
+                    icon={FaCrown}
+                    iconBg="bg-amber-500 text-white shadow-sm shadow-amber-500/30"
+                    title={t('settings.transfer_rights')}
+                    description="Transfer default admin ownership to another approved admin"
+                    onClick={onShowTransferModal}
+                  />
+                  <div className="bg-blue-50/80 dark:bg-blue-900/20 border border-blue-200/80 dark:border-blue-800/60 rounded-xl p-3.5 flex items-start gap-2.5">
+                    <FaInfoCircle className="w-4 h-4 text-blue-500 dark:text-blue-400 mt-0.5 shrink-0" />
+                    <p className="text-xs sm:text-sm text-blue-700 dark:text-blue-300 leading-relaxed">
                       {t('settings.transfer_admin_note')}
                     </p>
                   </div>
                 </div>
+              </SettingSection>
+            )}
+
+            {/* Legal & Support */}
+            <SettingSection
+              id="legal"
+              title={t('settings.section_legal')}
+              subtitle="Policies, community guidelines, error reference, and uptime"
+              icon={FaFileContract}
+              iconBg="bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {legalLinks.map((item) => {
+                  const LinkIcon = item.icon;
+                  return (
+                    <Link
+                      key={item.to}
+                      to={item.to}
+                      className="flex items-center gap-3 p-3 rounded-xl border border-gray-200/70 dark:border-gray-700/70 bg-gray-50/50 dark:bg-gray-900/25 hover:bg-white dark:hover:bg-gray-700/40 hover:border-blue-200 dark:hover:border-blue-700/60 transition-all group"
+                    >
+                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${item.color}`}>
+                        <LinkIcon className="w-3.5 h-3.5" />
+                      </div>
+                      <span className="text-sm font-medium text-gray-700 dark:text-gray-200 group-hover:text-blue-600 dark:group-hover:text-blue-400 flex-1 min-w-0 truncate">
+                        {item.label}
+                      </span>
+                      <FaChevronRight className="w-3 h-3 text-gray-400 group-hover:text-blue-500 shrink-0 transition-transform group-hover:translate-x-0.5" />
+                    </Link>
+                  );
+                })}
               </div>
-            </div>
-          </SettingSection>
-        )}
+            </SettingSection>
 
-        {/* Legal & Support */}
-        <SettingSection title={t('settings.section_legal')} icon={FaShieldAlt}>
-          <div className="space-y-3">
-            <Link
-              to={currentUser.role === 'admin' || currentUser.role === 'rootadmin' ? '/admin/terms' : '/user/terms'}
-              className="block text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline"
+            {/* Account Actions / Danger Zone */}
+            <SettingSection
+              id="account"
+              title={t('settings.section_account')}
+              subtitle="Session sign out and permanent account deletion"
+              icon={FaExclamationTriangle}
+              iconBg="bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400"
+              danger
             >
-              {t('settings.terms_conditions')}
-            </Link>
-            <Link
-              to={currentUser.role === 'admin' || currentUser.role === 'rootadmin' ? '/admin/privacy' : '/user/privacy'}
-              className="block text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline"
-            >
-              {t('settings.privacy_policy')}
-            </Link>
-            <Link
-              to={currentUser.role === 'admin' || currentUser.role === 'rootadmin' ? '/admin/cookie-policy' : '/user/cookie-policy'}
-              className="block text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline"
-            >
-              {t('settings.cookie_policy')}
-            </Link>
-            <Link
-              to={currentUser.role === 'admin' || currentUser.role === 'rootadmin' ? '/admin/community-guidelines' : '/user/community-guidelines'}
-              className="block text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline"
-            >
-              {t('settings.community_guidelines') || 'Community Guidelines'}
-            </Link>
-            <Link
-              to={currentUser.role === 'admin' || currentUser.role === 'rootadmin' ? '/admin/error-codes' : '/user/error-codes'}
-              className="block text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline"
-            >
-              {t('settings.error_directory') || 'Error Directory'}
-            </Link>
-            <Link
-              to={currentUser.role === 'admin' || currentUser.role === 'rootadmin' ? '/admin/status?tab=currentstatus' : '/user/status?tab=currentstatus'}
-              className="block text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline"
-            >
-              System Status
-            </Link>
-          </div>
-        </SettingSection>
-
-        {/* Account Actions */}
-        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6 mb-6">
-          <div className="flex items-center mb-4">
-            <FaExclamationTriangle className="w-5 h-5 mr-2 text-red-600 dark:text-red-500" />
-            <h2 className="text-xl font-bold text-gray-800 dark:text-white">{t('settings.section_account')}</h2>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <button
-              onClick={handleSettingsSignout}
-              className={`bg-gray-500 text-white px-6 py-3 rounded-lg hover:bg-gray-600 transition-all duration-300 transform hover:scale-105 hover:shadow-lg flex items-center justify-center font-semibold group ${animationClasses.slideInUp}`}
-            >
-              <FaSignOutAlt className={`w-4 h-4 mr-2 transition-transform duration-300 group-hover:-translate-x-1`} />
-              {t('settings.sign_out')}
-            </button>
-
-            <button
-              onClick={onHandleDelete}
-              className={`bg-red-500 text-white px-6 py-3 rounded-lg hover:bg-red-600 transition-all duration-300 transform hover:scale-105 hover:shadow-lg flex items-center justify-center font-semibold group ${animationClasses.slideInUp}`}
-            >
-              <FaTrash className={`w-4 h-4 mr-2 transition-transform duration-300 group-hover:animate-wiggle`} />
-              {t('settings.delete_account')}
-            </button>
-          </div>
-          <p className="text-sm text-red-500 dark:text-red-400 mt-2">
-            {t('settings.delete_account_warning')}
-          </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <ActionRowButton
+                  icon={FaSignOutAlt}
+                  iconBg="bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-200"
+                  title={t('settings.sign_out')}
+                  description="Sign out from this browser session"
+                  onClick={handleSettingsSignout}
+                />
+                <ActionRowButton
+                  icon={FaTrash}
+                  iconBg="bg-red-600 text-white shadow-sm shadow-red-500/30"
+                  title={t('settings.delete_account')}
+                  description="Permanently remove your account"
+                  onClick={onHandleDelete}
+                  danger
+                />
+              </div>
+              <p className="text-xs sm:text-sm text-red-600/90 dark:text-red-400 mt-3 flex items-start gap-2">
+                <FaExclamationTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                <span>{t('settings.delete_account_warning')}</span>
+              </p>
+            </SettingSection>
+          </main>
         </div>
       </div>
 
       {/* Admin Selection Modal */}
       {showAdminModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-60 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-[fadeIn_0.3s_ease-out]">
-          <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-xl max-w-md w-full max-h-[80vh] overflow-y-auto ${animationClasses.scaleIn}`}>
-            <div className="p-6">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4 animate-[fadeIn_0.3s_ease-out]">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 max-w-md w-full max-h-[90dvh] overflow-y-auto">
+            <div className="p-5 sm:p-6">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-xl font-bold text-gray-800 dark:text-white">Transfer Default Admin Rights</h3>
                 <button
@@ -1915,9 +2225,9 @@ export default function Settings() {
 
       {/* Backup Prompt Modal */}
       {showBackupPromptModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-60 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-[fadeIn_0.3s_ease-out]">
-          <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-xl max-w-md w-full animate-[scaleIn_0.3s_ease-out]`}>
-            <div className="p-6 text-center">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4 animate-[fadeIn_0.3s_ease-out]">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 max-w-md w-full max-h-[90dvh] overflow-y-auto">
+            <div className="p-5 sm:p-6 text-center">
               <div className="w-20 h-20 bg-blue-50 dark:bg-blue-900/20 rounded-full flex items-center justify-center mx-auto mb-6">
                 <FaDatabase className="w-10 h-10 text-blue-600 dark:text-blue-400 animate-float" />
               </div>
@@ -1953,9 +2263,9 @@ export default function Settings() {
 
       {/* Delete Account Modal */}
       {showPasswordModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-60 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-[fadeIn_0.3s_ease-out]">
-          <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-xl max-w-md w-full ${animationClasses.scaleIn}`}>
-            <div className="p-6">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4 animate-[fadeIn_0.3s_ease-out]">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 max-w-md w-full max-h-[90dvh] overflow-y-auto">
+            <div className="p-5 sm:p-6">
               <h3 className="text-xl font-bold text-gray-800 dark:text-white mb-4">Confirm Account Deletion</h3>
               <p className="mb-4 text-gray-600 dark:text-gray-400">Enter your password. After verification, we will email you an OTP to complete deletion.</p>
               <form onSubmit={async e => { e.preventDefault(); if (!deleteOtpSent && !deleteReasonOpen) { await handleConfirmDelete(); } else if (!deleteOtpSent && deleteReasonOpen) { await handleContinueAfterReason(); } else { await handleFinalDeleteWithOtp(); } }}>
@@ -2062,9 +2372,9 @@ export default function Settings() {
 
       {/* Transfer and Delete Modal */}
       {showTransferPasswordModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-60 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-[fadeIn_0.3s_ease-out]">
-          <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-xl max-w-md w-full ${animationClasses.scaleIn}`}>
-            <div className="p-6">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4 animate-[fadeIn_0.3s_ease-out]">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 max-w-md w-full max-h-[90dvh] overflow-y-auto">
+            <div className="p-5 sm:p-6">
               <h3 className="text-xl font-bold text-gray-800 dark:text-white mb-4">Confirm Account Deletion</h3>
               <p className="mb-4 text-gray-600 dark:text-gray-400">Please enter your password to confirm account deletion after transferring default admin rights. This action cannot be undone.</p>
               <form onSubmit={async e => { e.preventDefault(); if (!transferOtpSent) { await handleConfirmTransferAndDelete(); } else { await handleFinalTransferDeleteWithOtp(); } }}>
@@ -2095,7 +2405,7 @@ export default function Settings() {
                     </div>
                   </div>
                 )}
-                <div className="flex justify-end space-x-3">
+                <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 sm:gap-3 mt-5">
                   <button
                     type="button"
                     onClick={() => {
@@ -2113,11 +2423,11 @@ export default function Settings() {
                       setTransferResendTimer(0);
                       setTransferDeletePasswordAttempts(0);
                     }}
-                    className="bg-gray-500 text-white px-4 py-2 rounded-lg hover:bg-gray-600 transition-colors dark:bg-gray-600 dark:hover:bg-gray-700"
+                    className="bg-gray-500 text-white px-4 py-2.5 rounded-xl hover:bg-gray-600 transition-colors dark:bg-gray-600 dark:hover:bg-gray-700 text-sm font-medium"
                   >Cancel</button>
                   <button
                     type="submit"
-                    className="bg-red-500 text-white px-4 py-2 rounded-lg hover:bg-red-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="bg-red-500 text-white px-4 py-2.5 rounded-xl hover:bg-red-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm font-semibold flex items-center justify-center"
                     disabled={transferLoading || transferDeleteResending || transferDeleteDeleting}
                   >
                     {transferDeleteDeleting ? (
@@ -2136,9 +2446,9 @@ export default function Settings() {
 
       {/* Transfer Rights Modal */}
       {showTransferModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-60 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-[fadeIn_0.3s_ease-out]">
-          <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-xl max-w-md w-full max-h-[80vh] overflow-y-auto ${animationClasses.scaleIn}`}>
-            <div className="p-6">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4 animate-[fadeIn_0.3s_ease-out]">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 max-w-md w-full max-h-[90dvh] overflow-y-auto">
+            <div className="p-5 sm:p-6">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-xl font-bold text-gray-800 dark:text-white">Transfer Root Admin Rights</h3>
                 <button
@@ -2263,9 +2573,9 @@ export default function Settings() {
 
       {/* Export Selection Modal */}
       {showExportSelectionModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-60 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-[fadeIn_0.3s_ease-out]">
-          <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-xl max-w-lg w-full ${animationClasses.scaleIn} max-h-[85vh] flex flex-col`}>
-            <div className="p-6 pb-4 border-b border-gray-100 dark:border-gray-700">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4 animate-[fadeIn_0.3s_ease-out]">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 max-w-lg w-full max-h-[90dvh] flex flex-col">
+            <div className="p-4 sm:p-6 pb-3 sm:pb-4 border-b border-gray-100 dark:border-gray-700">
               <h3 className="text-xl font-bold text-gray-800 dark:text-white mb-2">Select Data to Export</h3>
               <p className="text-sm text-gray-600 dark:text-gray-400">Choose the data you want to include in your export file.</p>
 
@@ -2349,9 +2659,9 @@ export default function Settings() {
 
       {/* Export Data Password Modal */}
       {showExportPasswordModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-60 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-[fadeIn_0.3s_ease-out]">
-          <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-xl max-w-md w-full ${animationClasses.scaleIn}`}>
-            <div className="p-6">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4 animate-[fadeIn_0.3s_ease-out]">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 max-w-md w-full max-h-[90dvh] overflow-y-auto">
+            <div className="p-5 sm:p-6">
               <h3 className="text-xl font-bold text-gray-800 dark:text-white mb-4">Confirm Password</h3>
               <p className="mb-4 text-gray-600 dark:text-gray-400">For security, please confirm your password to download your data.</p>
               <form onSubmit={(e) => { e.preventDefault(); handleVerifyExportPassword(); }}>
@@ -2416,9 +2726,9 @@ export default function Settings() {
 
       {/* Export Password Forgot Password Signout Confirmation Modal */}
       {showExportSignoutModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-60 backdrop-blur-sm flex items-center justify-center z-[60] p-4 animate-[fadeIn_0.3s_ease-out]">
-          <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-xl max-w-md w-full ${animationClasses.scaleIn}`}>
-            <div className="p-6">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[60] p-3 sm:p-4 animate-[fadeIn_0.3s_ease-out]">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 max-w-md w-full max-h-[90dvh] overflow-y-auto">
+            <div className="p-5 sm:p-6">
               <h3 className="text-xl font-bold text-gray-800 dark:text-white mb-4">Sign Out Required</h3>
               <p className="mb-4 text-gray-600 dark:text-gray-400">To reset your password, you need to sign out first. You will be redirected to the forgot password page.</p>
               <div className="flex flex-col sm:flex-row justify-end gap-3 mt-6">
@@ -2456,8 +2766,8 @@ export default function Settings() {
       {/* Visibility Info Modal */}
       {
         showVisibilityInfoModal && (
-          <div className="fixed inset-0 bg-black bg-opacity-60 backdrop-blur-sm flex items-center justify-center z-[70] p-4 animate-[fadeIn_0.3s_ease-out]">
-            <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-xl max-w-md w-full ${animationClasses.scaleIn} overflow-hidden`}>
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[70] p-3 sm:p-4 animate-[fadeIn_0.3s_ease-out]">
+            <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 max-w-md w-full max-h-[90dvh] overflow-y-auto">
               {/* Header */}
               <div className="bg-gradient-to-r from-blue-500 to-purple-600 p-4 flex justify-between items-center text-white">
                 <h3 className="text-lg font-bold flex items-center gap-2">
@@ -2521,9 +2831,9 @@ export default function Settings() {
       }
       {/* Export Info Modal */}
       {showExportInfoModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-60 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-[fadeIn_0.3s_ease-out]">
-          <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-xl max-w-md w-full ${animationClasses.scaleIn}`}>
-            <div className="p-6">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4 animate-[fadeIn_0.3s_ease-out]">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 max-w-md w-full max-h-[90dvh] overflow-y-auto">
+            <div className="p-5 sm:p-6">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-xl font-bold text-gray-800 dark:text-white flex items-center">
                   <FaFileDownload className="mr-2 text-green-500" />
