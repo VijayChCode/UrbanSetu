@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useSelector } from 'react-redux';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { FaShieldAlt, FaCheckCircle, FaTimesCircle, FaClock, FaFileUpload, FaSearch, FaHome } from 'react-icons/fa';
+import { FaShieldAlt, FaCheckCircle, FaFileUpload, FaSearch, FaHome } from 'react-icons/fa';
 import { usePageTitle } from '../hooks/usePageTitle';
 import VerificationForm from '../components/verification/VerificationForm';
 import VerificationStatus from '../components/verification/VerificationStatus';
@@ -10,6 +10,7 @@ import UserPropertyVerificationSkeleton from '../components/skeletons/UserProper
 import { authenticatedFetch } from '../utils/auth';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
+const FALLBACK_BATCH_SIZE = 6;
 
 const STATUS_COLORS = {
   pending: 'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-300 border-yellow-200 dark:border-yellow-700',
@@ -35,6 +36,7 @@ export default function PropertyVerification() {
   const [myListings, setMyListings] = useState([]);
   const [verifications, setVerifications] = useState({});
   const [loading, setLoading] = useState(true);
+  const [verificationsReady, setVerificationsReady] = useState(false);
   const [selectedListing, setSelectedListing] = useState(null);
   const [showVerificationForm, setShowVerificationForm] = useState(false);
   const [showVerificationStatus, setShowVerificationStatus] = useState(false);
@@ -43,6 +45,101 @@ export default function PropertyVerification() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [activeTab, setActiveTab] = useState('rent');
 
+  const handledDeepLinkRef = useRef(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const fetchVerificationStatus = useCallback(async (listingId) => {
+    try {
+      const res = await authenticatedFetch(`${API_BASE_URL}/api/rental/verification/${listingId}`);
+      const data = await res.json();
+      if (res.ok && data.success) {
+        const verification = data.verification || null;
+        if (mountedRef.current && verification) {
+          setVerifications((prev) => ({
+            ...prev,
+            [listingId]: verification
+          }));
+        }
+        return verification;
+      }
+      return null;
+    } catch (error) {
+      console.error('Error fetching verification status:', error);
+      return null;
+    }
+  }, []);
+
+  const fetchVerificationsFallbackBatched = useCallback(async (listings) => {
+    const map = {};
+    for (let i = 0; i < listings.length; i += FALLBACK_BATCH_SIZE) {
+      const chunk = listings.slice(i, i + FALLBACK_BATCH_SIZE);
+      const results = await Promise.allSettled(
+        chunk.map((item) =>
+          authenticatedFetch(`${API_BASE_URL}/api/rental/verification/${item._id}`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => ({ id: item._id, verification: d?.success ? d.verification : null }))
+        )
+      );
+      for (const result of results) {
+        if (result.status === 'fulfilled' && result.value?.verification) {
+          map[result.value.id] = result.value.verification;
+        }
+      }
+    }
+    return map;
+  }, []);
+
+  const fetchMyListings = useCallback(async ({ background = false } = {}) => {
+    try {
+      if (!background) {
+        setLoading(true);
+        setVerificationsReady(false);
+      }
+
+      // Fetch user listings and all verification statuses in parallel (eliminates N+1 waterfall)
+      const [listingsRes, verificationsRes] = await Promise.all([
+        authenticatedFetch(`${API_BASE_URL}/api/listing/user`),
+        authenticatedFetch(`${API_BASE_URL}/api/rental/verification/my`).catch(() => null)
+      ]);
+
+      const listingsData = await listingsRes.json();
+      if (!mountedRef.current) return;
+
+      if (listingsRes.ok && Array.isArray(listingsData)) {
+        setMyListings(listingsData);
+
+        if (verificationsRes && verificationsRes.ok) {
+          const verificationsData = await verificationsRes.json();
+          if (mountedRef.current && verificationsData?.success && verificationsData.verifications) {
+            setVerifications(verificationsData.verifications);
+          }
+        } else {
+          // Graceful fallback if batch endpoint isn't deployed yet: fetch in parallel batches instead of sequentially
+          const fallbackMap = await fetchVerificationsFallbackBatched(listingsData);
+          if (mountedRef.current) {
+            setVerifications((prev) => ({ ...prev, ...fallbackMap }));
+          }
+        }
+      } else {
+        toast.error('Failed to fetch listings');
+      }
+    } catch (error) {
+      console.error('Error fetching listings:', error);
+      toast.error('Failed to load listings');
+    } finally {
+      if (mountedRef.current) {
+        setVerificationsReady(true);
+        setLoading(false);
+      }
+    }
+  }, [fetchVerificationsFallbackBatched]);
 
   useEffect(() => {
     if (!currentUser) {
@@ -50,7 +147,7 @@ export default function PropertyVerification() {
       return;
     }
     fetchMyListings();
-  }, [currentUser?._id]);
+  }, [currentUser?._id, navigate, fetchMyListings]);
 
   // Prevent body scroll when modal is open
   useEffect(() => {
@@ -64,98 +161,129 @@ export default function PropertyVerification() {
     };
   }, [showVerificationForm, showVerificationStatus]);
 
-  // Handle URL parameters
+  // Fast-path deep link when navigated with router state (e.g. from MyListings or Listing)
+  useEffect(() => {
+    if (!currentUser) return;
+    const searchParams = new URLSearchParams(location.search);
+    const listingIdParam = searchParams.get('listingId');
+
+    if (!listingIdParam) {
+      handledDeepLinkRef.current = null;
+      return;
+    }
+
+    if (handledDeepLinkRef.current === listingIdParam) return;
+
+    const stateListing = location.state?.listing;
+    const matchesState =
+      stateListing &&
+      (stateListing._id === listingIdParam || stateListing._id?.toString() === listingIdParam);
+
+    if (!matchesState) return;
+
+    let cancelled = false;
+    let opened = false;
+    handledDeepLinkRef.current = listingIdParam;
+    if (stateListing.type === 'rent' || stateListing.type === 'sale') {
+      setActiveTab(stateListing.type);
+    }
+
+    (async () => {
+      const verification = await fetchVerificationStatus(listingIdParam);
+      if (cancelled || !mountedRef.current) return;
+      opened = true;
+      setSelectedListing(stateListing);
+      if (verification) {
+        setSelectedVerification(verification);
+        setShowVerificationStatus(true);
+        setShowVerificationForm(false);
+      } else {
+        setSelectedVerification(null);
+        setShowVerificationForm(true);
+        setShowVerificationStatus(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (!opened && handledDeepLinkRef.current === listingIdParam) {
+        handledDeepLinkRef.current = null;
+      }
+    };
+  }, [currentUser, location.search, location.state, fetchVerificationStatus]);
+
+  // Handle URL parameters once listings + verifications are ready (direct URL / refresh)
   useEffect(() => {
     const searchParams = new URLSearchParams(location.search);
     const listingIdParam = searchParams.get('listingId');
 
-    if (listingIdParam && myListings.length > 0) {
-      const listing = myListings.find(l => l._id === listingIdParam || l._id?.toString() === listingIdParam);
-      if (listing) {
-        const verification = verifications[listing._id];
-        if (verification) {
-          // If verification exists, show status modal
-          setSelectedVerification(verification);
-          setSelectedListing(listing);
-          setShowVerificationStatus(true);
-          // Update URL to keep modal state
-          const newUrl = `/user/property-verification?listingId=${listingIdParam}`;
-          window.history.replaceState({}, '', newUrl);
-        } else {
-          // If no verification, show form modal
-          setSelectedListing(listing);
-          setShowVerificationForm(true);
-          // Update URL to keep modal state
-          const newUrl = `/user/property-verification?listingId=${listingIdParam}`;
-          window.history.replaceState({}, '', newUrl);
-        }
-      }
+    if (!listingIdParam) {
+      handledDeepLinkRef.current = null;
+      return;
     }
-  }, [location.search, myListings, verifications]);
 
-  const fetchMyListings = async () => {
-    try {
-      setLoading(true);
-      // Fetch user's own listings (like MyListings page)
-      const res = await authenticatedFetch(`${API_BASE_URL}/api/listing/user`);
+    if (handledDeepLinkRef.current === listingIdParam) return;
+    if (!verificationsReady || myListings.length === 0) return;
 
-      const data = await res.json();
-      if (res.ok && Array.isArray(data)) {
-        // Show all properties (both sale and rent)
-        setMyListings(data);
+    const listing = myListings.find(
+      (l) => l._id === listingIdParam || l._id?.toString() === listingIdParam
+    );
+    if (!listing) return;
 
-        // Fetch verification status for each listing
-        for (const listing of data) {
-          await fetchVerificationStatus(listing._id);
-        }
-      } else {
-        toast.error('Failed to fetch listings');
-      }
-    } catch (error) {
-      console.error('Error fetching listings:', error);
-      toast.error('Failed to load listings');
-    } finally {
-      setLoading(false);
+    handledDeepLinkRef.current = listingIdParam;
+    if (listing.type === 'rent' || listing.type === 'sale') {
+      setActiveTab(listing.type);
     }
-  };
 
-  const fetchVerificationStatus = async (listingId) => {
-    try {
-      const res = await authenticatedFetch(`${API_BASE_URL}/api/rental/verification/${listingId}`);
-
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setVerifications(prev => ({
-          ...prev,
-          [listingId]: data.verification
-        }));
-      }
-    } catch (error) {
-      console.error('Error fetching verification status:', error);
+    const verification = verifications[listing._id];
+    setSelectedListing(listing);
+    if (verification) {
+      setSelectedVerification(verification);
+      setShowVerificationStatus(true);
+      setShowVerificationForm(false);
+    } else {
+      setSelectedVerification(null);
+      setShowVerificationForm(true);
+      setShowVerificationStatus(false);
     }
-  };
+  }, [location.search, myListings, verifications, verificationsReady]);
+
+  const closeVerificationModal = useCallback(() => {
+    setShowVerificationForm(false);
+    setShowVerificationStatus(false);
+    setSelectedVerification(null);
+    setSelectedListing(null);
+    const searchParams = new URLSearchParams(location.search);
+    if (searchParams.has('listingId')) {
+      navigate('/user/property-verification', { replace: true });
+    }
+  }, [location.search, navigate]);
 
   const handleRequestVerification = (listing) => {
+    handledDeepLinkRef.current = listing._id;
     setSelectedListing(listing);
+    setSelectedVerification(null);
+    setShowVerificationStatus(false);
     setShowVerificationForm(true);
-    // Update URL to reflect modal state
-    const newUrl = `/user/property-verification?listingId=${listing._id}`;
-    window.history.pushState({}, '', newUrl);
+    navigate(`/user/property-verification?listingId=${listing._id}`);
   };
 
   const handleViewVerification = async (listing) => {
     const verification = verifications[listing._id];
     if (verification) {
+      handledDeepLinkRef.current = listing._id;
       setSelectedVerification(verification);
       setSelectedListing(listing);
+      setShowVerificationForm(false);
       setShowVerificationStatus(true);
     } else {
-      // Fetch fresh verification status
-      await fetchVerificationStatus(listing._id);
-      const updatedVerification = verifications[listing._id];
-      if (updatedVerification) {
-        setSelectedVerification(updatedVerification);
+      // Fetch fresh verification status and use returned object (avoids stale closure)
+      const fetched = await fetchVerificationStatus(listing._id);
+      if (fetched) {
+        handledDeepLinkRef.current = listing._id;
+        setSelectedVerification(fetched);
         setSelectedListing(listing);
+        setShowVerificationForm(false);
         setShowVerificationStatus(true);
       } else {
         toast.info('No verification request found. Please create one first.');
@@ -164,9 +292,8 @@ export default function PropertyVerification() {
   };
 
   const handleVerificationCreated = () => {
-    setShowVerificationForm(false);
-    setSelectedListing(null);
-    fetchMyListings();
+    closeVerificationModal();
+    fetchMyListings({ background: true });
     toast.success('Verification request submitted successfully');
   };
 
@@ -174,7 +301,7 @@ export default function PropertyVerification() {
     if (selectedListing) {
       fetchVerificationStatus(selectedListing._id);
     }
-    fetchMyListings();
+    fetchMyListings({ background: true });
   };
 
   const filteredListings = myListings.filter(listing => {
@@ -206,8 +333,75 @@ export default function PropertyVerification() {
     return true;
   });
 
+  const modalContent = (
+    <>
+      {/* Verification Form Modal */}
+      {showVerificationForm && selectedListing && (
+        <div
+          className="fixed inset-0 z-50 overflow-y-auto bg-black bg-opacity-50"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              closeVerificationModal();
+            }
+          }}
+        >
+          <div className="flex min-h-full items-center justify-center p-4">
+            <div
+              className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-3xl w-full relative"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="p-6">
+                <VerificationForm
+                  listing={selectedListing}
+                  onSuccess={handleVerificationCreated}
+                  onCancel={closeVerificationModal}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Verification Status Modal */}
+      {showVerificationStatus && selectedListing && selectedVerification && (
+        <div
+          className="fixed inset-0 z-50 overflow-y-auto bg-black bg-opacity-50"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              closeVerificationModal();
+            }
+          }}
+        >
+          <div className="flex min-h-full items-center justify-center p-4">
+            <div
+              className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-4xl w-full relative"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="p-6">
+                <VerificationStatus
+                  verification={selectedVerification}
+                  listing={selectedListing}
+                  currentUser={currentUser}
+                  onUpdate={handleVerificationUpdated}
+                  STATUS_COLORS={STATUS_COLORS}
+                  STATUS_LABELS={STATUS_LABELS}
+                  onClose={closeVerificationModal}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+
   if (loading) {
-    return <UserPropertyVerificationSkeleton />;
+    return (
+      <>
+        <UserPropertyVerificationSkeleton />
+        {modalContent}
+      </>
+    );
   }
 
   return (
@@ -365,81 +559,7 @@ export default function PropertyVerification() {
           </div>
         )}
 
-        {/* Verification Form Modal */}
-        {showVerificationForm && selectedListing && (
-          <div
-            className="fixed inset-0 z-50 overflow-y-auto bg-black bg-opacity-50"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) {
-                setShowVerificationForm(false);
-                setSelectedListing(null);
-                // Update URL to remove listingId param
-                window.history.pushState({}, '', '/user/property-verification');
-              }
-            }}
-          >
-            <div className="flex min-h-full items-center justify-center p-4">
-              <div
-                className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-3xl w-full relative"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="p-6">
-                  <VerificationForm
-                    listing={selectedListing}
-                    onSuccess={handleVerificationCreated}
-                    onCancel={() => {
-                      setShowVerificationForm(false);
-                      setSelectedListing(null);
-                      // Update URL to remove listingId param
-                      window.history.pushState({}, '', '/user/property-verification');
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Verification Status Modal */}
-        {showVerificationStatus && selectedListing && selectedVerification && (
-          <div
-            className="fixed inset-0 z-50 overflow-y-auto bg-black bg-opacity-50"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) {
-                setShowVerificationStatus(false);
-                setSelectedVerification(null);
-                setSelectedListing(null);
-                // Update URL to remove listingId param
-                window.history.pushState({}, '', '/user/property-verification');
-              }
-            }}
-          >
-            <div className="flex min-h-full items-center justify-center p-4">
-              <div
-                className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-4xl w-full relative"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="p-6">
-                  <VerificationStatus
-                    verification={selectedVerification}
-                    listing={selectedListing}
-                    currentUser={currentUser}
-                    onUpdate={handleVerificationUpdated}
-                    STATUS_COLORS={STATUS_COLORS}
-                    STATUS_LABELS={STATUS_LABELS}
-                    onClose={() => {
-                      setShowVerificationStatus(false);
-                      setSelectedVerification(null);
-                      setSelectedListing(null);
-                      // Update URL to remove listingId param
-                      window.history.pushState({}, '', '/user/property-verification');
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
+        {modalContent}
       </div>
     </div>
   );

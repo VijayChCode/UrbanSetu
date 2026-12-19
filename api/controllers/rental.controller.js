@@ -2537,20 +2537,69 @@ export const requestVerification = async (req, res, next) => {
   }
 };
 
+// Get All Verifications for Current User's Listings (Batch - avoids N+1 waterfall)
+export const getMyVerifications = async (req, res, next) => {
+  try {
+    const user = req.user;
+    const isSuperAdmin = user?.role === 'rootadmin' || user?.isDefaultAdmin;
+
+    let query = {};
+    if (!isSuperAdmin) {
+      const userId = user._id;
+      const userIdStr = user._id.toString();
+      const ownedListings = await Listing.find({
+        $or: [
+          { userRef: userId },
+          { userRef: userIdStr }
+        ]
+      }).select('_id').lean();
+
+      const ownedIds = ownedListings.map((l) => l._id);
+      if (ownedIds.length === 0) {
+        return res.json({ success: true, verifications: {} });
+      }
+      query = { listingId: { $in: ownedIds } };
+    }
+
+    const docs = await PropertyVerification.find(query)
+      .populate('listingId', 'name address')
+      .populate('landlordId', 'username email')
+      .populate('documents.ownershipProof.verifiedBy', 'username')
+      .populate('documents.identityProof.verifiedBy', 'username')
+      .populate('documents.addressProof.verifiedBy', 'username')
+      .populate('physicalInspection.inspector', 'username')
+      .lean();
+
+    const verificationsMap = {};
+    for (const doc of docs) {
+      const key = doc.listingId?._id?.toString() || doc.listingId?.toString();
+      if (key) {
+        verificationsMap[key] = doc;
+      }
+    }
+
+    res.json({
+      success: true,
+      verifications: verificationsMap
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // Get Verification Status
 export const getVerificationStatus = async (req, res, next) => {
   try {
     const { listingId } = req.params;
-    const userId = req.user.id;
+    const userId = req.user.id || req.user._id?.toString();
 
-    const listing = await Listing.findById(listingId);
+    const listing = await Listing.findById(listingId).select('userRef').lean();
     if (!listing) {
       return res.status(404).json({ message: "Listing not found." });
     }
 
-    // Verify user has access (owner or admin)
-    const user = await User.findById(userId);
-    const isAdmin = user?.role === 'admin' || user?.role === 'rootadmin';
+    // Reuse req.user populated by verifyToken (avoid redundant User.findById)
+    const isAdmin = req.user?.role === 'admin' || req.user?.role === 'rootadmin';
 
     if (listing.userRef.toString() !== userId && !isAdmin) {
       return res.status(403).json({ message: "Unauthorized." });
@@ -2562,7 +2611,8 @@ export const getVerificationStatus = async (req, res, next) => {
       .populate('documents.ownershipProof.verifiedBy', 'username')
       .populate('documents.identityProof.verifiedBy', 'username')
       .populate('documents.addressProof.verifiedBy', 'username')
-      .populate('physicalInspection.inspector', 'username');
+      .populate('physicalInspection.inspector', 'username')
+      .lean();
 
     if (!verification) {
       return res.json({

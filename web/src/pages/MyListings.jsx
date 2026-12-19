@@ -409,7 +409,7 @@ export default function MyListings() {
                               <p className="text-xs text-yellow-700 dark:text-yellow-300 transition-colors">Complete verification to make this property visible to buyers</p>
 
                               <button
-                                onClick={() => navigate(`/user/property-verification?listingId=${listing._id}`)}
+                                onClick={() => navigate(`/user/property-verification?listingId=${listing._id}`, { state: { listing } })}
                                 className="mt-2 px-3 py-1.5 bg-yellow-600 text-white rounded text-xs font-semibold hover:bg-yellow-700 transition flex items-center gap-1"
                               >
                                 <FaShieldAlt /> Verify Property

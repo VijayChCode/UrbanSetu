@@ -2728,6 +2728,7 @@ export default function Listing() {
                     ) : (
                       <Link
                         to={`/user/property-verification?listingId=${listing._id}`}
+                        state={{ listing }}
                         className="inline-flex items-center gap-2 px-4 py-2 bg-yellow-600 text-white rounded-lg text-sm font-semibold hover:bg-yellow-700 transition-all transform hover:scale-105 shadow-md"
                       >
                         <FaShieldAlt /> Verify Property Now
@@ -2839,7 +2840,7 @@ export default function Listing() {
                     <button
                       onClick={() => {
                         if (listing.isDeleted) return;
-                        navigate(`/user/property-verification?listingId=${listing._id}`);
+                        navigate(`/user/property-verification?listingId=${listing._id}`, { state: { listing } });
                       }}
                       disabled={listing.isDeleted}
                       className={`px-6 py-2.5 rounded-lg text-sm font-bold transition shadow-lg transform ${
