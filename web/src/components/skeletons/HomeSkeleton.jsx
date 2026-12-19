@@ -109,16 +109,12 @@ const WaveLoader = () => (
 /* ─────────────────── Stat Pill Card Skeleton ─────────────────── */
 const StatCardSkeleton = ({ delay = 0, accentColor = '#f43f5e', label, icon }) => (
   <div
-    className="relative bg-white/60 dark:bg-gray-800/60 backdrop-blur-sm rounded-2xl p-5 border border-gray-200/50 dark:border-gray-700/50 overflow-hidden flex items-center justify-between shadow-sm group hover:shadow-md transition-shadow"
+    className="relative bg-white/80 dark:bg-gray-800/80 backdrop-blur-sm rounded-2xl p-4 border border-gray-200/80 dark:border-gray-700/80 overflow-hidden flex flex-col items-center text-center shadow-sm h-full"
     style={{
-      animation: `hsk-fade-in-up 0.6s ${delay}ms both ease-out`,
+      animation: `hsk-fade-in-up 0.5s ${delay}ms both ease-out`,
     }}
   >
-    <div className="space-y-1.5 flex-1">
-      <Shimmer className="h-6 w-12 rounded-lg" delay={delay + 100} />
-      <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 block">{label}</span>
-    </div>
-    <div className="relative">
+    <div className="relative mb-2.5">
       <div
         className="h-10 w-10 rounded-xl flex items-center justify-center text-lg"
         style={{
@@ -129,14 +125,9 @@ const StatCardSkeleton = ({ delay = 0, accentColor = '#f43f5e', label, icon }) =
       >
         {icon}
       </div>
-      <div
-        className="absolute inset-0 rounded-xl"
-        style={{
-          background: `${accentColor}10`,
-          animation: `hsk-pulse-ring 2s ${delay + 200}ms infinite ease-out`,
-        }}
-      />
     </div>
+    <Shimmer className="h-6 w-12 rounded-lg mb-1" delay={delay + 100} />
+    <span className="text-xs font-medium text-gray-500 dark:text-gray-400 block">{label}</span>
   </div>
 );
 
@@ -349,6 +340,22 @@ export default function HomeSkeleton() {
           </div>
         </div>
 
+        {/* ─── Featured Slider Skeleton ─── */}
+        <div
+          className="rounded-2xl sm:rounded-3xl overflow-hidden shadow-lg bg-gray-200/80 dark:bg-gray-800/80 h-[280px] sm:h-[360px] md:h-[440px] w-full relative mb-10 border border-gray-200/60 dark:border-gray-700/60"
+          style={{ animation: 'hsk-fade-in-up 0.55s 190ms both ease-out' }}
+        >
+          <div className="absolute inset-0 hsk-shimmer" />
+          <div className="absolute bottom-0 left-0 right-0 p-5 sm:p-8 bg-gradient-to-t from-black/35 via-transparent to-transparent">
+            <div className="flex gap-2 mb-3">
+              <div className="h-6 w-20 rounded-full bg-white/25" />
+              <div className="h-6 w-28 rounded-full bg-white/20" />
+            </div>
+            <Shimmer className="h-7 sm:h-9 w-2/3 max-w-md rounded-lg mb-2" delay={240} style={{ opacity: 0.45 }} />
+            <Shimmer className="h-4 w-28 rounded" delay={280} style={{ opacity: 0.35 }} />
+          </div>
+        </div>
+
         {/* ─── Dashboard Walkthrough Card Skeleton ─── */}
         <div 
           className="bg-white/60 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-700/50 rounded-2xl p-6 mb-6 flex flex-col md:flex-row items-center justify-between gap-6 shadow-sm relative overflow-hidden"
@@ -368,12 +375,15 @@ export default function HomeSkeleton() {
           </div>
         </div>
 
-        {/* ─── Dashboard Stats Grid Skeleton ─── */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-10">
-          <StatCardSkeleton label="My Listings" icon="🏠" accentColor="#3b82f6" delay={200} />
-          <StatCardSkeleton label="Watchlist Items" icon="❤️" accentColor="#f43f5e" delay={300} />
-          <StatCardSkeleton label="Saved Enquiries" icon="💬" accentColor="#10b981" delay={400} />
-          <StatCardSkeleton label="Upcoming Appts" icon="📅" accentColor="#8b5cf6" delay={500} />
+        {/* ─── Dashboard Stats Grid Skeleton (5-card layout matching Home.jsx) ─── */}
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4 mb-6">
+          <StatCardSkeleton label="Recently Viewed" icon="👁️" accentColor="#3b82f6" delay={200} />
+          <StatCardSkeleton label="Wishlist" icon="❤️" accentColor="#f43f5e" delay={260} />
+          <StatCardSkeleton label="Watchlist" icon="🔔" accentColor="#f97316" delay={320} />
+          <StatCardSkeleton label="My Listings" icon="🏠" accentColor="#10b981" delay={380} />
+          <div className="col-span-2 md:col-span-2 lg:col-span-1">
+            <StatCardSkeleton label="Upcoming Appts" icon="📅" accentColor="#8b5cf6" delay={440} />
+          </div>
         </div>
 
         {/* ─── Upcoming Appointments Preview Skeleton ─── */}

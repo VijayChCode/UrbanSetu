@@ -1453,13 +1453,6 @@ export default function Profile() {
     fetchLatestUser();
   }, []);
 
-  // Failsafe: if in edit mode and loading, reset loading (must stay above early returns)
-  useEffect(() => {
-    if (isEditing && loading) {
-      setLoading(false);
-    }
-  }, [isEditing, loading]);
-
   // Fallback render if profile data is missing or incomplete
   if (!currentUser || !currentUser.username || !currentUser.email) {
     return <div className="text-center text-red-600 mt-10">Profile data is missing or could not be loaded. Please refresh or sign in again.</div>;
@@ -3208,18 +3201,20 @@ export default function Profile() {
               <input
                 ref={updatePasswordRef}
                 type="password"
-                className="w-full p-3 border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white rounded-xl mb-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full p-3 border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white rounded-xl mb-3 focus:outline-none focus:ring-2 focus:ring-blue-500 placeholder:text-gray-400 dark:placeholder:text-gray-400 disabled:opacity-60 disabled:cursor-not-allowed"
                 placeholder="Enter your password"
                 value={updatePassword}
                 onChange={e => setUpdatePassword(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleConfirmUpdate(); } }}
+                disabled={loading}
+                onKeyDown={e => { if (e.key === 'Enter' && !loading) { e.preventDefault(); handleConfirmUpdate(); } }}
               />
               {updatePasswordError && <div className="text-red-600 dark:text-red-400 text-sm mb-3">{updatePasswordError}</div>}
               <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 sm:gap-3 mt-4">
                 <button
                   type="button"
+                  disabled={loading}
                   onClick={() => { localStorage.removeItem(PROFILE_PASSWORD_ATTEMPT_KEY); setShowUpdatePasswordModal(false); setUpdatePassword(""); setUpdatePasswordError(""); }}
-                  className="bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-600 px-4 py-2.5 rounded-xl hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors text-sm font-medium"
+                  className="bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-600 px-4 py-2.5 rounded-xl hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
                 >Cancel</button>
                 <button
                   type="button"

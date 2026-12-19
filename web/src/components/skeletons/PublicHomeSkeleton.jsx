@@ -246,7 +246,7 @@ export default function PublicHomeSkeleton() {
       <div className="relative z-10">
 
         {/* ─── Hero Section Skeleton ─── */}
-        <div className="relative pt-20 pb-16 lg:pt-32 lg:pb-28 overflow-hidden">
+        <div className="relative pt-10 pb-12 sm:pt-16 sm:pb-16 lg:pt-24 lg:pb-24 overflow-hidden">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative text-center flex flex-col items-center">
 
             {/* ─── Loading Status Banner (replaces theme badge) ─── */}
@@ -345,14 +345,14 @@ export default function PublicHomeSkeleton() {
 
             {/* Title Skeleton with typewriter cursor */}
             <div
-              className="mb-6 flex flex-col items-center gap-3"
+              className="mb-4 sm:mb-6 flex flex-col items-center gap-3"
               style={{ animation: 'phsk-fade-in-up 0.6s 200ms both ease-out' }}
             >
-              <div className="flex items-center gap-3">
-                <Shimmer className="h-12 md:h-16 w-40 md:w-56 rounded-xl" delay={250} />
-                <Shimmer className="h-12 md:h-16 w-48 md:w-72 rounded-xl" delay={300} />
+              <div className="flex items-center gap-2 sm:gap-3">
+                <Shimmer className="h-9 sm:h-12 md:h-16 w-28 sm:w-44 md:w-56 rounded-xl" delay={250} />
+                <Shimmer className="h-9 sm:h-12 md:h-16 w-36 sm:w-52 md:w-72 rounded-xl" delay={300} />
                 <div
-                  className="w-1 h-10 md:h-14 bg-gradient-to-b from-blue-500 to-indigo-500 rounded-full"
+                  className="w-1 h-8 sm:h-10 md:h-14 bg-gradient-to-b from-blue-500 to-indigo-500 rounded-full"
                   style={{ animation: 'phsk-typewriter-blink 1s infinite' }}
                 />
               </div>
@@ -360,19 +360,19 @@ export default function PublicHomeSkeleton() {
 
             {/* Subtitle Lines */}
             <div
-              className="space-y-2 mb-10 w-full max-w-2xl"
+              className="space-y-2 mb-7 sm:mb-10 w-full max-w-2xl px-2"
               style={{ animation: 'phsk-fade-in-up 0.6s 350ms both ease-out' }}
             >
-              <Shimmer className="h-5 w-full max-w-lg mx-auto rounded" delay={400} />
-              <Shimmer className="h-5 w-3/4 max-w-md mx-auto rounded" delay={450} />
+              <Shimmer className="h-4 sm:h-5 w-full max-w-lg mx-auto rounded" delay={400} />
+              <Shimmer className="h-4 sm:h-5 w-3/4 max-w-md mx-auto rounded" delay={450} />
             </div>
 
             {/* CTA Buttons */}
             <div
-              className="flex flex-col sm:flex-row gap-4 justify-center items-center w-full mb-16"
+              className="flex flex-col sm:flex-row gap-3 sm:gap-3.5 justify-center items-center w-full max-w-md sm:max-w-none mb-10 sm:mb-12"
               style={{ animation: 'phsk-fade-in-up 0.6s 500ms both ease-out' }}
             >
-              <div className="w-full sm:w-48 h-14 rounded-xl bg-gradient-to-r from-blue-500/20 to-indigo-500/20 dark:from-blue-500/10 dark:to-indigo-500/10 border border-blue-200/30 dark:border-blue-800/20 relative overflow-hidden">
+              <div className="w-full sm:w-44 h-12 rounded-xl bg-gradient-to-r from-blue-500/20 to-indigo-500/20 dark:from-blue-500/10 dark:to-indigo-500/10 border border-blue-200/30 dark:border-blue-800/20 relative overflow-hidden">
                 <div
                   className="absolute inset-0"
                   style={{
@@ -448,7 +448,7 @@ export default function PublicHomeSkeleton() {
             </div>
 
             {/* Stats Cards */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 max-w-5xl mx-auto w-full">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 max-w-5xl mx-auto w-full">
               <StatCardSkeleton label="Properties" icon="🏠" accentColor="#3b82f6" delay={600} />
               <StatCardSkeleton label="Happy Users" icon="👥" accentColor="#10b981" delay={700} />
               <StatCardSkeleton label="Transactions" icon="📈" accentColor="#8b5cf6" delay={800} />
@@ -458,7 +458,7 @@ export default function PublicHomeSkeleton() {
         </div>
 
         {/* ─── Featured Slider Skeleton ─── */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14">
           <div
             className="flex flex-col items-center mb-8 gap-4 text-center"
             style={{ animation: 'phsk-fade-in-up 0.6s 950ms both ease-out' }}
@@ -479,7 +479,7 @@ export default function PublicHomeSkeleton() {
           </div>
 
           <div
-            className="rounded-3xl overflow-hidden shadow-2xl bg-gray-200 dark:bg-gray-800 h-[400px] md:h-[500px] lg:h-[600px] w-full relative"
+            className="rounded-2xl sm:rounded-3xl overflow-hidden shadow-xl bg-gray-200 dark:bg-gray-800 h-[300px] sm:h-[400px] md:h-[500px] lg:h-[560px] w-full relative"
             style={{ animation: 'phsk-fade-in-up 0.7s 1100ms both ease-out' }}
           >
             {/* Subtle gradient overlay */}
@@ -503,7 +503,7 @@ export default function PublicHomeSkeleton() {
         </div>
 
         {/* ─── Listing Sections Skeleton ─── */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-20 py-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12 sm:space-y-16 py-10 sm:py-14">
 
           {/* Section 1: Exclusive Offers */}
           <section style={{ animation: 'phsk-fade-in-up 0.6s 1300ms both ease-out' }}>
@@ -564,11 +564,11 @@ export default function PublicHomeSkeleton() {
 
           {/* ─── How It Works Skeleton ─── */}
           <section style={{ animation: 'phsk-fade-in-up 0.6s 1750ms both ease-out' }}>
-            <div className="text-center mb-12">
-              <Shimmer className="h-9 w-48 rounded-lg mx-auto mb-3" delay={1800} />
-              <Shimmer className="h-4 w-72 rounded mx-auto" delay={1850} />
+            <div className="text-center mb-8 sm:mb-10">
+              <Shimmer className="h-8 sm:h-9 w-48 rounded-lg mx-auto mb-3" delay={1800} />
+              <Shimmer className="h-4 w-64 sm:w-72 rounded mx-auto" delay={1850} />
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
               <StepCardSkeleton icon="🔍" accentColor="#3b82f6" delay={1900} />
               <StepCardSkeleton icon="❤️" accentColor="#10b981" delay={1980} />
               <StepCardSkeleton icon="📞" accentColor="#8b5cf6" delay={2060} />
@@ -589,7 +589,7 @@ export default function PublicHomeSkeleton() {
               <Shimmer className="h-4 w-80 rounded mx-auto" delay={2100} />
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 relative z-10">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-5 relative z-10">
               {[
                 { icon: '🔍', color: '#3b82f6' },
                 { icon: '🛡️', color: '#10b981' },

@@ -1098,7 +1098,7 @@ export default function Home() {
         <div className="absolute bottom-[-10%] right-[20%] w-96 h-96 bg-yellow-200 dark:bg-yellow-900 rounded-full mix-blend-multiply filter blur-3xl opacity-30 animate-blob" style={{ animationDelay: "6s" }}></div>
       </div>
 
-      <div className="relative z-10">
+      <div className="relative z-10 overflow-x-clip">
 
         {/* Re-engagement Welcome Back Banner */}
         {showWelcomeBackAlert && currentUser && (
@@ -1143,14 +1143,14 @@ export default function Home() {
         )}
 
         {/* Hero Section */}
-        <div className="relative pt-20 pb-16 lg:pt-32 lg:pb-28 overflow-hidden">
+        <div className="relative pt-10 pb-12 sm:pt-16 sm:pb-16 lg:pt-24 lg:pb-24 overflow-hidden">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative text-center">
 
             {/* User Greeting */}
             {currentUser && (
-              <div className="mb-8 animate-fade-in flex justify-center">
+              <div className="mb-5 sm:mb-7 animate-fade-in flex justify-center">
                 <div
-                  className="w-[90%] sm:w-auto max-w-2xl inline-flex flex-col sm:flex-row items-center justify-center gap-2 px-6 py-4 sm:py-3 rounded-2xl sm:rounded-full bg-white/80 dark:bg-gray-800/80 backdrop-blur-lg shadow-lg border border-white/50 dark:border-gray-700 transform transition-all duration-300 hover:scale-105 hover:shadow-xl"
+                  className="w-full sm:w-auto max-w-2xl inline-flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2 px-4 sm:px-6 py-3 rounded-2xl sm:rounded-full bg-white/85 dark:bg-gray-800/85 backdrop-blur-lg shadow-sm border border-gray-200/80 dark:border-gray-700/80 transition-colors"
                 >
                   {(() => {
                     const name = currentUser.firstName || currentUser.username || currentUser.name || currentUser.fullName || 'Friend';
@@ -1219,15 +1219,15 @@ export default function Home() {
               </div>
             )}
 
-            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 text-sm font-semibold mb-6 animate-fade-in border border-blue-100 dark:border-blue-800 shadow-sm">
-              <span className="relative flex h-3 w-3">
+            <div className="inline-flex items-center gap-2 px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-full bg-white/80 dark:bg-gray-800/80 backdrop-blur-md text-blue-600 dark:text-blue-400 text-xs sm:text-sm font-semibold mb-5 sm:mb-6 animate-fade-in border border-blue-200/70 dark:border-blue-800/70 shadow-sm">
+              <span className="relative flex h-2.5 w-2.5 shrink-0">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-3 w-3 bg-blue-500"></span>
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-blue-500"></span>
               </span>
               #1 Real Estate Platform
             </div>
 
-            <h1 className="text-5xl md:text-6xl lg:text-7xl font-extrabold tracking-tight text-gray-900 dark:text-white mb-6 animate-fade-in-delay transition-colors min-h-[3.6em] md:min-h-[1.2em] flex items-center justify-center">
+            <h1 className="text-3xl sm:text-5xl md:text-6xl lg:text-7xl font-extrabold tracking-tight text-gray-900 dark:text-white mb-4 sm:mb-6 animate-fade-in-delay transition-colors min-h-[2.6em] sm:min-h-[2.4em] md:min-h-[1.2em] flex items-center justify-center px-1 leading-tight">
               <Typewriter
                 words={[
                   "Find Your Dream Home",
@@ -1243,46 +1243,46 @@ export default function Home() {
               />
             </h1>
 
-            <p className="mt-4 max-w-2xl mx-auto text-xl text-gray-600 dark:text-gray-300 mb-10 animate-fade-in-delay" style={{ animationDelay: "0.4s" }}>
+            <p className="mt-2 sm:mt-4 max-w-2xl mx-auto text-base sm:text-lg md:text-xl text-gray-600 dark:text-gray-300 mb-7 sm:mb-10 animate-fade-in-delay px-2 leading-relaxed" style={{ animationDelay: "0.4s" }}>
               Discover an exclusive selection of the finest properties.
               <br className="hidden md:block" />
               Smart search, verified listings, and seamless transactions.
             </p>
 
-            <div className="flex flex-col sm:flex-row gap-4 justify-center items-center animate-fade-in-delay" style={{ animationDelay: "0.6s" }}>
+            <div className="flex flex-col sm:flex-row gap-3 sm:gap-3.5 justify-center items-stretch sm:items-center animate-fade-in-delay max-w-md sm:max-w-none mx-auto" style={{ animationDelay: "0.6s" }}>
               <Link
                 to="/search"
-                className="w-full sm:w-auto px-8 py-4 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl font-bold text-lg shadow-lg shadow-blue-500/30 hover:shadow-xl hover:scale-105 transition-all duration-300 flex items-center justify-center gap-2"
+                className="w-full sm:w-auto px-6 sm:px-7 py-3.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl font-semibold text-sm sm:text-base shadow-md shadow-blue-500/25 hover:shadow-lg transition-all duration-200 flex items-center justify-center gap-2 min-h-[48px]"
               >
-                <FaRocket /> Start Exploring
+                <FaRocket className="w-4 h-4" /> Start Exploring
               </Link>
               <Link
                 to="/about"
-                className="w-full sm:w-auto px-8 py-4 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 rounded-xl font-bold text-lg hover:bg-gray-50 dark:hover:bg-gray-700 hover:border-gray-300 transition-all duration-300 flex items-center justify-center gap-2 shadow-sm"
+                className="w-full sm:w-auto px-6 sm:px-7 py-3.5 bg-white dark:bg-gray-800/90 text-gray-700 dark:text-gray-200 border border-gray-200/80 dark:border-gray-700 rounded-xl font-semibold text-sm sm:text-base hover:bg-gray-50 dark:hover:bg-gray-700 transition-all duration-200 flex items-center justify-center gap-2 shadow-sm min-h-[48px]"
               >
-                <FaInfoCircle /> Learn More
+                <FaInfoCircle className="w-4 h-4" /> Learn More
               </Link>
             </div>
 
             {/* Educational & Major Project Highlight Banner */}
-            <div className="mt-12 max-w-5xl mx-auto animate-fade-in-delay" style={{ animationDelay: "0.7s" }}>
+            <div className="mt-8 sm:mt-12 max-w-5xl mx-auto animate-fade-in-delay" style={{ animationDelay: "0.7s" }}>
               <EducationalProjectBanner isUser={true} />
             </div>
 
             {/* Stats Cards */}
-            <div className="mt-14 grid grid-cols-2 lg:grid-cols-4 gap-4 max-w-5xl mx-auto animate-fade-in-delay" style={{ animationDelay: "0.8s" }}>
+            <div className="mt-8 sm:mt-12 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 max-w-5xl mx-auto animate-fade-in-delay" style={{ animationDelay: "0.8s" }}>
               {[
-                { icon: FaHome, label: "Properties", value: stats.properties, color: "text-blue-500", bg: "bg-blue-50 dark:bg-blue-900/30" },
-                { icon: FaUsers, label: "Happy Users", value: stats.users, color: "text-green-500", bg: "bg-green-50 dark:bg-green-900/30" },
-                { icon: FaChartLine, label: "Transactions", value: stats.transactions, color: "text-purple-500", bg: "bg-purple-50 dark:bg-purple-900/30" },
-                { icon: FaStar, label: "Satisfaction", value: `${stats.satisfaction}%`, color: "text-yellow-500", bg: "bg-yellow-50 dark:bg-yellow-900/30" }
+                { icon: FaHome, label: "Properties", value: stats.properties, color: "text-blue-600 dark:text-blue-400", bg: "bg-blue-50 dark:bg-blue-900/30" },
+                { icon: FaUsers, label: "Happy Users", value: stats.users, color: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-50 dark:bg-emerald-900/30" },
+                { icon: FaChartLine, label: "Transactions", value: stats.transactions, color: "text-purple-600 dark:text-purple-400", bg: "bg-purple-50 dark:bg-purple-900/30" },
+                { icon: FaStar, label: "Satisfaction", value: `${stats.satisfaction}%`, color: "text-amber-500 dark:text-amber-400", bg: "bg-amber-50 dark:bg-amber-900/30" }
               ].map((stat, index) => (
-                <div key={index} className="glass-card p-6 rounded-2xl shadow-lg border border-white/50 dark:border-gray-700 hover:transform hover:-translate-y-1 transition-all duration-300">
-                  <div className={`w-12 h-12 ${stat.bg} rounded-xl flex items-center justify-center mx-auto mb-3`}>
-                    <stat.icon className={`text-2xl ${stat.color}`} />
+                <div key={index} className="glass-card p-4 sm:p-6 rounded-2xl shadow-sm border border-gray-200/70 dark:border-gray-700/70 hover:border-blue-300/60 dark:hover:border-blue-700/60 hover:-translate-y-0.5 transition-all duration-200">
+                  <div className={`w-10 h-10 sm:w-12 sm:h-12 ${stat.bg} rounded-xl flex items-center justify-center mx-auto mb-2.5 sm:mb-3`}>
+                    <stat.icon className={`text-lg sm:text-2xl ${stat.color}`} />
                   </div>
-                  <div className="text-2xl font-bold text-gray-900 dark:text-white">{typeof stat.value === 'number' ? stat.value.toLocaleString() + '+' : stat.value}</div>
-                  <div className="text-sm text-gray-500 dark:text-gray-400 font-medium">{stat.label}</div>
+                  <div className="text-xl sm:text-2xl font-extrabold text-gray-900 dark:text-white tabular-nums">{typeof stat.value === 'number' ? stat.value.toLocaleString() + '+' : stat.value}</div>
+                  <div className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 font-medium mt-0.5">{stat.label}</div>
                 </div>
               ))}
             </div>
@@ -1291,25 +1291,25 @@ export default function Home() {
 
         {/* Featured Slider */}
         {allSliderImages.length > 0 && (
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 animate-fade-in">
-            <div className="flex flex-col items-center mb-8 gap-4 text-center">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 animate-fade-in">
+            <div className="flex flex-col items-center mb-6 sm:mb-8 gap-3 sm:gap-4 text-center">
               <div>
-                <h2 className="text-3xl font-bold text-gray-900 dark:text-white mb-2">Featured Properties</h2>
-                <p className="text-gray-600 dark:text-gray-400">Handpicked premium properties just for you</p>
+                <h2 className="text-2xl sm:text-3xl font-extrabold text-gray-900 dark:text-white mb-1.5 tracking-tight">Featured Properties</h2>
+                <p className="text-sm sm:text-base text-gray-600 dark:text-gray-400">Handpicked premium properties just for you</p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap justify-center gap-1.5 sm:gap-2">
                 {allSliderImages.map((_, idx) => (
                   <button
                     key={idx}
                     onClick={() => goToSlide(idx)}
-                    className={`h-2 rounded-full transition-all duration-300 ${currentSlideIndex === idx ? 'w-8 bg-blue-600 dark:bg-blue-500' : 'w-2 bg-gray-300 dark:bg-gray-600 hover:bg-gray-400 dark:hover:bg-gray-500'}`}
+                    className={`h-2 rounded-full transition-all duration-300 ${currentSlideIndex === idx ? 'w-7 sm:w-8 bg-blue-600 dark:bg-blue-500' : 'w-2 bg-gray-300 dark:bg-gray-600 hover:bg-gray-400 dark:hover:bg-gray-500'}`}
                     aria-label={`Go to slide ${idx + 1}`}
                   />
                 ))}
               </div>
             </div>
 
-            <div className="rounded-3xl overflow-hidden shadow-2xl relative group bg-gray-900">
+            <div className="rounded-2xl sm:rounded-3xl overflow-hidden shadow-xl border border-gray-200/50 dark:border-gray-800 relative group bg-gray-900">
               <Swiper
                 key={allSliderImages.map(img => img.listingId).join(',')}
                 ref={swiperRef}
@@ -1320,7 +1320,7 @@ export default function Home() {
                 speed={1000}
                 loop={true}
                 onSlideChange={handleSlideChange}
-                className="h-[400px] md:h-[500px] lg:h-[600px] w-full"
+                className="h-[300px] sm:h-[400px] md:h-[500px] lg:h-[560px] w-full"
               >
                 {allSliderImages.map((image) => (
                   <SwiperSlide key={image.listingId} className="relative">
@@ -1366,7 +1366,7 @@ export default function Home() {
         )}
 
         {/* Categories / Listings Sections */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-20 py-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12 sm:space-y-16 py-10 sm:py-14">
 
           {/* ─── Quick Activity Dashboard (logged-in regular users) ─── */}
           {currentUser && currentUser.role !== 'admin' && currentUser.role !== 'rootadmin' && (
@@ -1420,71 +1420,71 @@ export default function Home() {
                 {/* Recently Viewed */}
                 <Link
                   to={`${linkPrefix}/search`}
-                  className={`bg-white dark:bg-gray-800 rounded-xl shadow-lg p-3 sm:p-4 text-center group hover:shadow-2xl transition-all duration-500 hover:scale-105 hover:-translate-y-2 ${isVisible ? animationClasses.scaleIn + ' animation-delay-450' : 'opacity-0 scale-95'}`}
+                  className="bg-white dark:bg-gray-800/90 border border-gray-200/80 dark:border-gray-700/80 rounded-2xl shadow-sm p-4 text-center group hover:border-blue-300/80 dark:hover:border-blue-700/60 hover:-translate-y-0.5 transition-all duration-200"
                 >
-                  <div className={`bg-blue-100 dark:bg-blue-900 w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center mx-auto mb-2 sm:mb-3 group-hover:bg-blue-200 dark:group-hover:bg-blue-800 transition-all duration-300 ${animationClasses.float} group-hover:scale-110`}>
-                    <FaEye className="w-5 h-5 text-blue-600 dark:text-blue-400 group-hover:text-blue-700 transition-colors duration-300" />
+                  <div className="bg-blue-50 dark:bg-blue-900/35 w-10 h-10 rounded-xl flex items-center justify-center mx-auto mb-2.5 text-blue-600 dark:text-blue-400">
+                    <FaEye className="w-4 h-4" />
                   </div>
-                  <h3 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors duration-300">
-                    {statsAnimated ? <AnimatedCounter end={recentlyViewed.length} delay={500} /> : recentlyViewed.length}
+                  <h3 className="text-xl sm:text-2xl font-extrabold text-gray-900 dark:text-white tabular-nums">
+                    {statsAnimated ? <AnimatedCounter end={recentlyViewed.length} delay={300} /> : recentlyViewed.length}
                   </h3>
-                  <p className="text-[10px] sm:text-sm text-gray-600 dark:text-gray-400 group-hover:text-blue-500 transition-colors duration-300">Recently Viewed</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 font-medium mt-0.5">Recently Viewed</p>
                 </Link>
 
                 {/* Wishlist */}
                 <Link
                   to={`${linkPrefix}/wishlist`}
-                  className={`bg-white dark:bg-gray-800 rounded-xl shadow-lg p-3 sm:p-4 text-center group hover:shadow-2xl transition-all duration-500 hover:scale-105 hover:-translate-y-2 ${isVisible ? animationClasses.scaleIn + ' animation-delay-600' : 'opacity-0 scale-95'}`}
+                  className="bg-white dark:bg-gray-800/90 border border-gray-200/80 dark:border-gray-700/80 rounded-2xl shadow-sm p-4 text-center group hover:border-rose-300/80 dark:hover:border-rose-700/60 hover:-translate-y-0.5 transition-all duration-200"
                 >
-                  <div className={`bg-red-100 dark:bg-red-900 w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center mx-auto mb-2 sm:mb-3 group-hover:bg-red-200 dark:group-hover:bg-red-800 transition-all duration-300 ${animationClasses.heartbeat} group-hover:scale-110`}>
-                    <FaHeart className="w-5 h-5 text-red-600 dark:text-red-400 group-hover:text-red-700 transition-colors duration-300" />
+                  <div className="bg-rose-50 dark:bg-rose-900/35 w-10 h-10 rounded-xl flex items-center justify-center mx-auto mb-2.5 text-rose-600 dark:text-rose-400">
+                    <FaHeart className="w-4 h-4" />
                   </div>
-                  <h3 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white group-hover:text-red-600 dark:group-hover:text-red-400 transition-colors duration-300">
-                    {statsAnimated ? <AnimatedCounter end={wishlistItems.length} delay={650} /> : wishlistItems.length}
+                  <h3 className="text-xl sm:text-2xl font-extrabold text-gray-900 dark:text-white tabular-nums">
+                    {statsAnimated ? <AnimatedCounter end={wishlistItems.length} delay={400} /> : wishlistItems.length}
                   </h3>
-                  <p className="text-[10px] sm:text-sm text-gray-600 dark:text-gray-400 group-hover:text-red-500 transition-colors duration-300">Wishlist</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 font-medium mt-0.5">Wishlist</p>
                 </Link>
 
                 {/* Watchlist */}
                 <Link
                   to={`${linkPrefix}/watchlist`}
-                  className={`bg-white dark:bg-gray-800 rounded-xl shadow-lg p-3 sm:p-4 text-center group hover:shadow-2xl transition-all duration-500 hover:scale-105 hover:-translate-y-2 ${isVisible ? animationClasses.scaleIn + ' animation-delay-750' : 'opacity-0 scale-95'}`}
+                  className="bg-white dark:bg-gray-800/90 border border-gray-200/80 dark:border-gray-700/80 rounded-2xl shadow-sm p-4 text-center group hover:border-orange-300/80 dark:hover:border-orange-700/60 hover:-translate-y-0.5 transition-all duration-200"
                 >
-                  <div className={`bg-orange-100 dark:bg-orange-900 w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center mx-auto mb-2 sm:mb-3 group-hover:bg-orange-200 dark:group-hover:bg-orange-800 transition-all duration-300 ${animationClasses.float} group-hover:scale-110`}>
-                    <FaBell className="w-5 h-5 text-orange-600 dark:text-orange-400 group-hover:text-orange-700 transition-colors duration-300" />
+                  <div className="bg-orange-50 dark:bg-orange-900/35 w-10 h-10 rounded-xl flex items-center justify-center mx-auto mb-2.5 text-orange-600 dark:text-orange-400">
+                    <FaBell className="w-4 h-4" />
                   </div>
-                  <h3 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white group-hover:text-orange-600 dark:group-hover:text-orange-400 transition-colors duration-300">
-                    {statsAnimated ? <AnimatedCounter end={watchlistItems.length} delay={800} /> : watchlistItems.length}
+                  <h3 className="text-xl sm:text-2xl font-extrabold text-gray-900 dark:text-white tabular-nums">
+                    {statsAnimated ? <AnimatedCounter end={watchlistItems.length} delay={500} /> : watchlistItems.length}
                   </h3>
-                  <p className="text-[10px] sm:text-sm text-gray-600 dark:text-gray-400 group-hover:text-orange-500 transition-colors duration-300">Watchlist</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 font-medium mt-0.5">Watchlist</p>
                 </Link>
 
                 {/* My Listings */}
                 <Link
                   to={`${linkPrefix}/my-listings`}
-                  className={`bg-white dark:bg-gray-800 rounded-xl shadow-lg p-3 sm:p-4 text-center group hover:shadow-2xl transition-all duration-500 hover:scale-105 hover:-translate-y-2 ${isVisible ? animationClasses.scaleIn + ' animation-delay-800' : 'opacity-0 scale-95'}`}
+                  className="bg-white dark:bg-gray-800/90 border border-gray-200/80 dark:border-gray-700/80 rounded-2xl shadow-sm p-4 text-center group hover:border-emerald-300/80 dark:hover:border-emerald-700/60 hover:-translate-y-0.5 transition-all duration-200"
                 >
-                  <div className={`bg-green-100 dark:bg-green-900 w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center mx-auto mb-2 sm:mb-3 group-hover:bg-green-200 dark:group-hover:bg-green-800 transition-all duration-300 ${animationClasses.float} group-hover:scale-110`}>
-                    <FaListAlt className="w-5 h-5 text-green-600 dark:text-green-400 group-hover:text-green-700 transition-colors duration-300" />
+                  <div className="bg-emerald-50 dark:bg-emerald-900/35 w-10 h-10 rounded-xl flex items-center justify-center mx-auto mb-2.5 text-emerald-600 dark:text-emerald-400">
+                    <FaListAlt className="w-4 h-4" />
                   </div>
-                  <h3 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white group-hover:text-green-600 dark:group-hover:text-green-400 transition-colors duration-300">
-                    {statsAnimated ? <AnimatedCounter end={myListingsCount} delay={900} /> : myListingsCount}
+                  <h3 className="text-xl sm:text-2xl font-extrabold text-gray-900 dark:text-white tabular-nums">
+                    {statsAnimated ? <AnimatedCounter end={myListingsCount} delay={600} /> : myListingsCount}
                   </h3>
-                  <p className="text-[10px] sm:text-sm text-gray-600 dark:text-gray-400 group-hover:text-green-500 transition-colors duration-300">My Listings</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 font-medium mt-0.5">My Listings</p>
                 </Link>
 
                 {/* Upcoming Appointments */}
                 <Link
                   to={`${linkPrefix}/my-appointments`}
-                  className={`bg-white dark:bg-gray-800 rounded-xl shadow-lg p-3 sm:p-4 text-center group hover:shadow-2xl transition-all duration-500 hover:scale-105 hover:-translate-y-2 col-span-2 lg:col-span-1 ${isVisible ? animationClasses.scaleIn + ' animation-delay-850' : 'opacity-0 scale-95'}`}
+                  className="bg-white dark:bg-gray-800/90 border border-gray-200/80 dark:border-gray-700/80 rounded-2xl shadow-sm p-4 text-center group hover:border-purple-300/80 dark:hover:border-purple-700/60 hover:-translate-y-0.5 transition-all duration-200 col-span-2 md:col-span-2 lg:col-span-1"
                 >
-                  <div className={`bg-purple-100 dark:bg-purple-900 w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center mx-auto mb-2 sm:mb-3 group-hover:bg-purple-200 dark:group-hover:bg-purple-800 transition-all duration-300 ${animationClasses.float} group-hover:scale-110`}>
-                    <FaCalendarAlt className="w-5 h-5 text-purple-600 dark:text-purple-400 group-hover:text-purple-700 transition-colors duration-300" />
+                  <div className="bg-purple-50 dark:bg-purple-900/35 w-10 h-10 rounded-xl flex items-center justify-center mx-auto mb-2.5 text-purple-600 dark:text-purple-400">
+                    <FaCalendarAlt className="w-4 h-4" />
                   </div>
-                  <h3 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white group-hover:text-purple-600 dark:group-hover:text-purple-400 transition-colors duration-300">
-                    {statsAnimated ? <AnimatedCounter end={upcomingAppointments.length} delay={1000} /> : upcomingAppointments.length}
+                  <h3 className="text-xl sm:text-2xl font-extrabold text-gray-900 dark:text-white tabular-nums">
+                    {statsAnimated ? <AnimatedCounter end={upcomingAppointments.length} delay={700} /> : upcomingAppointments.length}
                   </h3>
-                  <p className="text-[10px] sm:text-sm text-gray-600 dark:text-gray-400 group-hover:text-purple-500 transition-colors duration-300">Upcoming Appts</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 font-medium mt-0.5">Upcoming Appts</p>
                 </Link>
               </div>
 
@@ -2656,53 +2656,54 @@ export default function Home() {
             <>
               {/* How It Works Section */}
               <section>
-                <div className="text-center mb-12">
-                  <h2 className="text-3xl md:text-4xl font-bold text-gray-900 dark:text-white mb-4">How It Works</h2>
-                  <p className="text-gray-600 dark:text-gray-400 max-w-2xl mx-auto">Your journey to a new home in 4 simple steps.</p>
+                <div className="text-center mb-8 sm:mb-10">
+                  <h2 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-gray-900 dark:text-white mb-2 sm:mb-3 tracking-tight">How It Works</h2>
+                  <p className="text-sm sm:text-base text-gray-600 dark:text-gray-400 max-w-2xl mx-auto">Your journey to a new home in 4 simple steps.</p>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
                   {[
-                    { icon: FaSearch, title: "Search", desc: "Filter and find your dream property.", color: "text-blue-600", bg: "bg-blue-50 dark:bg-blue-900/30" },
-                    { icon: FaHeart, title: "Save", desc: "Shortlist your favorites easily.", color: "text-green-600", bg: "bg-green-50 dark:bg-green-900/30" },
-                    { icon: FaPhone, title: "Connect", desc: "Contact agents or owners directly.", color: "text-purple-600", bg: "bg-purple-50 dark:bg-purple-900/30" },
-                    { icon: FaHandshake, title: "Deal", desc: "Close the deal securely.", color: "text-orange-600", bg: "bg-orange-50 dark:bg-orange-900/30" }
+                    { icon: FaSearch, title: "Search", desc: "Filter and find your dream property.", color: "text-blue-600 dark:text-blue-400", bg: "bg-blue-50 dark:bg-blue-900/30" },
+                    { icon: FaHeart, title: "Save", desc: "Shortlist your favorites easily.", color: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-50 dark:bg-emerald-900/30" },
+                    { icon: FaPhone, title: "Connect", desc: "Contact agents or owners directly.", color: "text-purple-600 dark:text-purple-400", bg: "bg-purple-50 dark:bg-purple-900/30" },
+                    { icon: FaHandshake, title: "Deal", desc: "Close the deal securely.", color: "text-orange-600 dark:text-orange-400", bg: "bg-orange-50 dark:bg-orange-900/30" }
                   ].map((step, idx) => (
-                    <div key={idx} className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 text-center hover:shadow-md transition-all duration-300">
-                      <div className={`w-16 h-16 ${step.bg} rounded-full flex items-center justify-center mx-auto mb-4`}>
-                        <step.icon className={`text-2xl ${step.color}`} />
+                    <div key={idx} className="relative bg-white dark:bg-gray-800/90 p-4 sm:p-6 rounded-2xl shadow-sm border border-gray-200/80 dark:border-gray-700/80 text-center hover:border-blue-300/70 dark:hover:border-blue-700/60 hover:-translate-y-0.5 transition-all duration-200">
+                      <span className="absolute top-3 right-3 text-[10px] font-bold text-gray-400 dark:text-gray-600 tabular-nums">0{idx + 1}</span>
+                      <div className={`w-12 h-12 sm:w-14 sm:h-14 ${step.bg} rounded-2xl flex items-center justify-center mx-auto mb-3 sm:mb-4`}>
+                        <step.icon className={`text-lg sm:text-xl ${step.color}`} />
                       </div>
-                      <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">{step.title}</h3>
-                      <p className="text-gray-600 dark:text-gray-300 text-sm">{step.desc}</p>
+                      <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white mb-1">{step.title}</h3>
+                      <p className="text-gray-500 dark:text-gray-400 text-xs sm:text-sm leading-relaxed">{step.desc}</p>
                     </div>
                   ))}
                 </div>
               </section>
 
               {/* Why Choose Us */}
-              <section className="bg-white dark:bg-gray-800 rounded-3xl shadow-xl border border-gray-100 dark:border-gray-700 p-8 md:p-12 relative overflow-hidden">
+              <section className="bg-white dark:bg-gray-800/90 rounded-2xl sm:rounded-3xl shadow-sm border border-gray-200/80 dark:border-gray-700/80 p-5 sm:p-8 md:p-10 relative overflow-hidden">
                 <div className="absolute top-0 right-0 w-96 h-96 bg-gradient-to-br from-blue-50 to-purple-50 dark:from-blue-900/20 dark:to-purple-900/20 rounded-bl-full -mr-20 -mt-20 opacity-50 pointer-events-none"></div>
 
-                <div className="text-center mb-12 relative z-10">
-                  <h2 className="text-3xl md:text-4xl font-bold text-gray-900 dark:text-white mb-4">Why Choose UrbanSetu?</h2>
-                  <p className="text-gray-600 dark:text-gray-300 max-w-2xl mx-auto">We provide a premium, secure, and seamless real estate experience tailored to your needs.</p>
+                <div className="text-center mb-8 sm:mb-10 relative z-10">
+                  <h2 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-gray-900 dark:text-white mb-2 sm:mb-3 tracking-tight">Why Choose UrbanSetu?</h2>
+                  <p className="text-sm sm:text-base text-gray-600 dark:text-gray-300 max-w-2xl mx-auto">We provide a premium, secure, and seamless real estate experience tailored to your needs.</p>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 relative z-10">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-5 relative z-10">
                   {[
-                    { icon: FaSearch, title: "Smart Search", desc: "AI-powered search filters to find exactly what you need.", color: "text-blue-600", bg: "bg-blue-50 dark:bg-blue-900/30" },
-                    { icon: FaShieldAlt, title: "Secure & Verified", desc: "All listings are verified for your peace of mind.", color: "text-green-600", bg: "bg-green-50 dark:bg-green-900/30" },
-                    { icon: FaRocket, title: "Fast Processing", desc: "Quick documentation and approval process.", color: "text-purple-600", bg: "bg-purple-50 dark:bg-purple-900/30" },
-                    { icon: FaHeart, title: "24/7 Support", desc: "Dedicated support team available round the clock.", color: "text-red-500", bg: "bg-red-50 dark:bg-red-900/30" },
-                    { icon: FaDesktop, title: "Cross-Platform", desc: "Seamless experience across Mobile, Tablet, and Desktop.", color: "text-indigo-600", bg: "bg-indigo-50 dark:bg-indigo-900/30" },
-                    { icon: FaGem, title: "Premium Listings", desc: "Access to exclusive luxury properties.", color: "text-amber-600", bg: "bg-amber-50 dark:bg-amber-900/30" }
+                    { icon: FaSearch, title: "Smart Search", desc: "AI-powered search filters to find exactly what you need.", color: "text-blue-600 dark:text-blue-400", bg: "bg-blue-50 dark:bg-blue-900/30" },
+                    { icon: FaShieldAlt, title: "Secure & Verified", desc: "All listings are verified for your peace of mind.", color: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-50 dark:bg-emerald-900/30" },
+                    { icon: FaRocket, title: "Fast Processing", desc: "Quick documentation and approval process.", color: "text-purple-600 dark:text-purple-400", bg: "bg-purple-50 dark:bg-purple-900/30" },
+                    { icon: FaHeart, title: "24/7 Support", desc: "Dedicated support team available round the clock.", color: "text-rose-500 dark:text-rose-400", bg: "bg-rose-50 dark:bg-rose-900/30" },
+                    { icon: FaDesktop, title: "Cross-Platform", desc: "Seamless experience across Mobile, Tablet, and Desktop.", color: "text-indigo-600 dark:text-indigo-400", bg: "bg-indigo-50 dark:bg-indigo-900/30" },
+                    { icon: FaGem, title: "Premium Listings", desc: "Access to exclusive luxury properties.", color: "text-amber-600 dark:text-amber-400", bg: "bg-amber-50 dark:bg-amber-900/30" }
                   ].map((feature, idx) => (
-                    <div key={idx} className="flex gap-4 p-4 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors duration-300">
-                      <div className={`w-12 h-12 ${feature.bg} rounded-xl flex-shrink-0 flex items-center justify-center`}>
-                        <feature.icon className={`text-xl ${feature.color}`} />
+                    <div key={idx} className="flex gap-3.5 p-4 rounded-2xl border border-gray-100 dark:border-gray-700/70 bg-gray-50/60 dark:bg-gray-900/35 hover:border-blue-200 dark:hover:border-blue-700/60 transition-colors duration-200">
+                      <div className={`w-11 h-11 ${feature.bg} rounded-xl flex-shrink-0 flex items-center justify-center`}>
+                        <feature.icon className={`text-lg ${feature.color}`} />
                       </div>
-                      <div>
-                        <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-1">{feature.title}</h3>
-                        <p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed">{feature.desc}</p>
+                      <div className="min-w-0">
+                        <h3 className="text-base font-bold text-gray-900 dark:text-white mb-0.5">{feature.title}</h3>
+                        <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 leading-relaxed">{feature.desc}</p>
                       </div>
                     </div>
                   ))}
@@ -2710,23 +2711,23 @@ export default function Home() {
               </section>
 
               {/* Multi-Platform Access */}
-              <section className="py-8">
-                <div className="text-center mb-12">
-                  <h2 className="text-3xl font-bold text-gray-900 dark:text-white mb-4">Access From Anywhere</h2>
-                  <p className="text-gray-600 dark:text-gray-400 max-w-2xl mx-auto">Enjoy a seamless experience across all your favorite devices.</p>
+              <section className="py-4 sm:py-6">
+                <div className="text-center mb-8">
+                  <h2 className="text-2xl sm:text-3xl font-extrabold text-gray-900 dark:text-white mb-2 tracking-tight">Access From Anywhere</h2>
+                  <p className="text-sm sm:text-base text-gray-600 dark:text-gray-400 max-w-2xl mx-auto">Enjoy a seamless experience across all your favorite devices.</p>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5">
                   {[
                     { icon: FaDesktop, title: "Desktop", desc: "Full-featured experience." },
                     { icon: FaMobile, title: "Mobile", desc: "Optimized for your pocket." },
                     { icon: FaTablet, title: "Tablet", desc: "Perfect for browsing on the go." }
                   ].map((platform, idx) => (
-                    <div key={idx} className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 flex flex-col items-center hover:-translate-y-1 transition-transform">
-                      <div className="w-14 h-14 bg-gray-50 dark:bg-gray-700 rounded-2xl flex items-center justify-center mb-3 text-gray-700 dark:text-gray-200 text-2xl">
+                    <div key={idx} className="bg-white dark:bg-gray-800/90 p-5 sm:p-6 rounded-2xl shadow-sm border border-gray-200/80 dark:border-gray-700/80 flex flex-col items-center hover:-translate-y-0.5 hover:border-blue-300/70 dark:hover:border-blue-700/60 transition-all">
+                      <div className="w-12 h-12 sm:w-14 sm:h-14 bg-gray-100 dark:bg-gray-700 rounded-2xl flex items-center justify-center mb-3 text-gray-700 dark:text-gray-200 text-xl sm:text-2xl">
                         <platform.icon />
                       </div>
                       <h3 className="font-bold text-gray-900 dark:text-white">{platform.title}</h3>
-                      <p className="text-sm text-gray-500 dark:text-gray-400">{platform.desc}</p>
+                      <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-0.5">{platform.desc}</p>
                     </div>
                   ))}
                 </div>
@@ -2734,32 +2735,32 @@ export default function Home() {
 
               {/* Testimonials */}
               <section>
-                <div className="text-center mb-12">
-                  <h2 className="text-3xl font-bold text-gray-900 dark:text-white mb-4">Trusted by Thousands</h2>
-                  <p className="text-gray-600 dark:text-gray-400">See what our community has to say about their experience.</p>
+                <div className="text-center mb-8 sm:mb-10">
+                  <h2 className="text-2xl sm:text-3xl font-extrabold text-gray-900 dark:text-white mb-2 tracking-tight">Trusted by Thousands</h2>
+                  <p className="text-sm sm:text-base text-gray-600 dark:text-gray-400">See what our community has to say about their experience.</p>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
                   {[
                     { name: "Priya Sharma", role: "Home Buyer", quote: "Found my dream apartment in just 2 days! The interface is so intuitive.", bg: "bg-blue-100 dark:bg-blue-900/30", text: "text-blue-600 dark:text-blue-400" },
-                    { name: "Rajesh Kumar", role: "Property Investor", quote: "The best platform for real estate analytics and verified listings.", bg: "bg-green-100 dark:bg-green-900/30", text: "text-green-600 dark:text-green-400" },
+                    { name: "Rajesh Kumar", role: "Property Investor", quote: "The best platform for real estate analytics and verified listings.", bg: "bg-emerald-100 dark:bg-emerald-900/30", text: "text-emerald-600 dark:text-emerald-400" },
                     { name: "Anjali Patel", role: "Tenant", quote: "Seamless rental process. The support team was incredibly helpful.", bg: "bg-purple-100 dark:bg-purple-900/30", text: "text-purple-600 dark:text-purple-400" }
                   ].map((t, i) => (
-                    <div key={i} className="bg-white dark:bg-gray-800 p-8 rounded-2xl shadow-lg border border-gray-100 dark:border-gray-700 hover:-translate-y-2 transition-transform duration-300">
-                      <FaQuoteLeft className={`text-4xl ${t.text} opacity-20 mb-4`} />
-                      <p className="text-gray-600 dark:text-gray-300 italic mb-6">"{t.quote}"</p>
-                      <div className="flex items-center mb-6">
+                    <div key={i} className="bg-white dark:bg-gray-800/90 p-5 sm:p-7 rounded-2xl shadow-sm border border-gray-200/80 dark:border-gray-700/80 hover:-translate-y-1 transition-all duration-200 flex flex-col">
+                      <FaQuoteLeft className={`text-2xl sm:text-3xl ${t.text} opacity-25 mb-3`} />
+                      <p className="text-sm sm:text-base text-gray-600 dark:text-gray-300 italic mb-5 leading-relaxed flex-1">"{t.quote}"</p>
+                      <div className="flex items-center gap-0.5 mb-4">
                         {[...Array(5)].map((_, starIndex) => (
-                          <FaStar key={starIndex} className="text-yellow-400 text-sm animate-pulse" style={{ animationDelay: `${starIndex * 0.1}s` }} />
+                          <FaStar key={starIndex} className="text-amber-400 text-xs sm:text-sm" />
                         ))}
                       </div>
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-3 pt-3 border-t border-gray-100 dark:border-gray-700/70">
                         <div className={`w-10 h-10 rounded-full ${t.bg} flex items-center justify-center font-bold ${t.text}`}>
                           {t.name[0]}
                         </div>
                         <div>
-                          <h4 className="font-bold text-gray-900 dark:text-white">{t.name}</h4>
-                          <p className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wide">{t.role}</p>
+                          <h4 className="text-sm font-bold text-gray-900 dark:text-white">{t.name}</h4>
+                          <p className="text-[11px] text-gray-500 dark:text-gray-400 uppercase tracking-wide">{t.role}</p>
                         </div>
                       </div>
                     </div>
@@ -2768,16 +2769,16 @@ export default function Home() {
               </section>
 
               {/* CTA Section */}
-              <section className="relative rounded-3xl overflow-hidden bg-gradient-to-r from-blue-700 to-indigo-800 text-white shadow-2xl">
+              <section className="relative rounded-2xl sm:rounded-3xl overflow-hidden bg-gradient-to-r from-blue-600 via-indigo-700 to-purple-700 text-white shadow-xl">
                 <div className="absolute inset-0 bg-[url('https://images.unsplash.com/photo-1560518883-ce09059eeffa?ixlib=rb-4.0.3&auto=format&fit=crop&w=1000&q=80')] opacity-10 bg-cover bg-center"></div>
-                <div className="relative z-10 px-8 py-16 md:py-24 text-center max-w-4xl mx-auto">
-                  <h2 className="text-3xl md:text-5xl font-bold mb-6">Ready to Start Your Journey?</h2>
-                  <p className="text-blue-100 text-lg md:text-xl mb-10">Join thousands of satisfied users who have found their perfect property with UrbanSetu.</p>
-                  <div className="flex flex-col sm:flex-row gap-4 justify-center">
-                    <Link to="/search" className="px-8 py-4 bg-white text-blue-700 rounded-xl font-bold text-lg hover:bg-gray-100 transition-colors shadow-lg">
+                <div className="relative z-10 px-5 sm:px-8 py-12 sm:py-16 md:py-20 text-center max-w-4xl mx-auto">
+                  <h2 className="text-2xl sm:text-3xl md:text-5xl font-extrabold mb-3 sm:mb-5 tracking-tight">Ready to Start Your Journey?</h2>
+                  <p className="text-blue-100 text-sm sm:text-lg md:text-xl mb-7 sm:mb-9">Join thousands of satisfied users who have found their perfect property with UrbanSetu.</p>
+                  <div className="flex flex-col sm:flex-row gap-3 justify-center max-w-md sm:max-w-none mx-auto">
+                    <Link to="/search" className="px-7 py-3.5 bg-white text-blue-700 rounded-xl font-bold text-sm sm:text-base hover:bg-gray-100 transition-colors shadow-lg min-h-[48px] inline-flex items-center justify-center">
                       Find a Home
                     </Link>
-                    <Link to="/about" className="px-8 py-4 bg-transparent border-2 border-white text-white rounded-xl font-bold text-lg hover:bg-white hover:text-blue-700 transition-all">
+                    <Link to="/about" className="px-7 py-3.5 bg-white/10 backdrop-blur-sm border border-white/40 text-white rounded-xl font-bold text-sm sm:text-base hover:bg-white hover:text-blue-700 transition-all min-h-[48px] inline-flex items-center justify-center">
                       Learn More
                     </Link>
                   </div>
