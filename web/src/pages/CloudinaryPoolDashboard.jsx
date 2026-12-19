@@ -7,7 +7,8 @@ import {
   FaArrowLeft, FaDatabase, FaChartBar, FaToggleOn, FaToggleOff,
   FaServer, FaClock, FaUpload, FaHdd, FaBolt, FaEye,
   FaHistory, FaChevronDown, FaChevronUp, FaCalendarAlt,
-  FaSearch, FaSortAmountDown, FaFilter, FaPercentage
+  FaSearch, FaSortAmountDown, FaFilter, FaPercentage,
+  FaShieldAlt, FaMapMarkerAlt, FaDesktop, FaUser
 } from 'react-icons/fa';
 import { authenticatedFetch } from '../utils/auth';
 import { usePageTitle } from '../hooks/usePageTitle';
@@ -174,6 +175,8 @@ export default function CloudinaryPoolDashboard() {
   const navigate = useNavigate();
 
   const [poolData, setPoolData] = useState(null);
+  const [uploadSecurity, setUploadSecurity] = useState(null);
+  const [showSecurityPanel, setShowSecurityPanel] = useState(false);
   const [loading, setLoading] = useState(true);
   const [fetchingRealUsage, setFetchingRealUsage] = useState(false);
   const [fetchingSingleAccount, setFetchingSingleAccount] = useState(null);
@@ -217,9 +220,23 @@ export default function CloudinaryPoolDashboard() {
     }
   }, []);
 
+  // Fetch upload rate limiting & abuse protection overview
+  const fetchUploadSecurity = useCallback(async () => {
+    try {
+      const res = await authenticatedFetch(`${API_BASE_URL}/api/admin/cloudinary/upload-security`);
+      const data = await res.json();
+      if (data.success) {
+        setUploadSecurity(data);
+      }
+    } catch (err) {
+      console.error('Error fetching upload security overview:', err);
+    }
+  }, []);
+
   useEffect(() => {
     fetchPoolStatus();
-  }, [fetchPoolStatus]);
+    fetchUploadSecurity();
+  }, [fetchPoolStatus, fetchUploadSecurity]);
 
   // ─── Filtered & Sorted Accounts ────────────────────────────
   const filteredAccounts = React.useMemo(() => {
@@ -481,7 +498,10 @@ export default function CloudinaryPoolDashboard() {
               </button>
 
               <button
-                onClick={fetchPoolStatus}
+                onClick={() => {
+                  fetchPoolStatus();
+                  fetchUploadSecurity();
+                }}
                 className="flex items-center gap-2 px-4 py-2.5 rounded-lg font-medium text-sm bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-all shadow-md"
               >
                 <FaEye className="w-3.5 h-3.5" />
@@ -584,6 +604,236 @@ export default function CloudinaryPoolDashboard() {
               icon={FaBolt}
               color={extraStats.totalFailures > 0 ? 'red' : 'emerald'}
             />
+          </div>
+        )}
+
+        {/* ─── Upload Rate Limiting & Abuse Protection ─────────── */}
+        {!loading && uploadSecurity && (
+          <div className="mb-8 bg-white dark:bg-gray-800 rounded-2xl shadow-lg border border-gray-100 dark:border-gray-700 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowSecurityPanel(prev => !prev)}
+              className="w-full px-5 py-4 flex flex-wrap items-center justify-between gap-3 hover:bg-gray-50 dark:hover:bg-gray-700/40 transition-colors text-left"
+            >
+              <div className="flex items-center gap-3">
+                <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+                  uploadSecurity.stats?.blockedLast24h > 0
+                    ? 'bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400'
+                    : 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400'
+                }`}>
+                  <FaShieldAlt className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                    Upload Rate Limiting & Abuse Protection
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300">
+                      {uploadSecurity.windowMinutes || 15}m Window
+                    </span>
+                  </h2>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    Dual IP + User quota guard across media, video signatures, and direct-upload controls
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
+                  uploadSecurity.stats?.blockedLast24h > 0
+                    ? 'bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300'
+                    : 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300'
+                }`}>
+                  {uploadSecurity.stats?.blockedLast24h || 0} blocked (24h)
+                </span>
+                <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300">
+                  {uploadSecurity.stats?.uniqueBlockedIPs24h || 0} flagged IPs
+                </span>
+                {showSecurityPanel ? (
+                  <FaChevronUp className="text-gray-400 w-3.5 h-3.5" />
+                ) : (
+                  <FaChevronDown className="text-gray-400 w-3.5 h-3.5" />
+                )}
+              </div>
+            </button>
+
+            {showSecurityPanel && (
+              <div className="border-t border-gray-100 dark:border-gray-700 p-5 space-y-5">
+                {/* 24h KPI Strip */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-gray-700/40 border border-gray-100 dark:border-gray-600/50">
+                    <p className="text-[11px] uppercase tracking-wider text-gray-500 dark:text-gray-400 font-semibold">Allowed (24h)</p>
+                    <p className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+                      {uploadSecurity.stats?.allowedLast24h || 0}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-gray-700/40 border border-gray-100 dark:border-gray-600/50">
+                    <p className="text-[11px] uppercase tracking-wider text-gray-500 dark:text-gray-400 font-semibold">Blocked (24h)</p>
+                    <p className={`text-xl font-bold mt-1 ${
+                      uploadSecurity.stats?.blockedLast24h > 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-800 dark:text-gray-200'
+                    }`}>
+                      {uploadSecurity.stats?.blockedLast24h || 0}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-gray-700/40 border border-gray-100 dark:border-gray-600/50">
+                    <p className="text-[11px] uppercase tracking-wider text-gray-500 dark:text-gray-400 font-semibold">Flagged IPs (24h)</p>
+                    <p className={`text-xl font-bold mt-1 ${
+                      uploadSecurity.stats?.uniqueBlockedIPs24h > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-gray-800 dark:text-gray-200'
+                    }`}>
+                      {uploadSecurity.stats?.uniqueBlockedIPs24h || 0}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-gray-700/40 border border-gray-100 dark:border-gray-600/50">
+                    <p className="text-[11px] uppercase tracking-wider text-gray-500 dark:text-gray-400 font-semibold">Active IPs ({uploadSecurity.windowMinutes || 15}m)</p>
+                    <p className="text-xl font-bold text-blue-600 dark:text-blue-400 mt-1">
+                      {uploadSecurity.stats?.activeHotspots15m || 0}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Configured Quotas */}
+                {uploadSecurity.limits && (
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2.5">
+                      Active {uploadSecurity.windowMinutes || 15}-Minute Quotas (Root Admin Bypassed)
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      {Object.entries(uploadSecurity.limits).map(([bucketKey, cfg]) => (
+                        <div
+                          key={bucketKey}
+                          className="p-3.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50/70 dark:bg-gray-900/40"
+                        >
+                          <p className="text-sm font-bold text-gray-900 dark:text-white mb-2">
+                            {cfg.label || bucketKey}
+                          </p>
+                          <div className="space-y-1 text-xs text-gray-600 dark:text-gray-300">
+                            {['public', 'user', 'admin'].map((roleKey) => {
+                              const r = cfg[roleKey];
+                              if (!r) return null;
+                              return (
+                                <div key={roleKey} className="flex justify-between gap-2">
+                                  <span className="capitalize text-gray-500 dark:text-gray-400">{roleKey}</span>
+                                  <span className="font-semibold">
+                                    {r.maxFiles} {bucketKey === 'control' ? 'reqs' : 'files'}
+                                    {r.maxBytes > 0 ? ` / ${formatBytes(r.maxBytes)}` : ''}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Active Hotspots (Last 15 min) */}
+                {uploadSecurity.activeHotspots?.length > 0 && (
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2.5">
+                      Active Uploaders (Last {uploadSecurity.windowMinutes || 15}m)
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {uploadSecurity.activeHotspots.map((spot, idx) => (
+                        <div
+                          key={`${spot.ip}-${spot.bucket}-${idx}`}
+                          className="p-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900/40"
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <span className="font-mono text-xs font-bold text-gray-900 dark:text-white">{spot.ip}</span>
+                            <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300">
+                              {spot.bucket}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-gray-500 dark:text-gray-400 flex flex-wrap items-center gap-x-3 gap-y-0.5 mb-2">
+                            <span className="flex items-center gap-1"><FaUser className="w-2.5 h-2.5" />{spot.username} ({spot.role})</span>
+                            <span className="flex items-center gap-1"><FaMapMarkerAlt className="w-2.5 h-2.5" />{spot.location}</span>
+                          </div>
+                          <div className="flex justify-between text-[11px] font-medium text-gray-700 dark:text-gray-300 mb-1">
+                            <span>{spot.files} {spot.bucket === 'control' ? 'reqs' : 'files'}{spot.bytes > 0 ? ` • ${formatBytes(spot.bytes)}` : ''}</span>
+                            <span>{spot.unlimited ? 'Unlimited' : `${spot.utilizationPct}%`}</span>
+                          </div>
+                          {!spot.unlimited && (
+                            <div className="w-full h-1.5 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${
+                                  spot.utilizationPct >= 90
+                                    ? 'bg-red-500'
+                                    : spot.utilizationPct >= 65
+                                      ? 'bg-amber-500'
+                                      : 'bg-blue-500'
+                                }`}
+                                style={{ width: `${Math.min(100, spot.utilizationPct)}%` }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Recent Blocked Attempts Table */}
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2.5">
+                    Recent Blocked Attempts (Last 24h)
+                  </h3>
+                  {uploadSecurity.recentBlocked?.length > 0 ? (
+                    <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-700">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-gray-50 dark:bg-gray-700/60 text-gray-600 dark:text-gray-300 uppercase tracking-wider">
+                          <tr>
+                            <th className="px-3 py-2.5 font-semibold">IP & Location</th>
+                            <th className="px-3 py-2.5 font-semibold">User / Role</th>
+                            <th className="px-3 py-2.5 font-semibold">Device</th>
+                            <th className="px-3 py-2.5 font-semibold">Bucket / Endpoint</th>
+                            <th className="px-3 py-2.5 font-semibold">Reason</th>
+                            <th className="px-3 py-2.5 font-semibold">Time</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-100 dark:divide-gray-700 bg-white dark:bg-gray-800/50">
+                          {uploadSecurity.recentBlocked.map((evt, idx) => (
+                            <tr key={evt._id || idx} className="hover:bg-gray-50 dark:hover:bg-gray-700/30">
+                              <td className="px-3 py-2.5">
+                                <div className="font-mono font-semibold text-gray-900 dark:text-white">{evt.ip}</div>
+                                <div className="text-[11px] text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                                  <FaMapMarkerAlt className="w-2.5 h-2.5" />
+                                  {evt.location || 'Unknown'}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2.5">
+                                <div className="font-medium text-gray-900 dark:text-white">{evt.username || 'Anonymous'}</div>
+                                <div className="text-[11px] text-gray-500 dark:text-gray-400 capitalize">{evt.role}</div>
+                              </td>
+                              <td className="px-3 py-2.5 text-gray-600 dark:text-gray-300">
+                                <div className="flex items-center gap-1.5">
+                                  <FaDesktop className="w-3 h-3 text-gray-400 shrink-0" />
+                                  <span className="truncate max-w-[180px]" title={evt.device}>{evt.device || 'Unknown'}</span>
+                                </div>
+                              </td>
+                              <td className="px-3 py-2.5">
+                                <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300 mb-0.5">
+                                  {evt.bucket}
+                                </span>
+                                <div className="font-mono text-[10px] text-gray-500 dark:text-gray-400">{evt.endpoint}</div>
+                              </td>
+                              <td className="px-3 py-2.5 text-red-600 dark:text-red-400 font-medium">
+                                {evt.reason || 'limit_exceeded'}
+                              </td>
+                              <td className="px-3 py-2.5 text-gray-500 dark:text-gray-400 whitespace-nowrap">
+                                {formatTimeAgo(evt.createdAt)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="p-4 rounded-xl border border-dashed border-gray-200 dark:border-gray-700 text-center text-xs text-gray-500 dark:text-gray-400">
+                      No upload requests were blocked in the last 24 hours.
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
 

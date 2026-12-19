@@ -822,6 +822,7 @@ export const uploadYearInReviewImage = async (req, res, next) => {
             });
 
             if (existingByKey) {
+                res.locals.skipUploadRateLimitRecord = true;
                 return res.status(200).json({
                     imageUrl: existingByKey.imageUrl,
                     token: existingByKey.token,

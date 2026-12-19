@@ -15,6 +15,7 @@ import {
 } from '../schedulers/cloudinaryResetScheduler.js';
 import { sendCloudinaryToggleStatusEmail } from '../utils/emailService.js';
 import { getLocationFromIP, getDeviceInfo } from '../utils/sessionManager.js';
+import { getUploadRateLimitOverview } from '../middleware/uploadRateLimiter.js';
 
 const router = express.Router();
 
@@ -54,6 +55,7 @@ router.get('/pool-status', verifyToken, requireAdmin, async (req, res) => {
       totalCreditsRemaining: Number(totalCreditsRemaining.toFixed(1)),
       totalCreditsLimit,
       smartRoutingEnabled: true,
+      uploadRateLimitEnabled: true,
     };
 
     res.json({
@@ -67,6 +69,27 @@ router.get('/pool-status', verifyToken, requireAdmin, async (req, res) => {
       success: false,
       message: 'Failed to fetch pool status',
       error: error.message
+    });
+  }
+});
+
+/**
+ * GET /api/admin/cloudinary/upload-security
+ * Returns 15-minute upload rate-limiting quotas, active hotspots, and recent blocked attempts.
+ */
+router.get('/upload-security', verifyToken, requireAdmin, async (req, res) => {
+  try {
+    const overview = await getUploadRateLimitOverview();
+    res.json({
+      success: true,
+      ...overview,
+    });
+  } catch (error) {
+    console.error('Error fetching upload security overview:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to fetch upload rate limit overview',
+      error: error.message,
     });
   }
 });

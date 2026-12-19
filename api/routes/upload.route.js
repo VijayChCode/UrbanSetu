@@ -3,6 +3,7 @@ import multer from 'multer';
 import cloudinary from 'cloudinary';
 import dotenv from 'dotenv';
 import { verifyToken } from '../utils/verify.js';
+import { uploadRateLimitPreCheck, uploadRateLimitCommit } from '../middleware/uploadRateLimiter.js';
 import {
   getCloudinaryInstance,
   getCloudinaryInstanceByCloudName,
@@ -137,7 +138,7 @@ async function uploadToCloudinaryPool(buffer, options, fileSize = 0, maxRetries 
 }
 
 // ─── Upload single image ─────────────────────────────────────────
-router.post('/image', verifyToken, uploadImageMemory.single('image'), async (req, res) => {
+router.post('/image', verifyToken, uploadRateLimitPreCheck('media'), uploadImageMemory.single('image'), uploadRateLimitCommit('media'), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ message: 'No image file provided' });
@@ -167,7 +168,7 @@ router.post('/image', verifyToken, uploadImageMemory.single('image'), async (req
 });
 
 // ─── Upload multiple images ──────────────────────────────────────
-router.post('/images', verifyToken, uploadImageMemory.array('images', 10), async (req, res) => {
+router.post('/images', verifyToken, uploadRateLimitPreCheck('media'), uploadImageMemory.array('images', 10), uploadRateLimitCommit('media'), async (req, res) => {
   try {
     if (!req.files || req.files.length === 0) {
       return res.status(400).json({ message: 'No image files provided' });
@@ -241,7 +242,7 @@ router.delete('/image/:publicId', verifyToken, async (req, res) => {
 });
 
 // ─── Upload single video ─────────────────────────────────────────
-router.post('/video', verifyToken, uploadVideoMemory.single('video'), async (req, res) => {
+router.post('/video', verifyToken, uploadRateLimitPreCheck('video'), uploadVideoMemory.single('video'), uploadRateLimitCommit('video'), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ message: 'No video file provided' });
@@ -270,7 +271,7 @@ router.post('/video', verifyToken, uploadVideoMemory.single('video'), async (req
 });
 
 // ─── Upload single document ──────────────────────────────────────
-router.post('/document', verifyToken, uploadDocumentMemory.single('document'), async (req, res) => {
+router.post('/document', verifyToken, uploadRateLimitPreCheck('media'), uploadDocumentMemory.single('document'), uploadRateLimitCommit('media'), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ message: 'No document file provided' });
@@ -301,7 +302,7 @@ router.post('/document', verifyToken, uploadDocumentMemory.single('document'), a
 });
 
 // ─── Upload single audio ─────────────────────────────────────────
-router.post('/audio', verifyToken, uploadAudioMemory.single('audio'), async (req, res) => {
+router.post('/audio', verifyToken, uploadRateLimitPreCheck('media'), uploadAudioMemory.single('audio'), uploadRateLimitCommit('media'), async (req, res) => {
   try {
     console.log('Audio upload request received:', {
       hasFile: !!req.file,
@@ -427,7 +428,7 @@ router.use((error, req, res, next) => {
 // ─── Generate signed params for direct browser-to-Cloudinary video upload ────
 // The video file never touches this server — it goes directly from the browser
 // to Cloudinary. This endpoint only returns the signature + account info.
-router.post('/video-signature', verifyToken, async (req, res) => {
+router.post('/video-signature', verifyToken, uploadRateLimitPreCheck('video'), uploadRateLimitCommit('video', { immediate: true }), async (req, res) => {
   try {
     const {
       fileSize = 0,
@@ -476,7 +477,7 @@ router.post('/video-signature', verifyToken, async (req, res) => {
 });
 
 // ─── Record a successful direct upload (called by frontend after Cloudinary upload) ─
-router.post('/video-confirm', verifyToken, async (req, res) => {
+router.post('/video-confirm', verifyToken, uploadRateLimitPreCheck('control'), uploadRateLimitCommit('control', { immediate: true }), async (req, res) => {
   try {
     const { accountIndex, fileSize } = req.body;
     if (accountIndex !== undefined) {
@@ -489,7 +490,7 @@ router.post('/video-confirm', verifyToken, async (req, res) => {
 });
 
 // ─── Record a failed direct upload (for smart failover & failure tracking) ─
-router.post('/video-fail', verifyToken, async (req, res) => {
+router.post('/video-fail', verifyToken, uploadRateLimitPreCheck('control'), uploadRateLimitCommit('control', { immediate: true }), async (req, res) => {
   try {
     const { accountIndex, errorMessage } = req.body || {};
     if (accountIndex !== undefined && accountIndex !== null) {
