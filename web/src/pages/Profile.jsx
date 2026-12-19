@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { useSelector, useDispatch } from "react-redux";
 import { Link, useNavigate } from "react-router-dom";
 import { isMobileDevice } from '../utils/mobileUtils';
-import { FaEdit, FaUpload, FaUser, FaEnvelope, FaPhone, FaKey, FaTrash, FaSignOutAlt, FaHome, FaTrophy, FaCalendarAlt, FaHeart, FaEye, FaCrown, FaTimes, FaCheck, FaStar, FaRoute, FaUserFriends, FaCreditCard, FaShieldAlt, FaTools, FaTruck, FaExclamationTriangle, FaCloudUploadAlt, FaClipboardList, FaMobileAlt, FaBookOpen, FaQuestionCircle, FaChartLine, FaInfoCircle, FaCog, FaFileContract, FaGavel, FaMoneyCheckAlt, FaUserTie, FaHeadset, FaMapSigns, FaAward, FaRegGem, FaDove, FaHandshake, FaFire, FaCopy, FaFilm, FaPlay } from "react-icons/fa";
+import { FaEdit, FaUpload, FaUser, FaEnvelope, FaPhone, FaKey, FaTrash, FaSignOutAlt, FaHome, FaTrophy, FaCalendarAlt, FaHeart, FaEye, FaCrown, FaTimes, FaCheck, FaStar, FaRoute, FaUserFriends, FaCreditCard, FaShieldAlt, FaTools, FaTruck, FaExclamationTriangle, FaCloudUploadAlt, FaClipboardList, FaMobileAlt, FaBookOpen, FaQuestionCircle, FaChartLine, FaInfoCircle, FaCog, FaFileContract, FaGavel, FaMoneyCheckAlt, FaUserTie, FaHeadset, FaMapSigns, FaAward, FaRegGem, FaDove, FaHandshake, FaFire, FaCopy, FaFilm, FaPlay, FaChevronRight } from "react-icons/fa";
 import { motion, AnimatePresence } from 'framer-motion';
 import UserAvatar from "../components/UserAvatar";
 import EncryptedText from "../components/ui/EncryptedText";
@@ -116,25 +116,6 @@ const THEME_DECORATIONS = {
   'caduceus': { icon: '⚕️', animate: 'animate-pulse', size: 'text-xl', pos: '-top-3 -right-2' },
 };
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
-
-// Animation CSS classes
-const animationClasses = {
-  fadeInUp: "animate-[fadeInUp_0.6s_ease-out_forwards] opacity-0 translate-y-8",
-  fadeInLeft: "animate-[fadeInLeft_0.6s_ease-out_forwards] opacity-0 -translate-x-8",
-  fadeInRight: "animate-[fadeInRight_0.6s_ease-out_forwards] opacity-0 translate-x-8",
-  fadeIn: "animate-[fadeIn_0.6s_ease-out_forwards] opacity-0",
-  scaleIn: "animate-[scaleIn_0.5s_ease-out_forwards] opacity-0 scale-95",
-  slideInUp: "animate-[slideInUp_0.5s_ease-out_forwards] opacity-0 translate-y-4",
-  staggerDelay: (index) => `animation-delay-${index * 150}ms`,
-  bounceIn: "animate-[bounceIn_0.7s_ease-out_forwards] opacity-0 scale-50",
-  pulse: "animate-pulse",
-  spin: "animate-spin",
-  bounce: "animate-bounce",
-  wiggle: "animate-[wiggle_1s_ease-in-out_infinite]",
-  heartbeat: "animate-[heartbeat_1.5s_ease-in-out_infinite]",
-  float: "animate-[float_3s_ease-in-out_infinite]",
-  shimmer: "animate-[shimmer_2s_linear_infinite]",
-};
 
 // Custom keyframe animations to be added to CSS
 const customAnimations = `
@@ -421,6 +402,50 @@ const BadgeDetailModal = ({ badge, isOpen, onClose }) => {
         </div>
       )}
     </AnimatePresence>
+  );
+};
+
+const ProfileInfoTile = ({ icon, iconBg, label, children, className = '' }) => (
+  <div className={`rounded-xl border border-gray-200/80 dark:border-gray-700/70 bg-gray-50/70 dark:bg-gray-900/40 p-3.5 hover:border-blue-300/70 dark:hover:border-blue-700/60 transition-colors ${className}`}>
+    <div className="flex items-start gap-3">
+      <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${iconBg}`}>
+        {icon}
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-0.5">{label}</p>
+        <div className="text-sm font-medium text-gray-800 dark:text-gray-100 break-words leading-snug">
+          {children}
+        </div>
+      </div>
+    </div>
+  </div>
+);
+
+const ProfileActionTile = ({ to, onClick, icon, iconBg, label }) => {
+  const tileClass = "group flex items-center gap-3 p-3 sm:p-3.5 rounded-xl border border-gray-200/80 dark:border-gray-700/70 bg-gray-50/60 dark:bg-gray-900/35 hover:bg-white dark:hover:bg-gray-700/50 hover:border-blue-300/80 dark:hover:border-blue-600/60 hover:shadow-sm transition-all duration-200 text-left w-full min-h-[56px]";
+  const inner = (
+    <>
+      <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105 ${iconBg}`}>
+        {icon}
+      </div>
+      <span className="text-xs sm:text-sm font-semibold text-gray-800 dark:text-gray-100 leading-tight flex-1 min-w-0 break-words">
+        {label}
+      </span>
+      <FaChevronRight className="w-3 h-3 text-gray-400 dark:text-gray-500 group-hover:text-blue-600 dark:group-hover:text-blue-400 group-hover:translate-x-0.5 transition-all shrink-0 hidden sm:block" />
+    </>
+  );
+
+  if (onClick) {
+    return (
+      <button type="button" onClick={onClick} className={tileClass}>
+        {inner}
+      </button>
+    );
+  }
+  return (
+    <Link to={to} className={tileClass}>
+      {inner}
+    </Link>
   );
 };
 
@@ -1442,20 +1467,15 @@ export default function Profile() {
   // Loader: Only show full-page spinner if not editing
   if (loading && !isEditing) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-purple-100">
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 via-blue-50/40 to-purple-50/50 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950 px-4">
         <div className="text-center">
           <div className="relative flex justify-center">
             <UrbanSetuSpinner size="xl" />
-            <div className={`absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 ${animationClasses.pulse}`}>
-              <FaUser className="w-6 h-6 text-blue-600" />
+            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 animate-pulse">
+              <FaUser className="w-6 h-6 text-blue-600 dark:text-blue-400" />
             </div>
           </div>
-          <p className={`mt-4 text-gray-600 font-medium ${animationClasses.pulse}`}>Loading profile...</p>
-          <div className="flex justify-center mt-2 space-x-1">
-            <div className={`w-2 h-2 bg-blue-600 rounded-full ${animationClasses.bounce} animation-delay-0`}></div>
-            <div className={`w-2 h-2 bg-blue-600 rounded-full ${animationClasses.bounce} animation-delay-150`}></div>
-            <div className={`w-2 h-2 bg-blue-600 rounded-full ${animationClasses.bounce} animation-delay-300`}></div>
-          </div>
+          <p className="mt-4 text-gray-600 dark:text-gray-300 font-medium animate-pulse">Loading profile...</p>
         </div>
       </div>
     );
@@ -1655,445 +1675,449 @@ export default function Profile() {
   if (showPhone) visibleCount++;
 
   return (
-    <div className="bg-gradient-to-br from-blue-50 to-purple-100 dark:from-gray-900 dark:to-gray-950 min-h-screen py-10 px-2 md:px-8 transition-colors duration-300">
+    <div className="bg-gradient-to-br from-slate-50 via-blue-50/40 to-purple-50/50 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950 min-h-screen py-5 sm:py-8 px-3 sm:px-6 lg:px-8 transition-colors duration-300 overflow-x-clip">
       {/* Signout Loading Modal */}
       {isSigningOut && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[9999]">
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl p-8 flex flex-col items-center gap-4 max-w-sm">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[9999] p-4">
+          <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-2xl p-8 flex flex-col items-center gap-4 max-w-sm w-full">
             <UrbanSetuSpinner size="lg" />
             <p className="text-lg font-semibold text-gray-800 dark:text-gray-200">Signing out...</p>
           </div>
         </div>
       )}
-      <div className="max-w-6xl mx-auto">
-        {/* Header Section */}
-        <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-lg p-8 mb-6 ${isVisible ? animationClasses.fadeInUp : 'opacity-0 translate-y-8'}`}>
-          <div className="flex flex-col gap-6 w-full">
-            {/* Row 1: Avatar + Name/Role Section */}
-            <div className="flex flex-row items-center justify-between space-x-4 sm:space-x-6 w-full text-left">
-              <div className="flex flex-row items-center space-x-4 sm:space-x-6 flex-1 min-w-0">
-                {/* Avatar Section */}
-                <div className={`relative flex-shrink-0 group ${isVisible ? animationClasses.scaleIn + ' animation-delay-150' : 'opacity-0 scale-95'}`}>
-                  <div className="transform transition-all duration-300 group-hover:scale-110">
+      <div className="max-w-6xl mx-auto space-y-5 sm:space-y-6">
+        {/* Header / Profile Card */}
+        <section className={`bg-white dark:bg-gray-800/90 border border-gray-200/80 dark:border-gray-700/80 rounded-2xl shadow-sm overflow-hidden transition-all duration-300 ${isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3'}`}>
+          {/* Subtle Cover Accent Strip */}
+          <div className="h-20 sm:h-24 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 relative overflow-hidden">
+            <div className="absolute inset-0 opacity-20 bg-[radial-gradient(circle_at_20%_50%,white_0%,transparent_55%),radial-gradient(circle_at_85%_20%,white_0%,transparent_45%)]" />
+          </div>
+
+          <div className="px-4 sm:px-6 lg:px-8 pb-5 sm:pb-7">
+            {/* Avatar + Name + Primary Actions */}
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-10 sm:-mt-12 mb-5">
+              <div className="flex flex-col sm:flex-row sm:items-end gap-3.5 sm:gap-5 min-w-0">
+                {/* Avatar */}
+                <div className="relative shrink-0 self-start">
+                  <div className="rounded-full p-1 bg-white dark:bg-gray-800 shadow-lg ring-1 ring-gray-200/80 dark:ring-gray-700">
                     <UserAvatar
                       user={currentUser}
-                      size="h-16 w-16 sm:h-24 sm:w-24"
-                      textSize="text-xl sm:text-2xl"
+                      size="h-20 w-20 sm:h-24 sm:w-24"
+                      textSize="text-2xl sm:text-3xl"
                     />
                   </div>
                   {currentUser.role === 'admin' && (
-                    <div className={`absolute -top-1 -right-1 sm:-top-2 sm:-right-2 bg-blue-500 text-white rounded-full p-1.5 sm:p-3 shadow-xl z-20 ${animationClasses.bounceIn} animation-delay-300 ${animationClasses.float}`}>
-                      <FaCrown className="w-3 h-3 sm:w-5 sm:h-5" />
+                    <div className="absolute bottom-0 right-0 bg-blue-600 text-white rounded-full p-1.5 sm:p-2 shadow-md ring-2 ring-white dark:ring-gray-800 z-20" title="Admin">
+                      <FaCrown className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                     </div>
                   )}
                   {currentUser.isDefaultAdmin && (
-                    <div className={`absolute -bottom-1 -right-1 sm:-bottom-2 sm:-right-2 bg-red-500 text-white rounded-full p-1.5 sm:p-3 ${animationClasses.bounceIn} animation-delay-450 ${animationClasses.pulse}`}>
-                      <FaCrown className="w-3 h-3 sm:w-5 sm:h-5" />
+                    <div className="absolute bottom-0 right-0 bg-red-600 text-white rounded-full p-1.5 sm:p-2 shadow-md ring-2 ring-white dark:ring-gray-800 z-20" title="Default Admin">
+                      <FaCrown className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                     </div>
                   )}
                 </div>
 
-                {/* Name and Role Section */}
-                <div className={`flex-1 min-w-0 ${isVisible ? animationClasses.fadeInLeft + ' animation-delay-300' : 'opacity-0 -translate-x-8'}`}>
-                  <div className="text-left mb-1.5">
-                    <h1 className="text-xl sm:text-3xl font-bold text-gray-800 dark:text-white mb-1 transition-colors duration-300 flex flex-col sm:flex-row sm:items-center justify-start gap-2">
-                      <span className="bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent break-all line-clamp-2">
-                        <EncryptedText text={currentUser.username} />
-                      </span>
-                      {/* Seasonal Animated Icon */}
-                      {theme?.logoDecoration && THEME_DECORATIONS[theme.logoDecoration] && (
-                        <span
-                          className={`text-2xl sm:text-3xl filter drop-shadow-md cursor-pointer hover:scale-110 transition-transform`}
-                          style={THEME_DECORATIONS[theme.logoDecoration].style || {}}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setShowThemeInfo(true);
-                          }}
-                          title={theme.name}
-                        >
-                          {THEME_DECORATIONS[theme.logoDecoration].icon}
-                        </span>
-                      )}
-                      {/* Fallback */}
-                      {theme?.icon && !theme?.logoDecoration && (
-                        <span
-                          className="text-2xl sm:text-3xl filter drop-shadow-md cursor-pointer hover:scale-110 transition-transform"
-                          title={theme.name}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setShowThemeInfo(true);
-                          }}
-                        >
-                          {theme.icon}
-                        </span>
-                      )}
-                      {currentUser.role === 'admin' && (
-                        <div className="flex flex-wrap items-center justify-start gap-2">
-                          <span className="bg-purple-100 dark:bg-purple-900 text-purple-800 dark:text-purple-200 text-xs sm:text-sm px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full font-medium transform transition-all duration-300 hover:scale-110 hover:bg-purple-200 dark:hover:bg-purple-800 flex items-center gap-1">
-                            <FaCrown className="w-3 h-3 text-blue-500" />
-                            Admin
-                          </span>
-                          {renderBadges(coinData.badges.length > 0 ? coinData.badges : currentUser.gamification?.badges)}
-                        </div>
-                      )}
-                      {currentUser.isDefaultAdmin && (
-                        <div className="flex flex-wrap items-center justify-start gap-2">
-                          <span className="bg-red-100 dark:bg-red-900 text-red-800 dark:text-red-200 text-xs sm:text-sm px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full font-medium transform transition-all duration-300 hover:scale-110 hover:bg-red-200 dark:hover:bg-red-800 animate-pulse flex items-center gap-1">
-                            <FaCrown className="w-3 h-3 text-red-500" />
-                            Default Admin
-                          </span>
-                          {renderBadges(coinData.badges.length > 0 ? coinData.badges : currentUser.gamification?.badges)}
-                        </div>
-                      )}
-                      {currentUser.role === 'user' && (
-                        <div className="flex flex-wrap items-center justify-start gap-2">
-                          <span className="bg-blue-100 text-blue-800 text-xs sm:text-sm px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full font-medium transform transition-all duration-300 hover:scale-110 hover:bg-blue-200">
-                            User
-                          </span>
-                          {renderBadges(coinData.badges.length > 0 ? coinData.badges : currentUser.gamification?.badges)}
-                          {currentUser.gamification?.currentStreak > 0 && !(coinData.badges.length > 0 || currentUser.gamification?.badges?.length > 0) && (
-                            <span className="flex items-center gap-1 text-[10px] sm:text-[11px] text-orange-600 dark:text-orange-400 font-bold bg-orange-50 dark:bg-orange-900/20 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full border border-orange-100 dark:border-orange-800 shadow-sm animate-pulse">
-                              <FaFire /> {currentUser.gamification.currentStreak} Mo Streak
-                            </span>
-                          )}
-                        </div>
-                      )}
+                {/* Name, Role, Badges & Member Date */}
+                <div className="min-w-0 sm:pb-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h1 className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-gray-900 dark:text-white tracking-tight break-words leading-tight">
+                      <EncryptedText text={currentUser.username} />
                     </h1>
+                    {theme?.logoDecoration && THEME_DECORATIONS[theme.logoDecoration] && (
+                      <span
+                        className="text-xl sm:text-2xl drop-shadow-sm cursor-pointer hover:scale-110 transition-transform"
+                        style={THEME_DECORATIONS[theme.logoDecoration].style || {}}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setShowThemeInfo(true);
+                        }}
+                        title={theme.name}
+                      >
+                        {THEME_DECORATIONS[theme.logoDecoration].icon}
+                      </span>
+                    )}
+                    {theme?.icon && !theme?.logoDecoration && (
+                      <span
+                        className="text-xl sm:text-2xl drop-shadow-sm cursor-pointer hover:scale-110 transition-transform"
+                        title={theme.name}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setShowThemeInfo(true);
+                        }}
+                      >
+                        {theme.icon}
+                      </span>
+                    )}
+                    {currentUser.role === 'admin' && (
+                      <span className="inline-flex items-center gap-1 bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800/60 text-xs px-2.5 py-0.5 rounded-full font-semibold">
+                        <FaCrown className="w-2.5 h-2.5" />
+                        Admin
+                      </span>
+                    )}
+                    {currentUser.isDefaultAdmin && (
+                      <span className="inline-flex items-center gap-1 bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800/60 text-xs px-2.5 py-0.5 rounded-full font-semibold">
+                        <FaCrown className="w-2.5 h-2.5" />
+                        Default Admin
+                      </span>
+                    )}
+                    {currentUser.role === 'user' && (
+                      <span className="inline-flex items-center bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 text-xs px-2.5 py-0.5 rounded-full font-semibold">
+                        User
+                      </span>
+                    )}
                   </div>
-                  {/* Member since (aligned next to name) */}
-                  <div className="text-left">
-                    <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 font-mono transition-colors duration-300">
-                      <FaCalendarAlt className="w-3 h-3 inline mr-1" />
-                      Member since {formatDate(currentUser.createdAt)}
-                    </p>
-                  </div>
+
+                  <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-1 flex items-center gap-1.5">
+                    <FaCalendarAlt className="w-3 h-3 shrink-0" />
+                    <span>Member since {formatDate(currentUser.createdAt)}</span>
+                  </p>
+
+                  {/* Badges / Streak */}
+                  {((coinData.badges.length > 0 || currentUser.gamification?.badges?.length > 0) || (currentUser.role === 'user' && currentUser.gamification?.currentStreak > 0)) && (
+                    <div className="flex flex-wrap items-center gap-2 mt-2">
+                      {renderBadges(coinData.badges.length > 0 ? coinData.badges : currentUser.gamification?.badges)}
+                      {currentUser.role === 'user' && currentUser.gamification?.currentStreak > 0 && !(coinData.badges.length > 0 || currentUser.gamification?.badges?.length > 0) && (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-orange-700 dark:text-orange-300 font-semibold bg-orange-50 dark:bg-orange-900/30 px-2.5 py-0.5 rounded-full border border-orange-200 dark:border-orange-800/60">
+                          <FaFire className="w-3 h-3" /> {currentUser.gamification.currentStreak} Mo Streak
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
 
-              {/* Desktop Edit Button (visible on sm/desktop only) */}
-              <div className={`hidden sm:flex flex-shrink-0 ${isVisible ? animationClasses.fadeInRight + ' animation-delay-450' : 'opacity-0 translate-x-8'}`}>
+              {/* Action Buttons (Desktop + Mobile unified) */}
+              <div className="flex items-center gap-2 w-full sm:w-auto shrink-0 sm:pb-1">
                 <button
+                  type="button"
                   onClick={() => setIsEditing(!isEditing)}
-                  className={`bg-gradient-to-r ${!isEditing && isProfileIncomplete ? 'from-amber-400 to-yellow-600 shadow-yellow-500/50' : 'from-blue-500 to-purple-500'} text-white px-4 py-2 rounded-lg ${!isEditing && isProfileIncomplete ? 'hover:from-amber-500 hover:to-yellow-700' : 'hover:from-blue-600 hover:to-purple-600'} transition-all transform hover:scale-105 hover:rotate-1 shadow-lg font-semibold flex items-center gap-2 text-sm group`}
+                  className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all shadow-sm min-h-[42px] ${
+                    !isEditing && isProfileIncomplete
+                      ? 'bg-amber-500 hover:bg-amber-600 text-white'
+                      : isEditing
+                        ? 'bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-800 dark:text-gray-100 border border-gray-200 dark:border-gray-600'
+                        : 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white'
+                  }`}
                 >
-                  <FaEdit className={`w-4 h-4 transition-transform duration-300 ${isEditing ? 'rotate-180' : ''} group-hover:${animationClasses.wiggle}`} />
+                  {isEditing ? <FaTimes className="w-3.5 h-3.5" /> : <FaEdit className="w-3.5 h-3.5" />}
                   {isEditing ? 'Cancel Edit' : (isProfileIncomplete ? 'Complete Profile' : 'Edit Profile')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate((currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? '/admin/settings' : '/user/settings')}
+                  className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-sm font-semibold border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700/60 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors min-h-[42px]"
+                  title="Account Settings"
+                  aria-label="Account Settings"
+                >
+                  <FaCog className="w-4 h-4" />
+                  <span className="hidden md:inline">Settings</span>
                 </button>
               </div>
             </div>
 
-            {/* Row 2: All other details taking full width */}
-            <div className={`w-full ${isVisible ? animationClasses.fadeInUp + ' animation-delay-300' : 'opacity-0 translate-y-4'}`}>
-              {/* Contact Information Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
-                {/* Email - Show only if showEmail setting is true */}
-                {showEmail && (
-                  <div className="bg-gray-50 dark:bg-gray-700 dark:border-gray-600 rounded-lg p-3 border border-gray-200 hover:border-blue-300 transition-all duration-300 hover:shadow-md">
-                    <div className="flex items-center">
-                      <FaEnvelope className="w-4 h-4 mr-3 text-blue-500 flex-shrink-0" />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs text-gray-500 dark:text-gray-400 font-medium mb-1">Email</p>
-                        <p className="text-gray-700 dark:text-gray-200 text-sm break-all">{currentUser.email}</p>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Mobile - Show only if showPhone setting is true */}
-                {showPhone && (
-                  <div className="bg-gray-50 dark:bg-gray-700 dark:border-gray-600 rounded-lg p-3 border border-gray-200 hover:border-green-300 transition-all duration-300 hover:shadow-md">
-                    <div className="flex items-center">
-                      <FaPhone className="w-4 h-4 mr-3 text-green-500 flex-shrink-0" />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs text-gray-500 dark:text-gray-400 font-medium mb-1">Mobile</p>
-                        <p className="text-gray-700 dark:text-gray-200 text-sm">
-                          {currentUser.mobileNumber && currentUser.mobileNumber !== "0000000000"
-                            ? `+91 ${currentUser.mobileNumber.slice(0, 5)} ${currentUser.mobileNumber.slice(5)}`
-                            : "Not provided"
-                          }
-                          {currentUser.isGeneratedMobile && (
-                            <span className="text-xs text-gray-400 block">(Generated for Google signup)</span>
-                          )}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Gender */}
-                <div className={`bg-gray-50 dark:bg-gray-700 dark:border-gray-600 rounded-lg p-3 border border-gray-200 hover:border-purple-300 transition-all duration-300 hover:shadow-md ${visibleCount === 2 ? 'sm:col-span-2' : ''}`}>
-                  <div className="flex items-center">
-                    <FaUser className="w-4 h-4 mr-3 text-purple-500 flex-shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs text-gray-500 dark:text-gray-400 font-medium mb-1">Gender</p>
-                      <p className="text-gray-700 dark:text-gray-200 text-sm capitalize">{currentUser.gender || "Not provided"}</p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Address */}
-                <div className={`bg-gray-50 dark:bg-gray-700 dark:border-gray-600 rounded-lg p-3 border border-gray-200 hover:border-blue-300 transition-all duration-300 hover:shadow-md ${visibleCount <= 3 ? 'sm:col-span-2' : ''}`}>
-                  <div className="flex items-start">
-                    <FaHome className="w-4 h-4 mr-3 text-blue-500 flex-shrink-0 mt-0.5" />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs text-gray-500 dark:text-gray-400 font-medium mb-1">Address</p>
-                      <p className="text-gray-700 dark:text-gray-200 text-sm break-words">{currentUser.address || "Not provided"}</p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Referral Info */}
-                {!isAdmin && (
-                  <div className="bg-indigo-50 dark:bg-indigo-900/30 rounded-lg p-3 border border-indigo-200 dark:border-indigo-800 hover:border-indigo-300 dark:hover:border-indigo-700 transition-all duration-300 hover:shadow-md sm:col-span-2">
-                    <div className="flex items-center justify-between gap-4">
-                      <div className="flex items-center">
-                        <FaStar className="w-4 h-4 mr-3 text-indigo-500 flex-shrink-0" />
-                        <div className="min-w-0 flex-1">
-                          <p className="text-xs text-indigo-500 font-bold mb-1 uppercase tracking-wider">Referral Program</p>
-                          <p className="text-gray-700 dark:text-gray-300 text-sm">Invite friends to <span className="font-bold">UrbanSetu</span> using your link or code and earn <span className="font-bold">100 SetuCoins</span> when they join! Plus, they get <span className="font-bold">50 coins</span> too.</p>
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => setShowReferralModal(true)}
-                        className="text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap"
-                      >
-                        Refer Now
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Referral Code Card - Gold Premium Design */}
-                {!isAdmin && (coinData.loading || coinData.referralCode || coinData.error) && (
-                  <div
-                    className={`sm:col-span-2 relative overflow-hidden rounded-xl p-4 transition-all duration-300 ${(!coinData.loading && !coinData.error) ? 'cursor-pointer group hover:shadow-lg hover:scale-[1.01] active:scale-[0.99]' : ''}`}
-                    style={{ background: coinData.error ? 'linear-gradient(135deg, #fee2e2 0%, #fecaca 100%)' : 'linear-gradient(135deg, #f6d365 0%, #fda085 50%, #f6d365 100%)' }}
-                    onClick={() => {
-                      if (coinData.error) {
-                        setCoinData(prev => ({ ...prev, loading: true, error: null }));
-                        setHistoryRefreshTrigger(prev => prev + 1); // Trigger retry
-                        return;
-                      }
-                      if (coinData.loading || !coinData.referralCode) return;
-                      navigator.clipboard.writeText(coinData.referralCode);
-                      setReferralCodeCopied(true);
-                      setTimeout(() => setReferralCodeCopied(false), 2000);
-                    }}
-                    title={coinData.loading ? "Loading referral code..." : coinData.error ? "Click to retry" : "Click to copy referral code"}
-                  >
-                    {!coinData.loading && !coinData.error && (
-                      <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/30 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-1000" />
-                    )}
-                    <div className="relative flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className={`w-10 h-10 ${coinData.error ? 'bg-red-200' : 'bg-white/30'} backdrop-blur-sm rounded-xl flex items-center justify-center shadow-inner`}>
-                          {coinData.error ? <FaTimes className="text-red-700" /> : <FaUserFriends className="text-amber-800 text-lg" />}
-                        </div>
-                        <div>
-                          <p className={`text-[10px] uppercase tracking-[0.15em] ${coinData.error ? 'text-red-800' : 'text-amber-900/70'} font-bold`}>Your Referral Code</p>
-                          {coinData.loading ? (
-                            <div className="flex items-center gap-2 mt-1">
-                              <UrbanSetuSpinner size="sm" isBright={false} />
-                              <p className="text-xs sm:text-sm font-bold text-amber-900 animate-pulse">
-                                {(!currentUser?.gamification?.referralCode && new Date(currentUser?.createdAt) < new Date('2026-04-12'))
-                                  ? 'Generating Your Referral code...'
-                                  : 'Fetching Your referral code...'}
-                              </p>
-                            </div>
-                          ) : coinData.error ? (
-                            <p className="text-xs sm:text-sm font-bold text-red-700 mt-1">
-                              {coinData.error}. <span className="underline cursor-pointer">Tap to retry</span>
-                            </p>
-                          ) : (
-                            <p className="text-xl font-black tracking-[0.3em] text-amber-900 font-mono">{coinData.referralCode}</p>
-                          )}
-                        </div>
-                      </div>
-                      {!coinData.loading && !coinData.error && (
-                        <div className="flex items-center gap-2">
-                          {referralCodeCopied ? (
-                            <span className="text-xs font-bold text-amber-900 bg-white/40 px-3 py-1.5 rounded-full flex items-center gap-1.5 transition-all"><FaCheck className="text-green-700" /> Copied!</span>
-                          ) : (
-                            <span className="text-xs font-bold text-amber-900/80 bg-white/30 px-3 py-1.5 rounded-full flex items-center gap-1.5 group-hover:bg-white/50 transition-colors"><FaCopy /> Tap to copy</span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
+            {/* Profile Completion Alert */}
+            {isProfileIncomplete && (
+              <div className="mb-4 rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-900/25 px-4 py-3 flex items-start gap-2.5">
+                <FaExclamationTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
+                <p className="text-xs sm:text-sm text-amber-800 dark:text-amber-300 font-medium">
+                  Complete your profile & earn 20 SetuCoins to unlock rewards!
+                </p>
               </div>
+            )}
 
-              {/* Profile Completion Status */}
-              {isProfileIncomplete && (
-                <div className="bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 rounded-lg p-3 mb-3">
-                  <p className="text-sm text-amber-700 dark:text-amber-400 font-medium text-center sm:text-left">
-                    ⚠️ Complete your profile & earn 20 SetuCoins to unlock rewards!
-                  </p>
-                </div>
+            {/* Contact & Identity Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+              {showEmail && (
+                <ProfileInfoTile
+                  icon={<FaEnvelope className="w-4 h-4" />}
+                  iconBg="bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400"
+                  label="Email"
+                >
+                  <span className="break-all">{currentUser.email}</span>
+                </ProfileInfoTile>
               )}
 
-              {/* Blockchain Trust Layer */}
-              <div className={`bg-gradient-to-br from-indigo-50 to-blue-50 dark:from-indigo-900/20 dark:to-blue-900/20 rounded-xl p-4 border border-indigo-100 dark:border-indigo-800/50 shadow-sm sm:col-span-2 ${isVisible ? animationClasses.fadeInUp + ' animation-delay-600' : 'opacity-0'}`}>
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center text-white shadow-indigo-200 dark:shadow-none shadow-lg">
-                      <FaShieldAlt />
+              {showPhone && (
+                <ProfileInfoTile
+                  icon={<FaPhone className="w-4 h-4" />}
+                  iconBg="bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400"
+                  label="Mobile"
+                >
+                  <span>
+                    {currentUser.mobileNumber && currentUser.mobileNumber !== "0000000000"
+                      ? `+91 ${currentUser.mobileNumber.slice(0, 5)} ${currentUser.mobileNumber.slice(5)}`
+                      : "Not provided"}
+                  </span>
+                  {currentUser.isGeneratedMobile && (
+                    <span className="text-[11px] font-normal text-gray-500 dark:text-gray-400 block mt-0.5">
+                      (Generated for Google signup)
+                    </span>
+                  )}
+                </ProfileInfoTile>
+              )}
+
+              <ProfileInfoTile
+                icon={<FaUser className="w-4 h-4" />}
+                iconBg="bg-purple-100 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400"
+                label="Gender"
+                className={visibleCount === 2 ? 'sm:col-span-2' : ''}
+              >
+                <span className="capitalize">{currentUser.gender || "Not provided"}</span>
+              </ProfileInfoTile>
+
+              <ProfileInfoTile
+                icon={<FaHome className="w-4 h-4" />}
+                iconBg="bg-sky-100 dark:bg-sky-900/40 text-sky-600 dark:text-sky-400"
+                label="Address"
+                className={visibleCount <= 3 ? 'sm:col-span-2' : ''}
+              >
+                <span>{currentUser.address || "Not provided"}</span>
+              </ProfileInfoTile>
+            </div>
+
+            {/* Unified Referral Hub (Non-Admin) */}
+            {!isAdmin && (
+              <div className="mb-3 rounded-xl border border-amber-200/80 dark:border-amber-700/50 bg-gradient-to-br from-amber-50/80 via-white to-indigo-50/60 dark:from-amber-950/25 dark:via-gray-900/60 dark:to-indigo-950/25 p-4">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                      <FaStar className="w-4 h-4" />
                     </div>
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <p className="text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-widest">Blockchain Trust Layer</p>
-                        <button
-                          type="button"
-                          onClick={() => setShowBlockchainInfo(true)}
-                          className="text-indigo-500 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-200 transition-colors p-0.5 rounded-full hover:bg-indigo-100 dark:hover:bg-indigo-900/40"
-                          title="What is Blockchain Trust Layer? Learn end-to-end details"
-                          aria-label="Learn about Blockchain Trust Layer"
-                        >
-                          <FaInfoCircle className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                      <h4 className="text-sm font-black text-gray-800 dark:text-white">
-                        {currentUser.blockchain?.walletAddress
-                          ? `Linked: ${currentUser.blockchain.walletAddress.slice(0, 6)}...${currentUser.blockchain.walletAddress.slice(-4)}`
-                          : "Secure your identity on-chain"}
-                      </h4>
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                        Referral Program
+                      </p>
+                      <p className="text-xs sm:text-sm text-gray-700 dark:text-gray-300 mt-0.5 leading-relaxed">
+                        Invite friends to <span className="font-semibold text-gray-900 dark:text-white">UrbanSetu</span> and earn <span className="font-semibold text-amber-700 dark:text-amber-300">100 SetuCoins</span> — they get <span className="font-semibold text-amber-700 dark:text-amber-300">50 coins</span> too.
+                      </p>
                     </div>
                   </div>
 
-                  {!currentUser.blockchain?.walletAddress ? (
-                    <button
-                      type="button"
-                      onClick={handleConnectWallet}
-                      disabled={walletConnecting}
-                      className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2 rounded-lg transition-all active:scale-95 shadow-md shadow-indigo-200 dark:shadow-none w-full sm:w-auto justify-center disabled:opacity-60 disabled:cursor-not-allowed"
-                    >
-                      {walletConnecting ? (
-                        <>
-                          <UrbanSetuSpinner size="xs" isBright={true} />
-                          <span>Connecting...</span>
-                        </>
-                      ) : (
-                        <>
-                          <FaHandshake /> Connect Wallet
-                        </>
-                      )}
-                    </button>
-                  ) : (
-                    <div className="flex items-center gap-2 flex-wrap justify-center sm:justify-end">
-                      <div className="flex items-center gap-2 px-3 py-1.5 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 rounded-lg text-xs font-bold">
-                        <FaCheck /> Verified on {currentUser.blockchain.network === 'ethereum' ? 'Ethereum' : 'Polygon'}
-                      </div>
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+                    {(coinData.loading || coinData.referralCode || coinData.error) && (
                       <button
                         type="button"
-                        onClick={handleDisconnectWallet}
-                        disabled={walletDisconnecting}
-                        className="flex items-center gap-1.5 px-3 py-1.5 bg-red-50 hover:bg-red-100 dark:bg-red-900/20 dark:hover:bg-red-900/40 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800/50 rounded-lg text-xs font-bold transition-colors disabled:opacity-60"
-                        title="Unlink wallet from this account"
+                        onClick={() => {
+                          if (coinData.error) {
+                            setCoinData(prev => ({ ...prev, loading: true, error: null }));
+                            setHistoryRefreshTrigger(prev => prev + 1);
+                            return;
+                          }
+                          if (coinData.loading || !coinData.referralCode) return;
+                          navigator.clipboard.writeText(coinData.referralCode);
+                          setReferralCodeCopied(true);
+                          setTimeout(() => setReferralCodeCopied(false), 2000);
+                        }}
+                        title={coinData.loading ? "Loading referral code..." : coinData.error ? "Click to retry" : "Click to copy referral code"}
+                        className={`inline-flex items-center justify-between sm:justify-center gap-3 px-3.5 py-2 rounded-xl border text-left transition-colors min-h-[42px] ${
+                          coinData.error
+                            ? 'border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300'
+                            : 'border-amber-300/80 dark:border-amber-700/60 bg-white/90 dark:bg-gray-800/90 hover:bg-amber-50 dark:hover:bg-amber-900/30 text-amber-900 dark:text-amber-200'
+                        }`}
                       >
-                        {walletDisconnecting ? (
-                          <>
+                        {coinData.loading ? (
+                          <span className="inline-flex items-center gap-2 text-xs font-semibold">
                             <UrbanSetuSpinner size="xs" />
-                            <span>Disconnecting...</span>
-                          </>
+                            Loading code...
+                          </span>
+                        ) : coinData.error ? (
+                          <span className="text-xs font-semibold">{coinData.error} • Retry</span>
                         ) : (
                           <>
-                            <FaTimes /> Disconnect
+                            <span className="font-mono text-sm font-black tracking-[0.22em]">{coinData.referralCode}</span>
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-200">
+                              {referralCodeCopied ? <><FaCheck className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400" /> Copied</> : <><FaCopy className="w-2.5 h-2.5" /> Copy</>}
+                            </span>
                           </>
                         )}
                       </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setShowReferralModal(true)}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold transition-colors shadow-sm whitespace-nowrap min-h-[42px]"
+                    >
+                      <FaUserFriends className="w-3.5 h-3.5" />
+                      Refer Now
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Blockchain Trust Layer */}
+            <div className="rounded-xl p-4 border border-indigo-200/70 dark:border-indigo-800/50 bg-indigo-50/60 dark:bg-indigo-950/25">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center text-white shadow-sm shrink-0">
+                    <FaShieldAlt className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <p className="text-[11px] font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-wider">Blockchain Trust Layer</p>
+                      <button
+                        type="button"
+                        onClick={() => setShowBlockchainInfo(true)}
+                        className="text-indigo-500 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-200 transition-colors p-0.5 rounded-full"
+                        title="What is Blockchain Trust Layer? Learn end-to-end details"
+                        aria-label="Learn about Blockchain Trust Layer"
+                      >
+                        <FaInfoCircle className="w-3.5 h-3.5" />
+                      </button>
                     </div>
-                  )}
+                    <h4 className="text-sm font-bold text-gray-900 dark:text-white truncate">
+                      {currentUser.blockchain?.walletAddress
+                        ? `Linked: ${currentUser.blockchain.walletAddress.slice(0, 6)}...${currentUser.blockchain.walletAddress.slice(-4)}`
+                        : "Secure your identity on-chain"}
+                    </h4>
+                  </div>
                 </div>
 
-                {currentUser.blockchain?.walletAddress && (
-                  <div className="mt-3 pt-3 border-t border-indigo-100 dark:border-indigo-800/50 flex justify-between items-center">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] text-gray-500 dark:text-gray-400 uppercase font-bold">Trust Score:</span>
-                      <span className="text-xs font-black text-indigo-600 dark:text-indigo-400">{currentUser.blockchain.trustScore || 0}/100</span>
+                {!currentUser.blockchain?.walletAddress ? (
+                  <button
+                    type="button"
+                    onClick={handleConnectWallet}
+                    disabled={walletConnecting}
+                    className="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl transition-colors shadow-sm w-full sm:w-auto disabled:opacity-60 disabled:cursor-not-allowed min-h-[40px]"
+                  >
+                    {walletConnecting ? (
+                      <>
+                        <UrbanSetuSpinner size="xs" isBright={true} />
+                        <span>Connecting...</span>
+                      </>
+                    ) : (
+                      <>
+                        <FaHandshake className="w-4 h-4" /> Connect Wallet
+                      </>
+                    )}
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2 flex-wrap justify-start sm:justify-end">
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-100 dark:bg-emerald-900/35 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/50 rounded-xl text-xs font-semibold">
+                      <FaCheck className="w-3 h-3" /> Verified on {currentUser.blockchain.network === 'ethereum' ? 'Ethereum' : 'Polygon'}
                     </div>
-                    <div className="h-1.5 flex-1 mx-4 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-gradient-to-r from-indigo-500 to-blue-500 transition-all duration-1000"
-                        style={{ width: `${currentUser.blockchain.trustScore || 0}%` }}
-                      />
-                    </div>
+                    <button
+                      type="button"
+                      onClick={handleDisconnectWallet}
+                      disabled={walletDisconnecting}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-red-50 hover:bg-red-100 dark:bg-red-900/25 dark:hover:bg-red-900/40 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800/50 rounded-xl text-xs font-semibold transition-colors disabled:opacity-60"
+                      title="Unlink wallet from this account"
+                    >
+                      {walletDisconnecting ? (
+                        <>
+                          <UrbanSetuSpinner size="xs" />
+                          <span>Disconnecting...</span>
+                        </>
+                      ) : (
+                        <>
+                          <FaTimes className="w-3 h-3" /> Disconnect
+                        </>
+                      )}
+                    </button>
                   </div>
                 )}
               </div>
 
-              {/* Year in Review (Flashback) Card — visible Dec 20 through Jan 15 when unlocked */}
-              {flashbackStatus.available && flashbackStatus.route && (
-                <div
-                  onClick={() => navigate(flashbackStatus.route)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      navigate(flashbackStatus.route);
-                    }
-                  }}
-                  className={`mt-3 relative overflow-hidden bg-gradient-to-r from-indigo-600/15 via-purple-600/15 to-pink-600/15 dark:from-indigo-900/40 dark:via-purple-900/35 dark:to-pink-900/30 rounded-xl p-4 border border-purple-200 dark:border-purple-700/60 hover:border-purple-400 dark:hover:border-purple-500 shadow-sm hover:shadow-lg transition-all duration-300 cursor-pointer group sm:col-span-2 ${isVisible ? animationClasses.fadeInUp + ' animation-delay-600' : 'opacity-0'}`}
-                >
-                  <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-                    <div className="flex items-center gap-3 text-center sm:text-left">
-                      <div className="w-10 h-10 bg-gradient-to-br from-purple-600 to-pink-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-purple-500/25 shrink-0 group-hover:scale-105 transition-transform">
-                        <FaFilm />
-                      </div>
-                      <div>
-                        <p className="text-[11px] font-bold text-purple-600 dark:text-purple-300 uppercase tracking-widest">
-                          ✨ UrbanSetu {flashbackStatus.year} Flashback
-                        </p>
-                        <h4 className="text-sm font-black text-gray-800 dark:text-white">
-                          {flashbackStatus.isAdmin
-                            ? `Your ${flashbackStatus.year} Leadership Recap is ready`
-                            : `Your ${flashbackStatus.year} Year in Review is ready`}
-                        </h4>
-                        <p className="text-xs text-gray-600 dark:text-gray-300 mt-0.5">
-                          Relive your milestones & top moments • Available until Jan 15
-                        </p>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        navigate(flashbackStatus.route);
-                      }}
-                      className="flex items-center gap-2 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white text-xs font-bold px-4 py-2 rounded-lg transition-all active:scale-95 shadow-md shadow-purple-500/25 w-full sm:w-auto justify-center whitespace-nowrap"
-                    >
-                      <FaPlay className="text-[10px]" /> Watch Recap
-                    </button>
+              {currentUser.blockchain?.walletAddress && (
+                <div className="mt-3 pt-3 border-t border-indigo-200/60 dark:border-indigo-800/40 flex items-center gap-3">
+                  <span className="text-[11px] text-gray-500 dark:text-gray-400 uppercase font-bold shrink-0">Trust Score</span>
+                  <div className="h-2 flex-1 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-indigo-500 to-blue-500 transition-all duration-700"
+                      style={{ width: `${currentUser.blockchain.trustScore || 0}%` }}
+                    />
                   </div>
+                  <span className="text-xs font-extrabold text-indigo-700 dark:text-indigo-300 shrink-0">{currentUser.blockchain.trustScore || 0}/100</span>
                 </div>
               )}
             </div>
 
-            {/* Edit Profile Button (Mobile only) */}
-            <div className="mt-3 flex justify-end w-full sm:hidden">
-              <button
-                onClick={() => setIsEditing(!isEditing)}
-                className={`bg-gradient-to-r ${!isEditing && isProfileIncomplete ? 'from-amber-400 to-yellow-600 shadow-yellow-500/50' : 'from-blue-500 to-purple-500'} text-white px-5 sm:px-4 py-4 sm:py-2 rounded-lg ${!isEditing && isProfileIncomplete ? 'hover:from-amber-500 hover:to-yellow-700' : 'hover:from-blue-600 hover:to-purple-600'} transition-all transform hover:scale-105 hover:rotate-1 shadow-lg font-semibold flex items-center gap-2 sm:gap-2 text-base sm:text-sm w-full sm:w-auto justify-center group ${isVisible ? animationClasses.fadeInRight + ' animation-delay-450' : 'opacity-0 translate-x-8'}`}
+            {/* Year in Review (Flashback) Card — visible Dec 20 through Jan 15 when unlocked */}
+            {flashbackStatus.available && flashbackStatus.route && (
+              <div
+                onClick={() => navigate(flashbackStatus.route)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    navigate(flashbackStatus.route);
+                  }
+                }}
+                className="mt-3 relative overflow-hidden bg-gradient-to-r from-indigo-600/10 via-purple-600/10 to-pink-600/10 dark:from-indigo-900/35 dark:via-purple-900/30 dark:to-pink-900/25 rounded-xl p-4 border border-purple-200/80 dark:border-purple-700/60 hover:border-purple-400 dark:hover:border-purple-500 transition-all cursor-pointer group"
               >
-                <FaEdit className={`w-5 h-5 transition-transform duration-300 ${isEditing ? 'rotate-180' : ''} group-hover:${animationClasses.wiggle}`} />
-                {isEditing ? 'Cancel Edit' : (isProfileIncomplete ? 'Complete Profile' : 'Edit Profile')}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 bg-gradient-to-br from-purple-600 to-pink-600 rounded-xl flex items-center justify-center text-white shadow-sm shrink-0">
+                      <FaFilm className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-bold text-purple-700 dark:text-purple-300 uppercase tracking-wider">
+                        ✨ UrbanSetu {flashbackStatus.year} Flashback
+                      </p>
+                      <h4 className="text-sm font-bold text-gray-900 dark:text-white">
+                        {flashbackStatus.isAdmin
+                          ? `Your ${flashbackStatus.year} Leadership Recap is ready`
+                          : `Your ${flashbackStatus.year} Year in Review is ready`}
+                      </h4>
+                      <p className="text-xs text-gray-600 dark:text-gray-300 mt-0.5">
+                        Relive your milestones & top moments • Available until Jan 15
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      navigate(flashbackStatus.route);
+                    }}
+                    className="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl transition-colors shadow-sm w-full sm:w-auto whitespace-nowrap min-h-[40px]"
+                  >
+                    <FaPlay className="text-[10px]" /> Watch Recap
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Edit Profile Form */}
+        {isEditing && (
+          <section className="bg-white dark:bg-gray-800/90 border border-gray-200/80 dark:border-gray-700/80 rounded-2xl shadow-sm p-4 sm:p-6 lg:p-8">
+            <div className="flex items-center justify-between gap-3 pb-4 mb-5 border-b border-gray-100 dark:border-gray-700/70">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                  <FaEdit className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-lg sm:text-xl font-bold text-gray-900 dark:text-white leading-tight">
+                    Edit Profile Information
+                  </h2>
+                  <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400">Update your avatar, contact info, and address</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsEditing(false);
+                  setEmailVerified(false);
+                  setOtpSent(false);
+                  setOtp("");
+                  setOtpError("");
+                  setResendTimer(0);
+                  setCanResend(true);
+                }}
+                className="p-2 rounded-xl text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                aria-label="Close edit form"
+              >
+                <FaTimes className="w-4 h-4" />
               </button>
             </div>
-          </div>
-        </div>
-
-        {/* Edit Profile Form - show below profile card, push stats down when editing */}
-        {isEditing && (
-          <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-lg p-8 mb-6 ${animationClasses.slideInUp}`}>
-            <h2 className="text-2xl font-bold text-gray-800 dark:text-white mb-6 flex items-center group">
-              <FaEdit className={`w-5 h-5 mr-2 text-blue-600 transition-transform duration-300 group-hover:${animationClasses.wiggle}`} />
-              <span className="bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
-                Edit Profile Information
-              </span>
-            </h2>
             <form onSubmit={onSubmitForm} className="space-y-6">
               <div className="flex flex-col items-start mb-6 w-full">
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-4 flex items-center self-start">
@@ -2120,12 +2144,12 @@ export default function Profile() {
                             <button
                               type="button"
                               onClick={() => setFormData({ ...formData, avatar: url })}
-                              className={`w-12 h-12 rounded-full border-2 transition-all duration-300 transform hover:scale-110 hover:shadow-lg ${formData.avatar === url ? 'border-blue-500 shadow-lg scale-105' : 'border-gray-300 hover:border-blue-400'} focus:outline-none focus:ring-2 focus:ring-blue-400 ${animationClasses.bounceIn} animation-delay-${idx * 50}`}
+                              className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 transition-all duration-200 hover:scale-105 ${formData.avatar === url ? 'border-blue-600 ring-2 ring-blue-500/30 shadow-md scale-105' : 'border-gray-300 dark:border-gray-600 hover:border-blue-400'} focus:outline-none focus:ring-2 focus:ring-blue-400`}
                             >
                               <img
                                 src={url}
                                 alt={`Avatar ${idx + 1}`}
-                                className="w-full h-full rounded-full object-cover transition-all duration-300 hover:brightness-110"
+                                className="w-full h-full rounded-full object-cover"
                               />
                             </button>
                             {/* Tooltip */}
@@ -2135,7 +2159,7 @@ export default function Profile() {
                           </div>
                         ))}
                         <div className="relative group">
-                          <label className={`w-12 h-12 rounded-full border-2 border-blue-300 dark:border-blue-700/60 flex items-center justify-center cursor-pointer bg-blue-50/80 dark:bg-blue-900/30 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-all duration-300 transform hover:scale-110 hover:shadow-lg hover:border-blue-500 group ${animationClasses.bounceIn} animation-delay-${defaultAvatars.length * 50} ${uploadingAvatar ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                          <label className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 border-blue-300 dark:border-blue-700/60 flex items-center justify-center cursor-pointer bg-blue-50/80 dark:bg-blue-900/30 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-all duration-200 hover:scale-105 hover:border-blue-500 ${uploadingAvatar ? 'opacity-50 cursor-not-allowed' : ''}`}>
                             <input
                               type="file"
                               accept="image/*"
@@ -2146,7 +2170,7 @@ export default function Profile() {
                             {uploadingAvatar ? (
                               <UrbanSetuSpinner size="sm" />
                             ) : (
-                              <FaUpload className={`text-blue-600 dark:text-blue-400 group-hover:text-blue-500 transition-colors duration-300 group-hover:${animationClasses.wiggle}`} />
+                              <FaUpload className="text-blue-600 dark:text-blue-400 w-4 h-4" />
                             )}
                           </label>
                           {/* Tooltip */}
@@ -2158,9 +2182,9 @@ export default function Profile() {
                           <button
                             type="button"
                             onClick={() => setFormData({ ...formData, avatar: "" })}
-                            className={`w-12 h-12 rounded-full border-2 border-red-400 flex items-center justify-center bg-red-50 hover:bg-red-100 transition-all duration-300 transform hover:scale-110 hover:shadow-lg hover:border-red-500 group ${animationClasses.bounceIn} animation-delay-${(defaultAvatars.length + 1) * 50}`}
+                            className="w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 border-red-300 dark:border-red-800/70 flex items-center justify-center bg-red-50 dark:bg-red-950/30 hover:bg-red-100 dark:hover:bg-red-900/40 transition-all duration-200 hover:scale-105 hover:border-red-500"
                           >
-                            <FaTrash className={`text-red-500 group-hover:text-red-600 transition-colors duration-300 group-hover:${animationClasses.wiggle}`} />
+                            <FaTrash className="text-red-500 dark:text-red-400 w-4 h-4" />
                           </button>
                           {/* Tooltip */}
                           <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-[10px] text-white bg-red-600/95 rounded-md opacity-0 group-hover:opacity-100 transition-all duration-200 pointer-events-none whitespace-nowrap z-50 shadow-md scale-95 group-hover:scale-100 font-medium">
@@ -2170,7 +2194,7 @@ export default function Profile() {
                       </div>
                     
                     {/* DiceBear Avatar Customization */}
-                    <div className="mt-6 w-full flex flex-col items-center bg-gray-50 dark:bg-gray-800/40 p-6 rounded-2xl border border-gray-200/50 dark:border-gray-700/50 max-w-2xl mx-auto shadow-sm">
+                    <div className="mt-5 w-full flex flex-col items-center bg-gray-50/80 dark:bg-gray-900/40 p-4 sm:p-5 rounded-2xl border border-gray-200/80 dark:border-gray-700/70 max-w-2xl mx-auto">
                       <div className="font-semibold text-gray-700 dark:text-gray-300 mb-4 flex items-center gap-1.5 self-start text-base">
                         <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span>
                         Or create a custom DiceBear avatar:
@@ -2249,7 +2273,7 @@ export default function Profile() {
                         </div>
                         <button
                           type="button"
-                          className="w-full sm:w-auto bg-gradient-to-r from-blue-500 to-purple-500 hover:from-blue-600 hover:to-purple-600 text-white px-6 py-3 rounded-xl hover:scale-105 active:scale-95 transition-all shadow-md font-semibold flex items-center justify-center gap-2"
+                          className="w-full sm:w-auto bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white px-5 py-2.5 rounded-xl transition-colors shadow-sm font-semibold text-sm flex items-center justify-center gap-2 min-h-[42px]"
                           onClick={async () => {
                             const url = buildDicebearUrl();
                             setFormData({ ...formData, avatar: url });
@@ -2737,7 +2761,7 @@ export default function Profile() {
                 </div>
               </div>
 
-              <div className="flex justify-end space-x-4">
+              <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 sm:gap-3 pt-2 border-t border-gray-100 dark:border-gray-700/70">
                 <button
                   type="button"
                   onClick={() => {
@@ -2750,19 +2774,19 @@ export default function Profile() {
                     setResendTimer(0);
                     setCanResend(true);
                   }}
-                  className="bg-gradient-to-r from-gray-500 to-gray-600 text-white px-6 py-3 rounded-lg hover:from-gray-600 hover:to-gray-700 transition-all transform hover:scale-105 shadow-lg font-semibold flex items-center gap-2"
+                  className="bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-600 px-5 py-2.5 rounded-xl hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors font-semibold text-sm flex items-center justify-center gap-2 min-h-[42px]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className={`bg-gradient-to-r from-blue-500 to-purple-500 text-white px-6 py-3 rounded-lg hover:from-blue-600 hover:to-purple-600 transition-all transform hover:scale-105 shadow-lg font-semibold flex items-center gap-2 ${loading ||
+                  className={`bg-gradient-to-r from-blue-600 to-indigo-600 text-white px-6 py-2.5 rounded-xl hover:from-blue-700 hover:to-indigo-700 transition-colors shadow-sm font-semibold text-sm flex items-center justify-center gap-2 min-h-[42px] ${loading ||
                     emailValidation.loading ||
                     mobileValidation.loading ||
                     emailValidation.available === false ||
                     mobileValidation.available === false ||
                     (formData.email !== originalEmail && !emailVerified)
-                    ? 'opacity-60 cursor-not-allowed transform-none' : ''
+                    ? 'opacity-60 cursor-not-allowed' : ''
                     }`}
                   disabled={
                     loading ||
@@ -2779,23 +2803,29 @@ export default function Profile() {
                       Saving...
                     </span>
                   ) : (
-                    'Save Changes'
+                    <>
+                      <FaCheck className="w-3.5 h-3.5" />
+                      Save Changes
+                    </>
                   )}
                 </button>
               </div>
               {updateError && !emailError && !mobileError && (
-                <div className="text-red-600 text-sm mt-3">{updateError}</div>
+                <div className="text-red-600 dark:text-red-400 text-sm mt-3">{updateError}</div>
               )}
             </form>
-          </div>
+          </section>
         )}
         {/* Show success message outside the edit form so it's visible after closing */}
         {!isEditing && updateSuccess && (
-          <div className="text-green-600 dark:text-green-400 text-sm mb-6">Profile updated successfully!</div>
+          <div className="rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50 dark:bg-emerald-950/30 px-4 py-3 text-emerald-700 dark:text-emerald-300 text-sm font-medium flex items-center gap-2">
+            <FaCheck className="w-3.5 h-3.5 shrink-0" />
+            Profile updated successfully!
+          </div>
         )}
 
         {/* SetuCoins Section */}
-        <div className={`mb-8 ${isVisible ? animationClasses.fadeInUp + ' animation-delay-450' : 'opacity-0 translate-y-8'}`}>
+        <div>
           {isAdmin ? (
             <AdminCoinCard loading={coinData.loading} />
           ) : (
@@ -2819,8 +2849,8 @@ export default function Profile() {
               />
 
               {/* Expandable History */}
-              <div id="recent-transactions" className={`transition-all duration-500 ease-in-out overflow-hidden ${showCoinHistory ? 'max-h-[1000px] opacity-100 mt-6' : 'max-h-0 opacity-0'}`}>
-                <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl border border-gray-100 dark:border-gray-700 p-2">
+              <div id="recent-transactions" className={`transition-all duration-500 ease-in-out overflow-hidden ${showCoinHistory ? 'max-h-[1000px] opacity-100 mt-4' : 'max-h-0 opacity-0'}`}>
+                <div className="bg-white dark:bg-gray-800/90 rounded-2xl shadow-sm border border-gray-200/80 dark:border-gray-700/80 p-2">
                   <CoinHistory initialOpen={true} refreshTrigger={historyRefreshTrigger} />
                 </div>
               </div>
@@ -2828,412 +2858,374 @@ export default function Profile() {
           )}
         </div>
 
-        {/* Stats Section - show below profile card if not editing, below edit form if editing */}
-        <div className={`grid grid-cols-2 md:grid-cols-3 ${isAdmin ? 'lg:grid-cols-3' : 'lg:grid-cols-6'} gap-3 sm:gap-4 mb-6`}>
-          <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-lg p-3 sm:p-4 text-center group hover:shadow-2xl transition-all duration-500 hover:scale-105 hover:-translate-y-2 ${isVisible ? animationClasses.scaleIn + ' animation-delay-450' : 'opacity-0 scale-95'}`}>
-            <div className={`bg-blue-100 dark:bg-blue-900 w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center mx-auto mb-2 sm:mb-3 group-hover:bg-blue-200 dark:group-hover:bg-blue-800 transition-all duration-300 ${animationClasses.float} group-hover:scale-110`}>
-              {isAdmin ? (
-                <FaStar className="w-5 h-5 text-blue-600 dark:text-blue-400 group-hover:text-blue-700 max-w-none transition-colors duration-300" />
-              ) : (
-                <FaHome className="w-5 h-5 text-blue-600 dark:text-blue-400 group-hover:text-blue-700 transition-colors duration-300" />
-              )}
+        {/* Stats Section */}
+        <section className={`grid grid-cols-2 sm:grid-cols-3 ${isAdmin ? 'lg:grid-cols-3' : 'lg:grid-cols-6'} gap-3 sm:gap-4`}>
+          <div className="bg-white dark:bg-gray-800/90 border border-gray-200/80 dark:border-gray-700/80 rounded-2xl shadow-sm p-4 text-center hover:border-blue-300/80 dark:hover:border-blue-700/60 transition-colors">
+            <div className="bg-blue-50 dark:bg-blue-900/35 w-10 h-10 rounded-xl flex items-center justify-center mx-auto mb-2.5 text-blue-600 dark:text-blue-400">
+              {isAdmin ? <FaStar className="w-4 h-4" /> : <FaHome className="w-4 h-4" />}
             </div>
-            <h3 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors duration-300">
+            <h3 className="text-xl sm:text-2xl font-extrabold text-gray-900 dark:text-white tabular-nums">
               {isAdmin
-                ? (statsAnimated ? <AnimatedCounter end={userStats.receivedReviews} delay={500} /> : userStats.receivedReviews)
-                : (statsAnimated ? <AnimatedCounter end={userStats.listings} delay={500} /> : userStats.listings)
+                ? (statsAnimated ? <AnimatedCounter end={userStats.receivedReviews} delay={300} /> : userStats.receivedReviews)
+                : (statsAnimated ? <AnimatedCounter end={userStats.listings} delay={300} /> : userStats.listings)
               }
             </h3>
-            <p className="text-[10px] sm:text-sm text-gray-600 dark:text-gray-400 group-hover:text-blue-500 transition-colors duration-300">
+            <p className="text-xs text-gray-500 dark:text-gray-400 font-medium mt-0.5">
               {isAdmin ? 'Reviews' : 'My Listings'}
             </p>
           </div>
-          <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-lg p-3 sm:p-4 text-center group hover:shadow-2xl transition-all duration-500 hover:scale-105 hover:-translate-y-2 ${isVisible ? animationClasses.scaleIn + ' animation-delay-600' : 'opacity-0 scale-95'}`}>
-            <div className={`bg-green-100 dark:bg-green-900 w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center mx-auto mb-2 sm:mb-3 group-hover:bg-green-200 dark:group-hover:bg-green-800 transition-all duration-300 ${animationClasses.float} group-hover:scale-110`}>
-              <FaCalendarAlt className="w-5 h-5 text-green-600 dark:text-green-400 group-hover:text-green-700 transition-colors duration-300" />
+
+          <div className="bg-white dark:bg-gray-800/90 border border-gray-200/80 dark:border-gray-700/80 rounded-2xl shadow-sm p-4 text-center hover:border-emerald-300/80 dark:hover:border-emerald-700/60 transition-colors">
+            <div className="bg-emerald-50 dark:bg-emerald-900/35 w-10 h-10 rounded-xl flex items-center justify-center mx-auto mb-2.5 text-emerald-600 dark:text-emerald-400">
+              <FaCalendarAlt className="w-4 h-4" />
             </div>
-            <h3 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white group-hover:text-green-600 dark:group-hover:text-green-400 transition-colors duration-300">
-              {statsAnimated ? <AnimatedCounter end={userStats.appointments} delay={650} /> : userStats.appointments}
+            <h3 className="text-xl sm:text-2xl font-extrabold text-gray-900 dark:text-white tabular-nums">
+              {statsAnimated ? <AnimatedCounter end={userStats.appointments} delay={400} /> : userStats.appointments}
             </h3>
-            <p className="text-[10px] sm:text-sm text-gray-600 dark:text-gray-400 group-hover:text-green-500 transition-colors duration-300">Appointments</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 font-medium mt-0.5">Appointments</p>
           </div>
-          <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-lg p-3 sm:p-4 text-center group hover:shadow-2xl transition-all duration-500 hover:scale-105 hover:-translate-y-2 ${isVisible ? animationClasses.scaleIn + ' animation-delay-750' : 'opacity-0 scale-95'}`}>
-            <div className={`w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center mx-auto mb-2 sm:mb-3 transition-all duration-300 ${isAdmin ? 'bg-indigo-100 group-hover:bg-indigo-200 dark:bg-indigo-900 dark:group-hover:bg-indigo-800' : 'bg-red-100 group-hover:bg-red-200 dark:bg-red-900 dark:group-hover:bg-red-800'} ${animationClasses.heartbeat} group-hover:scale-110`}>
-              {isAdmin ? (
-                <FaHome className="w-5 h-5 text-indigo-600 dark:text-indigo-400 group-hover:text-indigo-700 transition-colors duration-300" />
-              ) : (
-                <FaHeart className="w-5 h-5 text-red-600 dark:text-red-400 group-hover:text-red-700 transition-colors duration-300" />
-              )}
+
+          <div className="bg-white dark:bg-gray-800/90 border border-gray-200/80 dark:border-gray-700/80 rounded-2xl shadow-sm p-4 text-center hover:border-rose-300/80 dark:hover:border-rose-700/60 transition-colors">
+            <div className={`w-10 h-10 rounded-xl flex items-center justify-center mx-auto mb-2.5 ${isAdmin ? 'bg-indigo-50 dark:bg-indigo-900/35 text-indigo-600 dark:text-indigo-400' : 'bg-rose-50 dark:bg-rose-900/35 text-rose-600 dark:text-rose-400'}`}>
+              {isAdmin ? <FaHome className="w-4 h-4" /> : <FaHeart className="w-4 h-4" />}
             </div>
-            <h3 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white transition-colors duration-300">
+            <h3 className="text-xl sm:text-2xl font-extrabold text-gray-900 dark:text-white tabular-nums">
               {isAdmin
-                ? (statsAnimated ? <AnimatedCounter end={userStats.listings} delay={800} /> : userStats.listings)
-                : (statsAnimated ? <AnimatedCounter end={userStats.wishlist} delay={800} /> : userStats.wishlist)
+                ? (statsAnimated ? <AnimatedCounter end={userStats.listings} delay={500} /> : userStats.listings)
+                : (statsAnimated ? <AnimatedCounter end={userStats.wishlist} delay={500} /> : userStats.wishlist)
               }
             </h3>
-            <p className="text-[10px] sm:text-sm text-gray-600 dark:text-gray-400 transition-colors duration-300">
+            <p className="text-xs text-gray-500 dark:text-gray-400 font-medium mt-0.5">
               {isAdmin ? 'All Properties' : 'Wishlist'}
             </p>
           </div>
+
           {!isAdmin && (
             <>
-              <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-lg p-3 sm:p-4 text-center group hover:shadow-2xl transition-all duration-500 hover:scale-105 hover:-translate-y-2 ${isVisible ? animationClasses.scaleIn + ' animation-delay-800' : 'opacity-0 scale-95'}`}>
-                <div className={`bg-orange-100 dark:bg-orange-900 w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center mx-auto mb-2 sm:mb-3 group-hover:bg-orange-200 dark:group-hover:bg-orange-800 transition-all duration-300 ${animationClasses.float} group-hover:scale-110`}>
-                  <FaEye className="w-5 h-5 text-orange-600 dark:text-orange-400 group-hover:text-orange-700 transition-colors duration-300" />
+              <div className="bg-white dark:bg-gray-800/90 border border-gray-200/80 dark:border-gray-700/80 rounded-2xl shadow-sm p-4 text-center hover:border-orange-300/80 dark:hover:border-orange-700/60 transition-colors">
+                <div className="bg-orange-50 dark:bg-orange-900/35 w-10 h-10 rounded-xl flex items-center justify-center mx-auto mb-2.5 text-orange-600 dark:text-orange-400">
+                  <FaEye className="w-4 h-4" />
                 </div>
-                <h3 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white group-hover:text-orange-600 dark:group-hover:text-orange-400 transition-colors duration-300">
-                  {statsAnimated ? <AnimatedCounter end={userStats.watchlist} delay={900} /> : userStats.watchlist}
+                <h3 className="text-xl sm:text-2xl font-extrabold text-gray-900 dark:text-white tabular-nums">
+                  {statsAnimated ? <AnimatedCounter end={userStats.watchlist} delay={600} /> : userStats.watchlist}
                 </h3>
-                <p className="text-[10px] sm:text-sm text-gray-600 dark:text-gray-400 group-hover:text-orange-500 transition-colors duration-300">Watchlist</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400 font-medium mt-0.5">Watchlist</p>
               </div>
-              <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-lg p-3 sm:p-4 text-center group hover:shadow-2xl transition-all duration-500 hover:scale-105 hover:-translate-y-2 ${isVisible ? animationClasses.scaleIn + ' animation-delay-850' : 'opacity-0 scale-95'}`}>
-                <div className={`bg-yellow-100 dark:bg-yellow-900 w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center mx-auto mb-2 sm:mb-3 group-hover:bg-yellow-200 dark:group-hover:bg-yellow-800 transition-all duration-300 ${animationClasses.float} group-hover:scale-110`}>
-                  <FaStar className="w-5 h-5 text-yellow-600 dark:text-yellow-400 group-hover:text-yellow-700 transition-colors duration-300" />
+              <div className="bg-white dark:bg-gray-800/90 border border-gray-200/80 dark:border-gray-700/80 rounded-2xl shadow-sm p-4 text-center hover:border-amber-300/80 dark:hover:border-amber-700/60 transition-colors">
+                <div className="bg-amber-50 dark:bg-amber-900/35 w-10 h-10 rounded-xl flex items-center justify-center mx-auto mb-2.5 text-amber-600 dark:text-amber-400">
+                  <FaStar className="w-4 h-4" />
                 </div>
-                <h3 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white group-hover:text-yellow-600 dark:group-hover:text-yellow-400 transition-colors duration-300">
-                  {statsAnimated ? <AnimatedCounter end={userStats.reviews} delay={1000} /> : userStats.reviews}
+                <h3 className="text-xl sm:text-2xl font-extrabold text-gray-900 dark:text-white tabular-nums">
+                  {statsAnimated ? <AnimatedCounter end={userStats.reviews} delay={700} /> : userStats.reviews}
                 </h3>
-                <p className="text-[10px] sm:text-sm text-gray-600 dark:text-gray-400 group-hover:text-yellow-500 transition-colors duration-300">Reviews</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400 font-medium mt-0.5">Reviews</p>
               </div>
-              <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-lg p-3 sm:p-4 text-center group hover:shadow-2xl transition-all duration-500 hover:scale-105 hover:-translate-y-2 ${isVisible ? animationClasses.scaleIn + ' animation-delay-900' : 'opacity-0 scale-95'}`}>
-                <div className={`bg-indigo-100 dark:bg-indigo-900 w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center mx-auto mb-2 sm:mb-3 group-hover:bg-indigo-200 dark:group-hover:bg-indigo-800 transition-all duration-300 ${animationClasses.float} group-hover:scale-110`}>
-                  <FaUserFriends className="w-5 h-5 text-indigo-600 dark:text-indigo-400 group-hover:text-indigo-700 transition-colors duration-300" />
+              <div className="bg-white dark:bg-gray-800/90 border border-gray-200/80 dark:border-gray-700/80 rounded-2xl shadow-sm p-4 text-center hover:border-indigo-300/80 dark:hover:border-indigo-700/60 transition-colors">
+                <div className="bg-indigo-50 dark:bg-indigo-900/35 w-10 h-10 rounded-xl flex items-center justify-center mx-auto mb-2.5 text-indigo-600 dark:text-indigo-400">
+                  <FaUserFriends className="w-4 h-4" />
                 </div>
-                <h3 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors duration-300">
-                  {statsAnimated ? <AnimatedCounter end={userStats.referrals || 0} delay={1100} /> : (userStats.referrals || 0)}
+                <h3 className="text-xl sm:text-2xl font-extrabold text-gray-900 dark:text-white tabular-nums">
+                  {statsAnimated ? <AnimatedCounter end={userStats.referrals || 0} delay={800} /> : (userStats.referrals || 0)}
                 </h3>
-                <p className="text-[10px] sm:text-sm text-gray-600 dark:text-gray-400 group-hover:text-indigo-500 transition-colors duration-300">Referrals</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400 font-medium mt-0.5">Referrals</p>
               </div>
             </>
           )}
-        </div>
+        </section>
 
         {/* Quick Actions Section */}
-        <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-lg p-8 mb-6 ${isVisible ? animationClasses.fadeInUp + ' animation-delay-300' : 'opacity-0 translate-y-8'}`}>
-          <h2 className="text-2xl font-bold text-gray-800 dark:text-white mb-6">
-            <span className="bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
-              Quick Actions
-            </span>
-          </h2>
-          <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
-            <Link
-              to={(currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? "/admin/help-center" : "/user/help-center"}
-              className={`bg-purple-500 text-white p-3 rounded-lg hover:bg-purple-600 transition-all duration-300 transform hover:scale-110 hover:-translate-y-1 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-purple-500 flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-300`}
-            >
-              <FaHeadset className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:-translate-y-0.5`} />
-              <span className="font-medium text-xs sm:text-sm">Help Center</span>
-            </Link>
+        <section className="bg-white dark:bg-gray-800/90 border border-gray-200/80 dark:border-gray-700/80 rounded-2xl shadow-sm overflow-hidden">
+          <div className="px-4 sm:px-6 py-4 border-b border-gray-100 dark:border-gray-700/70 flex items-center gap-3">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+              <FaRoute className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white leading-tight">Quick Actions</h2>
+              <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400">Jump straight to your tools and workspace</p>
+            </div>
+          </div>
 
-            <Link
-              to={(currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? "/admin/agents" : "/user/agents"}
-              className={`bg-teal-500 text-white p-3 rounded-lg hover:bg-teal-600 transition-all duration-300 transform hover:scale-110 hover:-translate-y-1 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-teal-500 flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-400`}
-            >
-              <FaUserTie className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:-translate-y-0.5`} />
-              <span className="font-medium text-xs sm:text-sm">Agents</span>
-            </Link>
-
-
-            {(currentUser.role === 'admin' || currentUser.role === 'rootadmin') && (
-              <button
+          <div className="p-4 sm:p-6 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3">
+            <ProfileActionTile
+              to={isAdmin ? "/admin/help-center" : "/user/help-center"}
+              icon={<FaHeadset className="w-4 h-4" />}
+              iconBg="bg-purple-100 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400"
+              label="Help Center"
+            />
+            <ProfileActionTile
+              to={isAdmin ? "/admin/agents" : "/user/agents"}
+              icon={<FaUserTie className="w-4 h-4" />}
+              iconBg="bg-teal-100 dark:bg-teal-900/40 text-teal-600 dark:text-teal-400"
+              label="Agents"
+            />
+            {isAdmin && (
+              <ProfileActionTile
                 onClick={handleShowListings}
-                className={`bg-blue-500 text-white p-3 rounded-lg hover:bg-blue-600 transition-all duration-300 transform hover:scale-110 hover:-translate-y-1 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-blue-500 flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-450`}
-              >
-                <FaHome className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:-translate-y-0.5`} />
-                <span className="font-medium text-xs sm:text-sm">My Listings</span>
-              </button>
+                icon={<FaHome className="w-4 h-4" />}
+                iconBg="bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400"
+                label="My Listings"
+              />
             )}
-
-            <Link
-              to={(currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? "/admin/appointments" : "/user/my-appointments"}
-              className={`bg-green-500 text-white p-3 rounded-lg hover:bg-green-600 transition-all duration-300 transform hover:scale-110 hover:-translate-y-1 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-green-500 flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-600`}
-            >
-              <FaCalendarAlt className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:-translate-y-0.5`} />
-              <span className="font-medium text-xs sm:text-sm">{(currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? 'Appointments' : 'My Appointments'}</span>
-            </Link>
-
-            {!(currentUser.role === 'admin' || currentUser.role === 'rootadmin') && (
-              <Link
+            <ProfileActionTile
+              to={isAdmin ? "/admin/appointments" : "/user/my-appointments"}
+              icon={<FaCalendarAlt className="w-4 h-4" />}
+              iconBg="bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400"
+              label={isAdmin ? 'Appointments' : 'My Appointments'}
+            />
+            {!isAdmin && (
+              <ProfileActionTile
                 to="/user/wishlist"
-                className={`bg-red-500 text-white p-3 rounded-lg hover:bg-red-600 transition-all duration-300 transform hover:scale-110 hover:-translate-y-1 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-red-500 flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-750`}
-              >
-                <FaHeart className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:scale-110`} />
-                <span className="font-medium text-xs sm:text-sm">My Wishlist</span>
-              </Link>
+                icon={<FaHeart className="w-4 h-4" />}
+                iconBg="bg-rose-100 dark:bg-rose-900/40 text-rose-600 dark:text-rose-400"
+                label="My Wishlist"
+              />
             )}
-
-            {!(currentUser.role === 'admin' || currentUser.role === 'rootadmin') && (
-              <Link
+            {!isAdmin && (
+              <ProfileActionTile
                 to="/user/watchlist"
-                className={`bg-blue-500 text-white p-3 rounded-lg hover:bg-blue-600 transition-all duration-300 transform hover:scale-110 hover:-translate-y-1 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-blue-500 flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-800`}
-              >
-                <FaEye className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:-translate-y-0.5`} />
-                <span className="font-medium text-xs sm:text-sm">My Watchlist</span>
-              </Link>
+                icon={<FaEye className="w-4 h-4" />}
+                iconBg="bg-sky-100 dark:bg-sky-900/40 text-sky-600 dark:text-sky-400"
+                label="My Watchlist"
+              />
             )}
-
-            {/* About link for quick actions */}
-            {!(currentUser.role === 'admin' || currentUser.role === 'rootadmin') && (
-              <Link
+            {!isAdmin && (
+              <ProfileActionTile
                 to="/about"
-                className={`bg-indigo-500 text-white p-3 rounded-lg hover:bg-indigo-600 transition-all duration-300 transform hover:scale-110 hover:-translate-y-1 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-indigo-500 flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-850`}
-              >
-                <FaInfoCircle className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:-translate-y-0.5`} />
-                <span className="font-medium text-xs sm:text-sm">About</span>
-              </Link>
+                icon={<FaInfoCircle className="w-4 h-4" />}
+                iconBg="bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400"
+                label="About"
+              />
             )}
+            <ProfileActionTile
+              to={isAdmin ? "/admin/reviews" : "/user/reviews"}
+              icon={<FaStar className="w-4 h-4" />}
+              iconBg="bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400"
+              label={isAdmin ? 'Reviews' : 'My Reviews'}
+            />
+            <ProfileActionTile
+              to={isAdmin ? "/admin/market-trends" : "/user/market-trends"}
+              icon={<FaChartLine className="w-4 h-4" />}
+              iconBg="bg-violet-100 dark:bg-violet-900/40 text-violet-600 dark:text-violet-400"
+              label="Market Trends"
+            />
 
-            <Link
-              to={(currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? "/admin/reviews" : "/user/reviews"}
-              className={`bg-yellow-500 text-white p-3 rounded-lg hover:bg-yellow-600 transition-all duration-300 transform hover:scale-110 hover:-translate-y-1 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-yellow-500 flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-900`}
-            >
-              <FaStar className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:scale-110`} />
-              <span className="font-medium text-xs sm:text-sm">{(currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? 'Reviews' : 'My Reviews'}</span>
-            </Link>
-
-            <Link
-              to={(currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? "/admin/market-trends" : "/user/market-trends"}
-              className={`bg-indigo-600 text-white p-3 rounded-lg hover:bg-indigo-700 transition-all duration-300 transform hover:scale-110 hover:-translate-y-1 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-indigo-600 flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-950`}
-            >
-              <FaChartLine className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:scale-110`} />
-              <span className="font-medium text-xs sm:text-sm">Market Trends</span>
-            </Link>
-
-            {(currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? (
+            {isAdmin && (
               <>
-                <Link
+                <ProfileActionTile
                   to="/admin/payments?tab=overview"
-                  className={`bg-emerald-500 text-white p-3 rounded-lg hover:bg-emerald-600 transition-all duration-300 transform hover:scale-105 hover:-translate-y-1 hover:shadow-lg flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-900`}
-                >
-                  <FaCreditCard className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:${animationClasses.bounce}`} />
-                  <span className="font-medium text-xs sm:text-sm">Payments</span>
-                </Link>
-                <Link
+                  icon={<FaCreditCard className="w-4 h-4" />}
+                  iconBg="bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400"
+                  label="Payments"
+                />
+                <ProfileActionTile
                   to="/admin/fraudmanagement"
-                  className={`bg-rose-500 text-white p-3 rounded-lg hover:bg-rose-600 transition-all duration-300 transform hover:scale-105 hover:-translate-y-1 hover:shadow-lg flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-1050`}
-                >
-                  <FaExclamationTriangle className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:${animationClasses.bounce}`} />
-                  <span className="font-medium text-xs sm:text-sm">Fraud Mgmt</span>
-                </Link>
-                <Link
+                  icon={<FaExclamationTriangle className="w-4 h-4" />}
+                  iconBg="bg-rose-100 dark:bg-rose-900/40 text-rose-600 dark:text-rose-400"
+                  label="Fraud Mgmt"
+                />
+                <ProfileActionTile
                   to="/admin/investment-tools"
-                  className={`bg-green-500 text-white p-3 rounded-lg hover:bg-green-600 transition-all duration-300 transform hover:scale-105 hover:-translate-y-1 hover:shadow-lg flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-1150`}
-                >
-                  <FaChartLine className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:${animationClasses.bounce}`} />
-                  <span className="font-medium text-xs sm:text-sm">Investment Tools</span>
-                </Link>
-                <Link
+                  icon={<FaChartLine className="w-4 h-4" />}
+                  iconBg="bg-green-100 dark:bg-green-900/40 text-green-600 dark:text-green-400"
+                  label="Investment Tools"
+                />
+                <ProfileActionTile
                   to="/admin/route-planner"
-                  className={`bg-purple-500 text-white p-3 rounded-lg hover:bg-purple-600 transition-all duration-300 transform hover:scale-105 hover:-translate-y-1 hover:shadow-lg flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-1200`}
-                >
-                  <FaRoute className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:${animationClasses.bounce}`} />
-                  <span className="font-medium text-xs sm:text-sm">Route Planner</span>
-                </Link>
-                <Link
+                  icon={<FaRoute className="w-4 h-4" />}
+                  iconBg="bg-purple-100 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400"
+                  label="Route Planner"
+                />
+                <ProfileActionTile
                   to="/admin/security-moderation"
-                  className={`bg-indigo-500 text-white p-3 rounded-lg hover:bg-indigo-600 transition-all duration-300 transform hover:scale-105 hover:-translate-y-1 hover:shadow-lg flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-1250`}
-                >
-                  <FaShieldAlt className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:${animationClasses.bounce}`} />
-                  <span className="font-medium text-xs sm:text-sm">Security Moderation</span>
-                </Link>
-                <Link
+                  icon={<FaShieldAlt className="w-4 h-4" />}
+                  iconBg="bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400"
+                  label="Security Moderation"
+                />
+                <ProfileActionTile
                   to="/admin/blogs"
-                  className={`bg-blue-500 text-white p-3 rounded-lg hover:bg-blue-600 transition-all duration-300 transform hover:scale-105 hover:-translate-y-1 hover:shadow-lg flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-1300`}
-                >
-                  <FaBookOpen className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:${animationClasses.bounce}`} />
-                  <span className="font-medium text-xs sm:text-sm">Manage Blogs</span>
-                </Link>
-                <Link
+                  icon={<FaBookOpen className="w-4 h-4" />}
+                  iconBg="bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400"
+                  label="Manage Blogs"
+                />
+                <ProfileActionTile
                   to="/admin/guides"
-                  className={`bg-cyan-600 text-white p-3 rounded-lg hover:bg-cyan-700 transition-all duration-300 transform hover:scale-110 hover:-translate-y-1 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-cyan-600 flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-450`}
-                >
-                  <FaMapSigns className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:-translate-y-0.5`} />
-                  <span className="font-medium text-xs sm:text-sm">Manage Guides</span>
-                </Link>
-                <Link
+                  icon={<FaMapSigns className="w-4 h-4" />}
+                  iconBg="bg-cyan-100 dark:bg-cyan-900/40 text-cyan-600 dark:text-cyan-400"
+                  label="Manage Guides"
+                />
+                <ProfileActionTile
                   to="/admin/faqs"
-                  className={`bg-orange-500 text-white p-3 rounded-lg hover:bg-orange-600 transition-all duration-300 transform hover:scale-105 hover:-translate-y-1 hover:shadow-lg flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-1350`}
-                >
-                  <FaQuestionCircle className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:${animationClasses.bounce}`} />
-                  <span className="font-medium text-xs sm:text-sm">Manage FAQs</span>
-                </Link>
-                <Link
+                  icon={<FaQuestionCircle className="w-4 h-4" />}
+                  iconBg="bg-orange-100 dark:bg-orange-900/40 text-orange-600 dark:text-orange-400"
+                  label="Manage FAQs"
+                />
+                <ProfileActionTile
                   to="/admin/property-verification"
-                  className={`bg-teal-500 text-white p-3 rounded-lg hover:bg-teal-600 transition-all duration-300 transform hover:scale-105 hover:-translate-y-1 hover:shadow-lg flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-1400`}
-                >
-                  <FaShieldAlt className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:${animationClasses.bounce}`} />
-                  <span className="font-medium text-xs sm:text-sm">Property Verification</span>
-                </Link>
-                <Link
+                  icon={<FaShieldAlt className="w-4 h-4" />}
+                  iconBg="bg-teal-100 dark:bg-teal-900/40 text-teal-600 dark:text-teal-400"
+                  label="Property Verification"
+                />
+                <ProfileActionTile
                   to="/admin/rental-ratings"
-                  className={`bg-yellow-500 text-white p-3 rounded-lg hover:bg-yellow-600 transition-all duration-300 transform hover:scale-105 hover:-translate-y-1 hover:shadow-lg flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-1450`}
-                >
-                  <FaStar className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:${animationClasses.bounce}`} />
-                  <span className="font-medium text-xs sm:text-sm">Rental Ratings</span>
-                </Link>
-                <Link
+                  icon={<FaStar className="w-4 h-4" />}
+                  iconBg="bg-yellow-100 dark:bg-yellow-900/40 text-yellow-600 dark:text-yellow-400"
+                  label="Rental Ratings"
+                />
+                <ProfileActionTile
                   to="/admin/disputes"
-                  className={`bg-red-500 text-white p-3 rounded-lg hover:bg-red-600 transition-all duration-300 transform hover:scale-105 hover:-translate-y-1 hover:shadow-lg flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-1500`}
-                >
-                  <FaGavel className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:${animationClasses.bounce}`} />
-                  <span className="font-medium text-xs sm:text-sm">Disputes</span>
-                </Link>
-                <Link
+                  icon={<FaGavel className="w-4 h-4" />}
+                  iconBg="bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400"
+                  label="Disputes"
+                />
+                <ProfileActionTile
                   to="/admin/rental-contracts"
-                  className={`bg-indigo-600 text-white p-3 rounded-lg hover:bg-indigo-700 transition-all duration-300 transform hover:scale-105 hover:-translate-y-1 hover:shadow-lg flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-1550`}
-                >
-                  <FaFileContract className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:${animationClasses.bounce}`} />
-                  <span className="font-medium text-xs sm:text-sm">Rental Contracts</span>
-                </Link>
-                <Link
+                  icon={<FaFileContract className="w-4 h-4" />}
+                  iconBg="bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400"
+                  label="Rental Contracts"
+                />
+                <ProfileActionTile
                   to="/admin/rental-loans"
-                  className={`bg-purple-600 text-white p-3 rounded-lg hover:bg-purple-700 transition-all duration-300 transform hover:scale-105 hover:-translate-y-1 hover:shadow-lg flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-1600`}
-                >
-                  <FaMoneyCheckAlt className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:${animationClasses.bounce}`} />
-                  <span className="font-medium text-xs sm:text-sm">Rental Loans</span>
-                </Link>
+                  icon={<FaMoneyCheckAlt className="w-4 h-4" />}
+                  iconBg="bg-purple-100 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400"
+                  label="Rental Loans"
+                />
               </>
-            ) : null}
+            )}
 
-            {/* Services - visible to all users (user and admin) */}
-            <Link
-              to={(currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? "/admin/services" : "/user/services"}
-              className={`bg-indigo-500 text-white p-3 rounded-lg hover:bg-indigo-600 transition-all duration-300 transform hover:scale-105 hover:-translate-y-1 hover:shadow-lg flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-950`}
-            >
-              <FaTools className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:${animationClasses.bounce}`} />
-              <span className="font-medium text-xs sm:text-sm">Services</span>
-            </Link>
+            <ProfileActionTile
+              to={isAdmin ? "/admin/services" : "/user/services"}
+              icon={<FaTools className="w-4 h-4" />}
+              iconBg="bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200"
+              label="Services"
+            />
 
-            {/* User-specific quick actions */}
-            {!(currentUser.role === 'admin' || currentUser.role === 'rootadmin') && (
+            {!isAdmin && (
               <>
-                <Link
+                <ProfileActionTile
                   to="/user/investment-tools"
-                  className={`bg-green-500 text-white p-3 rounded-lg hover:bg-green-600 transition-all duration-300 transform hover:scale-105 hover:-translate-y-1 hover:shadow-lg flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-1000`}
-                >
-                  <FaChartLine className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:${animationClasses.bounce}`} />
-                  <span className="font-medium text-xs sm:text-sm">Investment Tools</span>
-                </Link>
-                <Link
+                  icon={<FaChartLine className="w-4 h-4" />}
+                  iconBg="bg-green-100 dark:bg-green-900/40 text-green-600 dark:text-green-400"
+                  label="Investment Tools"
+                />
+                <ProfileActionTile
                   to="/user/route-planner"
-                  className={`bg-purple-500 text-white p-3 rounded-lg hover:bg-purple-600 transition-all duration-300 transform hover:scale-105 hover:-translate-y-1 hover:shadow-lg flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-1050`}
-                >
-                  <FaRoute className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:${animationClasses.bounce}`} />
-                  <span className="font-medium text-xs sm:text-sm">Route Planner</span>
-                </Link>
-                <Link
+                  icon={<FaRoute className="w-4 h-4" />}
+                  iconBg="bg-purple-100 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400"
+                  label="Route Planner"
+                />
+                <ProfileActionTile
                   to="/user/my-payments"
-                  className={`bg-emerald-500 text-white p-3 rounded-lg hover:bg-emerald-600 transition-all duration-300 transform hover:scale-105 hover:-translate-y-1 hover:shadow-lg flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-900`}
-                >
-                  <FaCreditCard className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:${animationClasses.bounce}`} />
-                  <span className="font-medium text-xs sm:text-sm">My Payments</span>
-                </Link>
-                <Link
+                  icon={<FaCreditCard className="w-4 h-4" />}
+                  iconBg="bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400"
+                  label="My Payments"
+                />
+                <ProfileActionTile
                   to="/user/blogs"
-                  className={`bg-blue-500 text-white p-3 rounded-lg hover:bg-blue-600 transition-all duration-300 transform hover:scale-105 hover:-translate-y-1 hover:shadow-lg flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-1200`}
-                >
-                  <FaBookOpen className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:${animationClasses.bounce}`} />
-                  <span className="font-medium text-xs sm:text-sm">Blogs</span>
-                </Link>
-                <Link
+                  icon={<FaBookOpen className="w-4 h-4" />}
+                  iconBg="bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400"
+                  label="Blogs"
+                />
+                <ProfileActionTile
                   to="/user/guides"
-                  className={`bg-cyan-600 text-white p-3 rounded-lg hover:bg-cyan-700 transition-all duration-300 transform hover:scale-110 hover:-translate-y-1 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-cyan-600 flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-1250`}
-                >
-                  <FaMapSigns className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:-translate-y-0.5`} />
-                  <span className="font-medium text-xs sm:text-sm">Guides</span>
-                </Link>
-                <Link
+                  icon={<FaMapSigns className="w-4 h-4" />}
+                  iconBg="bg-cyan-100 dark:bg-cyan-900/40 text-cyan-600 dark:text-cyan-400"
+                  label="Guides"
+                />
+                <ProfileActionTile
                   to="/user/faqs"
-                  className={`bg-orange-500 text-white p-3 rounded-lg hover:bg-orange-600 transition-all duration-300 transform hover:scale-105 hover:-translate-y-1 hover:shadow-lg flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-1350`}
-                >
-                  <FaQuestionCircle className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:${animationClasses.bounce}`} />
-                  <span className="font-medium text-xs sm:text-sm">FAQs</span>
-                </Link>
-                <Link
+                  icon={<FaQuestionCircle className="w-4 h-4" />}
+                  iconBg="bg-orange-100 dark:bg-orange-900/40 text-orange-600 dark:text-orange-400"
+                  label="FAQs"
+                />
+                <ProfileActionTile
                   to="/user/property-verification"
-                  className={`bg-teal-500 text-white p-3 rounded-lg hover:bg-teal-600 transition-all duration-300 transform hover:scale-105 hover:-translate-y-1 hover:shadow-lg flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-1400`}
-                >
-                  <FaShieldAlt className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:${animationClasses.bounce}`} />
-                  <span className="font-medium text-xs sm:text-sm">Property Verification</span>
-                </Link>
-                <Link
+                  icon={<FaShieldAlt className="w-4 h-4" />}
+                  iconBg="bg-teal-100 dark:bg-teal-900/40 text-teal-600 dark:text-teal-400"
+                  label="Property Verification"
+                />
+                <ProfileActionTile
                   to="/user/rental-ratings"
-                  className={`bg-yellow-500 text-white p-3 rounded-lg hover:bg-yellow-600 transition-all duration-300 transform hover:scale-105 hover:-translate-y-1 hover:shadow-lg flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-1450`}
-                >
-                  <FaStar className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:${animationClasses.bounce}`} />
-                  <span className="font-medium text-xs sm:text-sm">Rental Ratings</span>
-                </Link>
-                <Link
+                  icon={<FaStar className="w-4 h-4" />}
+                  iconBg="bg-yellow-100 dark:bg-yellow-900/40 text-yellow-600 dark:text-yellow-400"
+                  label="Rental Ratings"
+                />
+                <ProfileActionTile
                   to="/user/rental-contracts"
-                  className={`bg-indigo-500 text-white p-3 rounded-lg hover:bg-indigo-600 transition-all duration-300 transform hover:scale-105 hover:-translate-y-1 hover:shadow-lg flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-1500`}
-                >
-                  <FaFileContract className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:${animationClasses.bounce}`} />
-                  <span className="font-medium text-xs sm:text-sm">Rental Contracts</span>
-                </Link>
-                <Link
+                  icon={<FaFileContract className="w-4 h-4" />}
+                  iconBg="bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400"
+                  label="Rental Contracts"
+                />
+                <ProfileActionTile
                   to="/user/disputes"
-                  className={`bg-red-500 text-white p-3 rounded-lg hover:bg-red-600 transition-all duration-300 transform hover:scale-105 hover:-translate-y-1 hover:shadow-lg flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-1550`}
-                >
-                  <FaGavel className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:${animationClasses.bounce}`} />
-                  <span className="font-medium text-xs sm:text-sm">Disputes</span>
-                </Link>
-                <Link
+                  icon={<FaGavel className="w-4 h-4" />}
+                  iconBg="bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400"
+                  label="Disputes"
+                />
+                <ProfileActionTile
                   to="/user/rental-loans"
-                  className={`bg-purple-500 text-white p-3 rounded-lg hover:bg-purple-600 transition-all duration-300 transform hover:scale-105 hover:-translate-y-1 hover:shadow-lg flex flex-col items-center group ${animationClasses.bounceIn} animation-delay-1600`}
-                >
-                  <FaCreditCard className={`w-4 h-4 mb-1 transition-transform duration-300 group-hover:${animationClasses.bounce}`} />
-                  <span className="font-medium text-xs sm:text-sm">Rental Loans</span>
-                </Link>
+                  icon={<FaCreditCard className="w-4 h-4" />}
+                  iconBg="bg-purple-100 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400"
+                  label="Rental Loans"
+                />
               </>
             )}
           </div>
-        </div>
+        </section>
 
-        {/* Settings Section */}
-        <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6 sm:p-8 mb-6 relative overflow-hidden group ${isVisible ? animationClasses.fadeInUp + ' animation-delay-150' : 'opacity-0 translate-y-8'}`}>
-          <h2 className="text-2xl font-bold text-gray-800 mb-6">
-            <span className="bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
-              Account Settings
-            </span>
-          </h2>
-
-          <div className="space-y-4">
-            <button
-              onClick={() => navigate((currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? '/admin/settings' : '/user/settings')}
-              className={`w-full bg-gradient-to-r from-blue-600 to-purple-600 text-white px-6 py-4 rounded-lg hover:from-blue-700 hover:to-purple-700 transition-all duration-300 transform hover:scale-105 hover:shadow-lg flex items-center justify-center font-semibold group ${animationClasses.slideInUp} animation-delay-750`}
-            >
-              <FaCog className={`w-5 h-5 mr-2 transition-transform duration-300 group-hover:rotate-90`} />
-              Settings
-            </button>
-          </div>
-        </div>
+        {/* Settings Card */}
+        <section className="bg-white dark:bg-gray-800/90 border border-gray-200/80 dark:border-gray-700/80 rounded-2xl shadow-sm p-4 sm:p-6">
+          <button
+            type="button"
+            onClick={() => navigate(isAdmin ? '/admin/settings' : '/user/settings')}
+            className="w-full flex items-center gap-4 text-left group rounded-xl p-1"
+          >
+            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-blue-600 to-purple-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+              <FaCog className="w-5 h-5 group-hover:rotate-90 transition-transform duration-300" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <h2 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white leading-tight">
+                Account Settings
+              </h2>
+              <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-0.5">
+                Security, notifications, privacy, language, theme & data export
+              </p>
+            </div>
+            <div className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-blue-600 dark:text-blue-400 shrink-0">
+              <span className="hidden sm:inline">Open</span>
+              <FaChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+            </div>
+          </button>
+        </section>
       </div>
 
       {/* Update Profile Password Modal */}
       {showUpdatePasswordModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-60 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-[fadeIn_0.3s_ease-out]">
-          <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-xl max-w-md w-full ${animationClasses.scaleIn}`}>
-            <div className="p-6">
-              <h3 className="text-xl font-bold text-gray-800 dark:text-white mb-4">Confirm Profile Update</h3>
-              <p className="mb-4 text-gray-600 dark:text-gray-300">Please enter your password to confirm the profile changes.</p>
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4 animate-[fadeIn_0.3s_ease-out]">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 max-w-md w-full max-h-[90dvh] overflow-y-auto">
+            <div className="p-5 sm:p-6">
+              <h3 className="text-lg sm:text-xl font-bold text-gray-900 dark:text-white mb-2">Confirm Profile Update</h3>
+              <p className="mb-4 text-sm text-gray-600 dark:text-gray-300">Please enter your password to confirm the profile changes.</p>
               <input
                 ref={updatePasswordRef}
                 type="password"
-                className="w-full p-3 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg mb-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full p-3 border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white rounded-xl mb-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 placeholder="Enter your password"
                 value={updatePassword}
                 onChange={e => setUpdatePassword(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleConfirmUpdate(); } }}
               />
-              {updatePasswordError && <div className="text-red-600 dark:text-red-400 text-sm mb-2">{updatePasswordError}</div>}
-              <div className="flex justify-end space-x-3">
+              {updatePasswordError && <div className="text-red-600 dark:text-red-400 text-sm mb-3">{updatePasswordError}</div>}
+              <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 sm:gap-3 mt-4">
                 <button
+                  type="button"
                   onClick={() => { localStorage.removeItem(PROFILE_PASSWORD_ATTEMPT_KEY); setShowUpdatePasswordModal(false); setUpdatePassword(""); setUpdatePasswordError(""); }}
-                  className="bg-gray-500 text-white px-4 py-2 rounded-lg hover:bg-gray-600 dark:bg-gray-600 dark:hover:bg-gray-700 transition-colors"
+                  className="bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-600 px-4 py-2.5 rounded-xl hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors text-sm font-medium"
                 >Cancel</button>
                 <button
+                  type="button"
                   onClick={handleConfirmUpdate}
                   disabled={loading}
-                  className="bg-blue-500 text-white px-4 py-2 rounded-lg hover:bg-blue-600 transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed flex items-center"
+                  className="bg-blue-600 text-white px-5 py-2.5 rounded-xl hover:bg-blue-700 transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed flex items-center justify-center text-sm font-semibold"
                 >
                   {loading ? (
                     <>
