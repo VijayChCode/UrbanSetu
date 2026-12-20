@@ -15352,13 +15352,35 @@ export const sendReferredWelcomeEmail = async (email, username, referrerName, am
 };
 
 // Send Year in Review notification email
-export const sendYearInReviewEmail = async (email, username, year, role = 'user') => {
+export const sendYearInReviewEmail = async (email, username, year, role = 'user', reviewToken = null) => {
   const clientBaseUrl = process.env.CLIENT_URL || 'https://urbansetu.vercel.app';
   const unsubscribeUrl = getUnsubscribeUrl(email);
   const isAdmin = role === 'admin' || role === 'rootadmin';
-  const flashbackUrl = isAdmin
+  const baseFlashbackUrl = isAdmin
     ? `${clientBaseUrl}/admin/year/${year}`
     : `${clientBaseUrl}/user/year/${year}`;
+  const safeToken = reviewToken ? encodeURIComponent(String(reviewToken)) : '';
+  const flashbackUrl = safeToken ? `${baseFlashbackUrl}/${safeToken}` : baseFlashbackUrl;
+  const linkSectionHtml = safeToken
+    ? `
+                <div style="color: #94a3b8; margin-top: 36px; font-size: 13px; line-height: 1.7; text-align: left; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 16px 18px;">
+                  <p style="margin: 0 0 10px 0; color: #cbd5e1; font-weight: 600;">Can't click the button? Use either link below:</p>
+                  <p style="margin: 0 0 8px 0; word-break: break-all;">
+                    <span style="color: #94a3b8;">Personal Link (direct):</span><br>
+                    <a href="${flashbackUrl}" style="color: #60a5fa; text-decoration: none;">${flashbackUrl}</a>
+                  </p>
+                  <p style="margin: 0; word-break: break-all;">
+                    <span style="color: #94a3b8;">Standard Link (auto-redirects when signed in):</span><br>
+                    <a href="${baseFlashbackUrl}" style="color: #60a5fa; text-decoration: none;">${baseFlashbackUrl}</a>
+                  </p>
+                </div>
+    `
+    : `
+                <p style="color: #64748b; margin-top: 40px; font-size: 14px;">
+                  Can't click the button? Copy this link: <br>
+                    <a href="${flashbackUrl}" style="color: #3b82f6; text-decoration: none;">${flashbackUrl}</a>
+                </p>
+    `;
   const subject = isAdmin
     ? `UrbanSetu ${year} Leadership Recap 🚀`
     : `Your UrbanSetu ${year} Flashback is here! 🎬`;
@@ -15404,10 +15426,7 @@ export const sendYearInReviewEmail = async (email, username, year, role = 'user'
                   </a>
                 </div>
 
-                <p style="color: #64748b; margin-top: 40px; font-size: 14px;">
-                  Can't click the button? Copy this link: <br>
-                    <a href="${flashbackUrl}" style="color: #3b82f6; text-decoration: none;">${flashbackUrl}</a>
-                </p>
+                ${linkSectionHtml}
 
                 <div style="margin-top: 50px; padding-top: 30px; border-top: 1px solid rgba(255, 255, 255, 0.1);">
                   <p style="color: #475569; margin: 0 0 20px 0; font-size: 12px; font-weight: 500;">

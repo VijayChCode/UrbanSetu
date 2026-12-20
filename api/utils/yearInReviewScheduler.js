@@ -1,6 +1,7 @@
 import cron from 'node-cron';
 import User from '../models/user.model.js';
 import { sendYearInReviewEmail } from './emailService.js';
+import { getOrCreateYearInReviewToken } from './yearInReviewToken.js';
 
 /**
  * Initializes the Year in Review email scheduler.
@@ -51,8 +52,10 @@ export const sendYearInReviewBatch = async (year, limit = 100) => {
 
         for (const user of users) {
             try {
-                // Pass user role to the email service
-                const result = await sendYearInReviewEmail(user.email, user.username, year, user.role);
+                // Generate or reuse the user's unique token for this year's Flashback URL
+                const reviewToken = await getOrCreateYearInReviewToken(user._id, year);
+                // Pass user role and personal token to the email service
+                const result = await sendYearInReviewEmail(user.email, user.username, year, user.role, reviewToken);
                 if (result.success) {
                     // Update user to mark as sent
                     await User.findByIdAndUpdate(user._id, {

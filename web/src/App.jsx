@@ -1532,6 +1532,7 @@ function AppRoutes({ bootstrapped, upcomingConfig }) {
               <Route path="/user/rewards" element={<Rewards />} />
               <Route path="/user/leaderboard" element={<Leaderboard />} />
               <Route path="/user/year/:year" element={<YearInReview />} />
+              <Route path="/user/year/:year/:token" element={<YearInReview />} />
               <Route path="/user/updates" element={<Updates />} />
               <Route path="/user/status" element={<StatusPage />} />
               <Route path="/user/download" element={<Downloads />} />
@@ -1615,6 +1616,7 @@ function AppRoutes({ bootstrapped, upcomingConfig }) {
               <Route path="/admin/sentinel" element={<AdminSentinelDashboard />} />
               <Route path="/admin/cloudinary-pool" element={<CloudinaryPoolDashboard />} />
               <Route path="/admin/year/:year" element={<YearInReview isAdmin={true} />} />
+              <Route path="/admin/year/:year/:token" element={<YearInReview isAdmin={true} />} />
               <Route path="/admin/settings" element={<Settings />} />
               <Route path="/admin/reminders" element={<RemindersPage />} />
               <Route path="/admin/view/:documentId" element={<ViewDocument />} />

@@ -35,7 +35,7 @@ const computeSlideContentHash = (slide, username = '', year = '') => {
 };
 
 const YearInReview = ({ isAdmin = false }) => {
-    const { year } = useParams();
+    const { year, token } = useParams();
     const navigate = useNavigate();
     usePageTitle(`Year in Review ${year} - UrbanSetu`);
     const { currentUser } = useSelector((state) => state.user);
@@ -47,6 +47,7 @@ const YearInReview = ({ isAdmin = false }) => {
     const [shareUrl, setShareUrl] = useState(window.location.href);
     const [isShareOpen, setIsShareOpen] = useState(false);
     const [error, setError] = useState(null);
+    const [errorCode, setErrorCode] = useState(null);
     const [isMuted, setIsMuted] = useState(false);
     const [isHolding, setIsHolding] = useState(false);
     const [slideProgress, setSlideProgress] = useState(0);
@@ -60,21 +61,50 @@ const YearInReview = ({ isAdmin = false }) => {
     const isHoldingRef = useRef(false);
     const suppressNextClickRef = useRef(false);
     const cachedShareUrlsRef = useRef({});
+    const fetchedKeyRef = useRef(null);
+    const slideElapsedRef = useRef(0);
 
     useEffect(() => {
+        const roleKey = isAdmin ? 'admin' : 'user';
+        const fetchKey = `${roleKey}:${year}:${token || ''}`;
+        if (fetchedKeyRef.current === fetchKey) return;
+        fetchedKeyRef.current = fetchKey;
+
+        let cancelled = false;
+        let completed = false;
+
         const fetchData = async () => {
             setLoading(true);
+            setError(null);
+            setErrorCode(null);
             try {
-                const endpoint = isAdmin
+                const baseEndpoint = isAdmin
                     ? `${API_BASE_URL}/api/year-in-review/admin/${year}`
                     : `${API_BASE_URL}/api/year-in-review/user/${year}`;
+                const endpoint = token
+                    ? `${baseEndpoint}?token=${encodeURIComponent(token)}`
+                    : baseEndpoint;
 
                 const res = await authenticatedFetch(endpoint);
                 const json = await res.json();
+                if (cancelled) return;
+                completed = true;
 
                 if (res.ok) {
                     setData(json);
                     setError(null);
+                    setErrorCode(null);
+
+                    // Auto-replace /user/year/:year -> /user/year/:year/:token without re-fetching
+                    if (json.reviewToken && (!token || token !== json.reviewToken)) {
+                        const targetRoute = json.reviewRoute || (
+                            isAdmin
+                                ? `/admin/year/${year}/${encodeURIComponent(json.reviewToken)}`
+                                : `/user/year/${year}/${encodeURIComponent(json.reviewToken)}`
+                        );
+                        fetchedKeyRef.current = `${roleKey}:${year}:${json.reviewToken}`;
+                        navigate(targetRoute, { replace: true });
+                    }
 
                     // Hydrate persistent share links from backend & localStorage so refreshes never re-upload
                     const hydrated = {};
@@ -87,9 +117,9 @@ const YearInReview = ({ isAdmin = false }) => {
                         // Ignore localStorage parse failures
                     }
                     if (json.existingShares && typeof json.existingShares === 'object') {
-                        Object.entries(json.existingShares).forEach(([sKey, token]) => {
-                            if (sKey && token) {
-                                hydrated[sKey] = `${window.location.origin}/i/${token}`;
+                        Object.entries(json.existingShares).forEach(([sKey, shareToken]) => {
+                            if (sKey && shareToken) {
+                                hydrated[sKey] = `${window.location.origin}/i/${shareToken}`;
                             }
                         });
                     }
@@ -101,17 +131,29 @@ const YearInReview = ({ isAdmin = false }) => {
                     }
                 } else {
                     setError(json.message || 'Flashback data currently unavailable');
+                    setErrorCode(json.code || null);
                 }
-            } catch (error) {
-                console.error('Error fetching flashback:', error);
+            } catch (err) {
+                if (cancelled) return;
+                completed = true;
+                console.error('Error fetching flashback:', err);
                 toast.error('Network error. Please try again later.');
             } finally {
-                setLoading(false);
+                if (!cancelled) {
+                    setLoading(false);
+                }
             }
         };
 
         fetchData();
-    }, [year, isAdmin]);
+
+        return () => {
+            cancelled = true;
+            if (!completed && fetchedKeyRef.current === fetchKey) {
+                fetchedKeyRef.current = null;
+            }
+        };
+    }, [year, token, isAdmin, navigate]);
 
     useEffect(() => {
         // Disable scroll when in cinematic view
@@ -551,40 +593,42 @@ const YearInReview = ({ isAdmin = false }) => {
         setCurrentSlide(prev => (prev > 0 ? prev - 1 : prev));
     };
 
-    // Reset slide progress when slide changes
+    // Reset slide elapsed clock & progress whenever the active slide changes
     useEffect(() => {
+        slideElapsedRef.current = 0;
         setSlideProgress(0);
     }, [currentSlide]);
 
-    // Controlled slide auto-advance timer (freezes while holding, downloading, uploading, or sharing)
+    // Single-source-of-truth auto-advance timer (prevents double-advance skipping every other slide)
     useEffect(() => {
         if (!isReviewAvailable || isHolding || isDownloading || isUploading || isShareOpen) return;
 
         const slideDurationMs = 6000;
         const tickMs = 50;
-        const step = (tickMs / slideDurationMs) * 100;
+        let lastTick = performance.now();
 
         const interval = setInterval(() => {
-            setSlideProgress(prev => Math.min(100, prev + step));
+            const now = performance.now();
+            slideElapsedRef.current += now - lastTick;
+            lastTick = now;
+
+            const pct = Math.min(100, (slideElapsedRef.current / slideDurationMs) * 100);
+            if (pct >= 100) {
+                clearInterval(interval);
+                if (currentSlide < slides.length - 1) {
+                    slideElapsedRef.current = 0;
+                    setSlideProgress(0);
+                    setCurrentSlide(prev => (prev < slides.length - 1 ? prev + 1 : prev));
+                } else {
+                    setSlideProgress(100);
+                }
+            } else {
+                setSlideProgress(pct);
+            }
         }, tickMs);
 
         return () => clearInterval(interval);
-    }, [isReviewAvailable, isHolding, isDownloading, isUploading, isShareOpen, currentSlide]);
-
-    // Advance slide cleanly when progress reaches 100%
-    useEffect(() => {
-        if (
-            slideProgress >= 100 &&
-            isReviewAvailable &&
-            !isHolding &&
-            !isDownloading &&
-            !isUploading &&
-            !isShareOpen &&
-            currentSlide < slides.length - 1
-        ) {
-            setCurrentSlide(prev => (prev < slides.length - 1 ? prev + 1 : prev));
-        }
-    }, [slideProgress, isReviewAvailable, isHolding, isDownloading, isUploading, isShareOpen, currentSlide, slides.length]);
+    }, [isReviewAvailable, isHolding, isDownloading, isUploading, isShareOpen, currentSlide, slides.length]);
 
     const toggleMute = (e) => {
         e?.stopPropagation();
@@ -744,6 +788,7 @@ const YearInReview = ({ isAdmin = false }) => {
 
     if (!loading && (error || !hasData)) {
         const isFuture = parseInt(year) > new Date().getFullYear();
+        const isInvalidToken = errorCode === 'INVALID_REVIEW_TOKEN';
         // If the error suggests it's just not ready yet (time based), use a "Coming Soon" vibe
         const isPending = error && (error.includes("prepared") || error.includes("Not Ready"));
         const isBeforeTime = error && error.includes("member");
@@ -756,10 +801,10 @@ const YearInReview = ({ isAdmin = false }) => {
                     className="max-w-md"
                 >
                     <div className="w-24 h-24 bg-white/5 rounded-3xl flex items-center justify-center mb-8 mx-auto border border-white/10">
-                        {isFuture || isPending ? <FaRocket className="text-4xl text-blue-400 opacity-50" /> : (isBeforeTime ? <FaCalendarAlt className="text-4xl text-orange-400 opacity-50" /> : <FaMagic className="text-4xl text-indigo-400 opacity-50" />)}
+                        {isInvalidToken ? <FaShieldAlt className="text-4xl text-red-400 opacity-70" /> : (isFuture || isPending ? <FaRocket className="text-4xl text-blue-400 opacity-50" /> : (isBeforeTime ? <FaCalendarAlt className="text-4xl text-orange-400 opacity-50" /> : <FaMagic className="text-4xl text-indigo-400 opacity-50" />))}
                     </div>
                     <h1 className="text-4xl font-black mb-4 tracking-tighter">
-                        {isFuture ? "Mission to the Future?" : (isPending ? "Coming Soon" : (isBeforeTime ? "Before Your Time" : `Quiet Year in ${year}`))}
+                        {isInvalidToken ? "Invalid Flashback Link" : (isFuture ? "Mission to the Future?" : (isPending ? "Coming Soon" : (isBeforeTime ? "Before Your Time" : `Quiet Year in ${year}`)))}
                     </h1>
                     <p className="text-white/60 mb-10 leading-relaxed font-medium">
                         {error || (isFuture
@@ -768,12 +813,22 @@ const YearInReview = ({ isAdmin = false }) => {
                                 ? "Your journey for this year has just begun. Start exploring properties to build your flashback!"
                                 : `We couldn't find any memory for ${year}. It looks like you didn't interact with UrbanSetu much during this time.`))}
                     </p>
-                    <button
-                        onClick={() => navigate(isAdmin ? '/admin' : '/user')}
-                        className="bg-white text-gray-900 px-8 py-4 rounded-2xl font-black hover:scale-105 transition-all shadow-xl"
-                    >
-                        Back to Dashboard
-                    </button>
+                    <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+                        {isInvalidToken && (
+                            <button
+                                onClick={() => navigate(isAdmin ? `/admin/year/${year}` : `/user/year/${year}`, { replace: true })}
+                                className="bg-blue-600 hover:bg-blue-500 text-white px-8 py-4 rounded-2xl font-black hover:scale-105 transition-all shadow-xl"
+                            >
+                                Open My Flashback
+                            </button>
+                        )}
+                        <button
+                            onClick={() => navigate(isAdmin ? '/admin' : '/user')}
+                            className="bg-white text-gray-900 px-8 py-4 rounded-2xl font-black hover:scale-105 transition-all shadow-xl"
+                        >
+                            Back to Dashboard
+                        </button>
+                    </div>
                 </motion.div>
 
                 {/* Subtle Branding */}

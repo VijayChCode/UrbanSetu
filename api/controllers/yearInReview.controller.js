@@ -26,6 +26,11 @@ import Notification from "../models/notification.model.js";
 import Route from "../models/Route.js";
 import CallHistory from "../models/callHistory.model.js";
 import ImageShare from "../models/imageShare.model.js";
+import {
+  getOrCreateYearInReviewToken,
+  readYearInReviewToken,
+  buildYearInReviewRoute,
+} from "../utils/yearInReviewToken.js";
 
 import cloudinary from 'cloudinary';
 import {
@@ -154,11 +159,14 @@ export const getYearInReviewStatus = async (req, res, next) => {
             }
         }
 
+        const reviewToken = await getOrCreateYearInReviewToken(user._id, windowInfo.targetYear);
+
         return res.status(200).json({
             available: true,
             year: windowInfo.targetYear,
             isAdmin,
-            route: isAdmin ? `/admin/year/${windowInfo.targetYear}` : `/user/year/${windowInfo.targetYear}`,
+            reviewToken,
+            route: buildYearInReviewRoute(windowInfo.targetYear, reviewToken, isAdmin),
             validUntil: windowInfo.validUntil
         });
     } catch (error) {
@@ -207,6 +215,17 @@ export const getUserYearInReview = async (req, res, next) => {
                 message: `Your ${year} Flashback is still being accepted/prepared! You will be notified via email when it is ready.`
             });
         }
+
+        // Validate per-user token if supplied in the URL
+        const requestedToken = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+        const storedToken = readYearInReviewToken(user, year);
+        if (requestedToken && (!storedToken || storedToken !== requestedToken)) {
+            return res.status(403).json({
+                code: 'INVALID_REVIEW_TOKEN',
+                message: 'This Flashback link is invalid or belongs to another account.'
+            });
+        }
+        const reviewToken = storedToken || await getOrCreateYearInReviewToken(user._id, year);
 
 
         const startDate = new Date(`${year}-01-01T00:00:00.000Z`);
@@ -620,7 +639,9 @@ export const getUserYearInReview = async (req, res, next) => {
             topCities: explorationAgg[0]?.topCities.map(c => c._id).filter(Boolean),
             personality,
             isCurrentYear: parseInt(year) === currentYear,
-            existingShares
+            existingShares,
+            reviewToken,
+            reviewRoute: buildYearInReviewRoute(year, reviewToken, false)
         });
 
     } catch (error) {
@@ -637,6 +658,17 @@ export const getAdminYearInReview = async (req, res, next) => {
         if (parseInt(year) > currentYear) {
             return res.status(400).json({ message: "System logs for the future are currently unavailable." });
         }
+
+        // Validate per-admin token if supplied in the URL
+        const requestedToken = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+        const storedToken = readYearInReviewToken(req.user, year);
+        if (requestedToken && (!storedToken || storedToken !== requestedToken)) {
+            return res.status(403).json({
+                code: 'INVALID_REVIEW_TOKEN',
+                message: 'This Flashback link is invalid or belongs to another account.'
+            });
+        }
+        const reviewToken = storedToken || await getOrCreateYearInReviewToken(adminId, year);
 
         const startDate = new Date(`${year}-01-01T00:00:00.000Z`);
         const endDate = new Date(`${year}-12-31T23:59:59.999Z`);
@@ -790,7 +822,9 @@ export const getAdminYearInReview = async (req, res, next) => {
             personality,
             hasActivity,
             isCurrentYear: parseInt(year) === currentYear,
-            existingShares
+            existingShares,
+            reviewToken,
+            reviewRoute: buildYearInReviewRoute(year, reviewToken, true)
         });
     } catch (error) {
         next(error);

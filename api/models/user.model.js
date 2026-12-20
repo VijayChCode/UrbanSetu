@@ -330,6 +330,11 @@ const userSchema = new mongoose.Schema({
     type: [Number], // Array of years for which review has been sent
     default: []
   },
+  yearInReviewTokens: {
+    type: Map,
+    of: String, // Per-year unique URL token (e.g., { "2026": "aB3xK9pQ2mRz" })
+    default: () => ({})
+  },
   annualTermsSent: {
     type: [Number], // Array of years for which Annual Terms & Conditions update was sent
     default: []
