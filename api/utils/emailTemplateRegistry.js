@@ -226,6 +226,12 @@ const inferParamInfo = (rawParam, index) => {
     kind = 'object';
   } else if (typeof defaultValue === 'boolean' || lower.startsWith('is') || lower.startsWith('has')) {
     kind = 'boolean';
+  } else if (lower === 'otp' || (lower.endsWith('otp') && !lower.includes('link'))) {
+    kind = 'otp';
+  } else if (lower === 'quarter') {
+    kind = 'quarter';
+  } else if (lower === 'role') {
+    kind = 'role';
   } else if (
     typeof defaultValue === 'number' ||
     lower === 'year' ||
@@ -379,6 +385,12 @@ export const getEmailTemplatesRegistry = ({ forceRefresh = false } = {}) => {
         params[0].destructuredKeys.some((k) => k.toLowerCase().includes('email') || k.toLowerCase() === 'to');
 
       const supportsSmartToken = fnName === 'sendYearInReviewEmail';
+      const supportsPolicyTracking =
+        fnName === 'sendAnnualTermsUpdateEmail'
+          ? 'annual'
+          : fnName === 'sendQuarterlyTermsUpdateEmail'
+            ? 'quarterly'
+            : null;
       const acceptsRecipient = params.some((p) => p.isPrimaryEmail || p.kind === 'email' || p.name === 'adminEmails') || hasDestructuredEmail;
 
       templates.push({
@@ -389,6 +401,7 @@ export const getEmailTemplatesRegistry = ({ forceRefresh = false } = {}) => {
         params,
         acceptsRecipient,
         supportsSmartToken,
+        supportsPolicyTracking,
         signature: `${fnName}(${paramStr.replace(/\s+/g, ' ').trim()})`,
       });
     }

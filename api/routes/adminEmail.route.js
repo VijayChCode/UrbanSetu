@@ -6,6 +6,9 @@ import { verifyToken, verifyAdmin } from '../utils/verify.js';
 import { sendEmailWithRetry } from '../utils/emailService.js';
 import { getEmailTemplatesRegistry, getEmailTemplateFunction } from '../utils/emailTemplateRegistry.js';
 import { getOrCreateYearInReviewToken } from '../utils/yearInReviewToken.js';
+import { evaluateUserPolicyStatus, buildAnnualCycle, buildQuarterlyCycle } from '../utils/policyConsent.js';
+import { renderRichMarkdownToEmailHtml } from '../utils/richEmailRenderer.js';
+import { getQuarterInfo } from '../schedulers/termsUpdateScheduler.js';
 
 const router = express.Router();
 const MAX_RECIPIENTS_PER_DISPATCH = 500;
@@ -47,7 +50,7 @@ const personalizeDeep = (val, recipient = {}) => {
 
 const buildBrandedCustomHtml = ({ heading, preheader, body, ctaText, ctaUrl, recipient }) => {
   const personalizedHeading = escapeHtml(personalize(heading || 'Message from UrbanSetu', recipient));
-  const personalizedBody = escapeHtml(personalize(body || '', recipient)).replace(/\r?\n/g, '<br />');
+  const personalizedBodyHtml = renderRichMarkdownToEmailHtml(personalize(body || '', recipient), { dark: true });
   const safePreheader = preheader ? escapeHtml(personalize(preheader, recipient)) : '';
   const safeCtaUrl = sanitizeUrl(ctaUrl);
   const safeCtaText = ctaText ? escapeHtml(personalize(ctaText, recipient)) : '';
@@ -74,7 +77,7 @@ const buildBrandedCustomHtml = ({ heading, preheader, body, ctaText, ctaUrl, rec
           </h2>
 
           <div style="font-size:15px;line-height:1.7;color:#cbd5e1;margin-bottom:24px;">
-            ${personalizedBody}
+            ${personalizedBodyHtml}
           </div>
 
           ${safeCtaUrl && safeCtaText ? `
@@ -188,9 +191,14 @@ router.get('/users', async (req, res) => {
       subscribed = 'all',
       yirYear = '',
       yirStatus = 'all',
+      termsFilter = 'all',
+      policyStatus = 'all',
       page = '1',
       limit = '20',
     } = req.query;
+
+    const currentQuarter = getQuarterInfo();
+    const currentYearNum = currentQuarter.year;
 
     const query = {};
     if (role && role !== 'all') {
@@ -214,6 +222,16 @@ router.get('/users', async (req, res) => {
       }
     }
 
+    if (termsFilter === 'annual_sent') {
+      query.annualTermsSent = currentYearNum;
+    } else if (termsFilter === 'annual_unsent') {
+      query.annualTermsSent = { $ne: currentYearNum };
+    } else if (termsFilter === 'quarterly_sent') {
+      query.quarterlyTermsSent = currentQuarter.quarterKey;
+    } else if (termsFilter === 'quarterly_unsent') {
+      query.quarterlyTermsSent = { $ne: currentQuarter.quarterKey };
+    }
+
     if (search && search.trim()) {
       const term = search.trim();
       const safeRegex = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -235,20 +253,14 @@ router.get('/users', async (req, res) => {
       : Math.min(100, Math.max(5, parseInt(limit, 10) || 20));
     const skip = selectAll ? 0 : (pageNum - 1) * limitNum;
 
-    const [users, total] = await Promise.all([
-      User.find(query)
-        .select('_id username email role status mobileNumber isSubscribed isDefaultAdmin createdAt yearInReviewSent yearInReviewTokens avatar')
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limitNum)
-        .lean(),
-      User.countDocuments(query),
-    ]);
+    const baseProjection =
+      '_id username email role status mobileNumber isSubscribed isDefaultAdmin createdAt yearInReviewSent yearInReviewTokens annualTermsSent quarterlyTermsSent policyConsent avatar';
 
-    const formatted = users.map((u) => {
+    const formatUser = (u) => {
       const tokens = u.yearInReviewTokens instanceof Map
         ? Object.fromEntries(u.yearInReviewTokens)
         : (u.yearInReviewTokens || {});
+      const policyEval = evaluateUserPolicyStatus(u);
       return {
         _id: u._id,
         username: u.username,
@@ -261,12 +273,48 @@ router.get('/users', async (req, res) => {
         avatar: u.avatar || null,
         createdAt: u.createdAt,
         yearInReviewSent: u.yearInReviewSent || [],
-        hasCurrentYearToken: Boolean(tokens[String(parsedYear || new Date().getFullYear())]),
+        hasCurrentYearToken: Boolean(tokens[String(parsedYear || currentYearNum)]),
+        annualTermsSent: u.annualTermsSent || [],
+        quarterlyTermsSent: u.quarterlyTermsSent || [],
+        policyAcceptedLatest: !policyEval.requiresAcceptance,
+        policyRequiredVersion: policyEval.version,
+        policyRequiredLabel: policyEval.periodLabel,
+        policyLastAcceptedVersion: policyEval.lastAcceptedVersion,
+        policyLastAcceptedType: policyEval.lastAcceptedType,
+        policyLastAcceptedAt: policyEval.lastAcceptedAt,
       };
-    });
+    };
+
+    let formatted;
+    let total;
+
+    if (policyStatus === 'accepted' || policyStatus === 'pending') {
+      // Evaluate policy acceptance precisely via the shared policyConsent utility
+      const allMatched = await User.find(query).select(baseProjection).sort({ createdAt: -1 }).lean();
+      const filteredByPolicy = allMatched
+        .map(formatUser)
+        .filter((u) => (policyStatus === 'accepted' ? u.policyAcceptedLatest : !u.policyAcceptedLatest));
+      total = filteredByPolicy.length;
+      formatted = filteredByPolicy.slice(skip, skip + limitNum);
+    } else {
+      const [users, totalCount] = await Promise.all([
+        User.find(query)
+          .select(baseProjection)
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limitNum)
+          .lean(),
+        User.countDocuments(query),
+      ]);
+      total = totalCount;
+      formatted = users.map(formatUser);
+    }
 
     res.json({
       success: true,
+      currentYear: currentYearNum,
+      currentQuarter: currentQuarter.quarterKey,
+      currentQuarterLabel: currentQuarter.quarterLabel,
       users: formatted,
       pagination: {
         page: pageNum,
@@ -292,6 +340,7 @@ router.post('/send-template', async (req, res) => {
       recipients: rawRecipients = [],
       args = {},
       markYearInReviewSent = false,
+      markPolicyTermsSent = false,
     } = req.body || {};
 
     const fn = getEmailTemplateFunction(templateName);
@@ -306,6 +355,37 @@ router.post('/send-template', async (req, res) => {
     const meta = registry.templates.find((t) => t.name === templateName);
     if (!meta) {
       return res.status(400).json({ success: false, message: 'Template metadata unavailable.' });
+    }
+
+    // Server-side validation for strict parameter rules (e.g., 6-digit OTP, year, quarter)
+    for (const p of meta.params) {
+      const val = args[p.name];
+      if (p.kind === 'otp') {
+        const cleaned = String(val ?? '').trim();
+        if (!/^\d{6}$/.test(cleaned)) {
+          return res.status(400).json({
+            success: false,
+            message: `Parameter "${p.name}" must be exactly 6 digits (0–9).`,
+          });
+        }
+      }
+      if (p.name.toLowerCase() === 'year' && val !== undefined && val !== '') {
+        const yr = Number(val);
+        if (!Number.isInteger(yr) || yr < 2000 || yr > 2100) {
+          return res.status(400).json({
+            success: false,
+            message: 'Parameter "year" must be a valid 4-digit year (2000–2100).',
+          });
+        }
+      }
+      if (p.kind === 'quarter' && val !== undefined && val !== '') {
+        if (!/^Q[1-4]$/i.test(String(val).trim())) {
+          return res.status(400).json({
+            success: false,
+            message: 'Parameter "quarter" must be Q1, Q2, Q3, or Q4.',
+          });
+        }
+      }
     }
 
     const recipients = await normalizeRecipients(rawRecipients);
@@ -421,6 +501,37 @@ router.post('/send-template', async (req, res) => {
             await User.findByIdAndUpdate(recipient.userId, {
               $addToSet: { yearInReviewSent: yirYearNum },
             }).catch(() => {});
+          }
+          if (templateName === 'sendAnnualTermsUpdateEmail' && markPolicyTermsSent && recipient.userId) {
+            const yr = parseInt(args.year || new Date().getFullYear(), 10);
+            await User.findByIdAndUpdate(recipient.userId, {
+              $addToSet: { annualTermsSent: yr },
+            }).catch(() => {});
+            const io = req.app.get('io');
+            if (io) {
+              const cycle = buildAnnualCycle(yr);
+              io.to(recipient.userId.toString()).emit('policyUpdateRequired', {
+                version: cycle?.version || `annual-${yr}`,
+                type: 'annual',
+              });
+            }
+          }
+          if (templateName === 'sendQuarterlyTermsUpdateEmail' && markPolicyTermsSent && recipient.userId) {
+            const yr = parseInt(args.year || new Date().getFullYear(), 10);
+            const qLabel = String(args.quarter || getQuarterInfo().quarterLabel).toUpperCase();
+            const qKey = `${yr}-${qLabel}`;
+            const qNum = parseInt(qLabel.replace('Q', ''), 10);
+            await User.findByIdAndUpdate(recipient.userId, {
+              $addToSet: { quarterlyTermsSent: qKey },
+            }).catch(() => {});
+            const io = req.app.get('io');
+            if (io) {
+              const cycle = buildQuarterlyCycle(yr, qNum);
+              io.to(recipient.userId.toString()).emit('policyUpdateRequired', {
+                version: cycle?.version || `quarterly-${qKey}`,
+                type: 'quarterly',
+              });
+            }
           }
         } else if (status === 'skipped') {
           skippedCount++;
