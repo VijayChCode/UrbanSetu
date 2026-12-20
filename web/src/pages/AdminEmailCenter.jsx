@@ -9,7 +9,7 @@ import {
   FaMagic, FaChevronLeft, FaChevronRight, FaBookOpen, FaSun, FaMoon,
   FaCopy, FaCheck, FaInfoCircle, FaBold, FaItalic, FaUnderline,
   FaStrikethrough, FaListUl, FaListOl, FaQuoteRight, FaLink, FaImage,
-  FaAlignCenter, FaMinus, FaHighlighter, FaPalette, FaDice, FaFileContract
+  FaAlignCenter, FaMinus, FaHighlighter, FaPalette, FaUndo, FaFileContract
 } from 'react-icons/fa';
 import UrbanSetuSpinner from '../components/UrbanSetuSpinner';
 import { authenticatedFetch } from '../utils/auth';
@@ -37,7 +37,52 @@ const formatTimeAgo = (iso) => {
   return new Date(iso).toLocaleString();
 };
 
-const generate6DigitOtp = () => String(Math.floor(100000 + Math.random() * 900000));
+const getRandomBytes = (length) => {
+  const bytes = new Uint8Array(length);
+  if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+    window.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return bytes;
+};
+
+const bytesToBase64Url = (bytes) => {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+
+const bytesToHex = (bytes) =>
+  Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+
+const generate6DigitOtp = () => {
+  if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+    const arr = new Uint32Array(1);
+    window.crypto.getRandomValues(arr);
+    return String(100000 + (arr[0] % 900000));
+  }
+  return String(Math.floor(100000 + Math.random() * 900000));
+};
+
+const generateCryptoToken = (format = 'base64url12') => {
+  switch (format) {
+    case 'hex16':
+      return bytesToHex(getRandomBytes(8)); // 16 hex chars (matches sharedChat.controller.js)
+    case 'code8': {
+      const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      const bytes = getRandomBytes(8);
+      return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+    }
+    case 'ticket':
+      return `TKT-${bytesToHex(getRandomBytes(4)).toUpperCase()}`;
+    case 'base64url16':
+      return bytesToBase64Url(getRandomBytes(12)); // 16 URL-safe chars
+    case 'base64url12':
+    default:
+      return bytesToBase64Url(getRandomBytes(9)); // 12 URL-safe chars (matches yearInReviewToken.js)
+  }
+};
 
 const getStarterJson = (param) => {
   const keys =
@@ -312,6 +357,27 @@ function RecipientPicker({
 
   const currentQuarterKey = `${currentYear}-${currentQuarterLabel}`;
 
+  const hasActiveUserFilters =
+    Boolean(search.trim()) ||
+    role !== 'all' ||
+    status !== 'all' ||
+    subscribed !== 'all' ||
+    yirFilter !== 'all' ||
+    termsFilter !== 'all' ||
+    policyStatus !== 'all';
+
+  const resetUserFilters = () => {
+    setSearch('');
+    setDebouncedSearch('');
+    setRole('all');
+    setStatus('all');
+    setSubscribed('all');
+    setYirFilter('all');
+    setTermsFilter('all');
+    setPolicyStatus('all');
+    setPage(1);
+  };
+
   useEffect(() => {
     const t = setTimeout(() => {
       setDebouncedSearch(search);
@@ -485,6 +551,15 @@ function RecipientPicker({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {hasActiveUserFilters && (
+            <button
+              type="button"
+              onClick={resetUserFilters}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-900/50 transition"
+            >
+              <FaUndo className="text-[10px]" /> Reset Filters
+            </button>
+          )}
           <button
             type="button"
             onClick={selectAllMatching}
@@ -619,8 +694,19 @@ function RecipientPicker({
               <UrbanSetuSpinner size="sm" /> Loading users…
             </div>
           ) : users.length === 0 ? (
-            <div className="text-center py-8 text-xs text-gray-500 dark:text-gray-400">
-              No users match the current filters.
+            <div className="text-center py-8 px-4 space-y-2.5">
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                No users match the current filters.
+              </p>
+              {hasActiveUserFilters && (
+                <button
+                  type="button"
+                  onClick={resetUserFilters}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition"
+                >
+                  <FaUndo className="text-[10px]" /> Reset Filters
+                </button>
+              )}
             </div>
           ) : (
             <table className="w-full text-left text-xs">
@@ -1449,13 +1535,27 @@ export default function AdminEmailCenter() {
         {activeTab === 'template' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <div className="lg:col-span-5 xl:col-span-4 bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-4 shadow-sm flex flex-col">
-              <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center justify-between mb-3 gap-2">
                 <h2 className="text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2">
                   <FaFilter className="text-indigo-500 text-xs" /> Email Templates
                 </h2>
-                <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
-                  {filteredTemplates.length} / {templateTotal}
-                </span>
+                <div className="flex items-center gap-2">
+                  {(Boolean(templateSearch.trim()) || templateCategory !== 'all') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTemplateSearch('');
+                        setTemplateCategory('all');
+                      }}
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-1 rounded-md bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-900/50 transition"
+                    >
+                      <FaUndo className="text-[9px]" /> Reset
+                    </button>
+                  )}
+                  <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
+                    {filteredTemplates.length} / {templateTotal}
+                  </span>
+                </div>
               </div>
 
               <div className="relative mb-2.5">
@@ -1574,7 +1674,7 @@ export default function AdminEmailCenter() {
                       <div className="mb-4 p-3 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-xs text-blue-800 dark:text-blue-200 space-y-2">
                         <p className="font-semibold">Smart Year in Review Token Enabled</p>
                         <p className="text-[11px] opacity-90">
-                          Leave <code className="font-mono">reviewToken</code> blank to automatically generate/reuse each user’s real personal tokenized URL (and include both links in the email).
+                          Leave <code className="font-mono">reviewToken</code> blank to auto-generate/reuse each user’s unique DB token (best for bulk sends), or click the magic wand to generate a fresh 12-char crypto token (persisted for single-user sends).
                         </p>
                         <label className="inline-flex items-center gap-2 cursor-pointer pt-1">
                           <input
@@ -1635,7 +1735,12 @@ export default function AdminEmailCenter() {
                             <label className="block text-xs font-semibold text-gray-700 dark:text-gray-200 mb-1">
                               {p.displayName}
                               <span className="ml-1.5 text-[10px] font-normal text-gray-400">
-                                {p.kind === 'otp' ? '6-digit numeric OTP' : p.kind}{p.optional ? ' • optional' : ''}{autoHint}
+                                {p.kind === 'otp'
+                                  ? '6-digit numeric OTP'
+                                  : p.kind === 'token'
+                                    ? `crypto token${p.tokenFormat ? ` (${p.tokenFormat})` : ''}`
+                                    : p.kind}
+                                {p.optional ? ' • optional' : ''}{autoHint}
                               </span>
                             </label>
 
@@ -1675,9 +1780,43 @@ export default function AdminEmailCenter() {
                                     });
                                   }}
                                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 shrink-0"
-                                  title="Generate random 6-digit OTP"
+                                  title="Generate random 6-digit crypto OTP"
                                 >
-                                  <FaDice /> Generate
+                                  <FaMagic /> Generate
+                                </button>
+                              </div>
+                            ) : p.kind === 'token' ? (
+                              <div className="flex gap-2">
+                                <input
+                                  type="text"
+                                  value={templateArgs[p.name] ?? ''}
+                                  onChange={(e) => setTemplateArgs((prev) => ({ ...prev, [p.name]: e.target.value }))}
+                                  placeholder={
+                                    p.name.toLowerCase() === 'reviewtoken'
+                                      ? 'Blank = auto DB token, or generate →'
+                                      : `Enter or generate ${p.name}`
+                                  }
+                                  className={`flex-1 px-3 py-2 text-xs font-mono rounded-lg border bg-gray-50 dark:bg-gray-900/50 text-gray-900 dark:text-white focus:ring-2 focus:outline-none ${
+                                    errorMsg
+                                      ? 'border-red-400 focus:ring-red-400'
+                                      : 'border-gray-200 dark:border-gray-600 focus:ring-indigo-500'
+                                  }`}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const generated = generateCryptoToken(p.tokenFormat || 'base64url12');
+                                    setTemplateArgs((prev) => ({ ...prev, [p.name]: generated }));
+                                    setParamErrors((prev) => {
+                                      const next = { ...prev };
+                                      delete next[p.name];
+                                      return next;
+                                    });
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 shrink-0"
+                                  title={`Generate crypto ${p.name}`}
+                                >
+                                  <FaMagic /> Generate
                                 </button>
                               </div>
                             ) : p.kind === 'quarter' ? (
@@ -2090,6 +2229,20 @@ export default function AdminEmailCenter() {
                   <option value="skipped">Skipped</option>
                   <option value="failed">Failed</option>
                 </select>
+                {(Boolean(logSearch.trim()) || logModeFilter !== 'all' || logStatusFilter !== 'all') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLogSearch('');
+                      setLogModeFilter('all');
+                      setLogStatusFilter('all');
+                      setLogPage(1);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-900/50 transition"
+                  >
+                    <FaUndo className="text-[10px]" /> Reset Filters
+                  </button>
+                )}
               </div>
               <button
                 type="button"

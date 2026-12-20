@@ -431,6 +431,29 @@ router.post('/send-template', async (req, res) => {
           continue;
         }
 
+        if (templateName === 'sendYearInReviewEmail' && lower === 'reviewtoken') {
+          const yr = parseInt(args.year || new Date().getFullYear(), 10);
+          yirYearNum = yr;
+          const explicitToken = typeof rawVal === 'string' ? rawVal.trim() : '';
+
+          if (explicitToken && recipients.length === 1 && recipient.userId) {
+            // Single recipient with admin-generated/custom token: persist it so the link works immediately
+            await User.findByIdAndUpdate(recipient.userId, {
+              $set: { [`yearInReviewTokens.${yr}`]: explicitToken },
+            }).catch(() => {});
+            usedReviewToken = explicitToken;
+          } else if (explicitToken && !recipient.userId) {
+            usedReviewToken = explicitToken;
+          } else if (recipient.userId) {
+            // Bulk send or blank token: auto-generate/reuse each user's unique DB token
+            usedReviewToken = await getOrCreateYearInReviewToken(recipient.userId, yr);
+          } else {
+            usedReviewToken = explicitToken || null;
+          }
+          builtArgs.push(usedReviewToken);
+          continue;
+        }
+
         if (
           rawVal === undefined ||
           rawVal === null ||
@@ -442,15 +465,6 @@ router.post('/send-template', async (req, res) => {
           }
           if (lower === 'role') {
             builtArgs.push(recipient.role || 'user');
-            continue;
-          }
-          if (templateName === 'sendYearInReviewEmail' && lower === 'reviewtoken') {
-            const yr = parseInt(args.year || new Date().getFullYear(), 10);
-            yirYearNum = yr;
-            if (recipient.userId) {
-              usedReviewToken = await getOrCreateYearInReviewToken(recipient.userId, yr);
-            }
-            builtArgs.push(usedReviewToken);
             continue;
           }
           if (templateName === 'sendYearInReviewEmail' && lower === 'year') {

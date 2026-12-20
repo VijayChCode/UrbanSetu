@@ -16,7 +16,7 @@ import AdvancedImage from "../components/AdvancedImage";
 import GeminiAIWrapper from "../components/GeminiAIWrapper";
 import { usePageTitle } from '../hooks/usePageTitle';
 import Typewriter from "../components/ui/Typewriter";
-import { FaEye, FaEyeSlash, FaChevronLeft, FaChevronRight, FaCalendarAlt, FaListAlt, FaBell, FaCommentDots, FaExclamationTriangle, FaArrowDown, FaSearch, FaHome, FaHeart, FaStar, FaMapMarkerAlt, FaPhone, FaEnvelope, FaShieldAlt, FaAward, FaUsers, FaChartLine, FaLightbulb, FaRocket, FaGem, FaQuoteLeft, FaQuoteRight, FaCheckCircle, FaClock, FaHandshake, FaGlobe, FaMobile, FaDesktop, FaTablet, FaInfoCircle, FaArrowRight, FaRobot, FaThumbsUp, FaComment, FaBookOpen, FaNewspaper, FaGraduationCap, FaFire, FaTimes, FaPlay } from "react-icons/fa";
+import { FaEye, FaEyeSlash, FaChevronLeft, FaChevronRight, FaCalendarAlt, FaListAlt, FaBell, FaCommentDots, FaExclamationTriangle, FaArrowDown, FaSearch, FaHome, FaHeart, FaStar, FaMapMarkerAlt, FaPhone, FaEnvelope, FaShieldAlt, FaAward, FaUsers, FaChartLine, FaLightbulb, FaRocket, FaGem, FaQuoteLeft, FaQuoteRight, FaCheckCircle, FaClock, FaHandshake, FaGlobe, FaMobile, FaDesktop, FaTablet, FaInfoCircle, FaArrowRight, FaRobot, FaThumbsUp, FaComment, FaBookOpen, FaNewspaper, FaGraduationCap, FaFire, FaTimes, FaPlay, FaFilm } from "react-icons/fa";
 import SeasonalEffects from "../components/SeasonalEffects";
 import DailyQuote from "../components/DailyQuote";
 import { useSeasonalTheme, useAllSeasonalThemes } from "../hooks/useSeasonalTheme";
@@ -170,6 +170,7 @@ export default function Home() {
   const [showThemeInfo, setShowThemeInfo] = useState(false);
   const [showDemoVideo, setShowDemoVideo] = useState(false);
   const [showDashboardWalkthrough, setShowDashboardWalkthrough] = useState(localStorage.getItem('dismissedDashboardWalkthrough') !== 'true');
+  const [flashbackStatus, setFlashbackStatus] = useState({ available: false, year: null, route: null, isAdmin: false });
 
   // New State for Enhanced Recommendations
   const [wishlistItems, setWishlistItems] = useState([]);
@@ -209,6 +210,40 @@ export default function Home() {
   const [upcomingGuide, setUpcomingGuide] = useState(null);
   const [blogTimeLeft, setBlogTimeLeft] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
   const [guideTimeLeft, setGuideTimeLeft] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
+
+  // Check seasonal Year in Review (Flashback) availability (same Dec 20 - Jan 15 window as Profile.jsx)
+  useEffect(() => {
+    let isMounted = true;
+    const fetchFlashbackStatus = async () => {
+      if (!currentUser) {
+        if (isMounted) {
+          setFlashbackStatus({ available: false, year: null, route: null, isAdmin: false });
+        }
+        return;
+      }
+      try {
+        const res = await authenticatedFetch(`${API_BASE_URL}/api/year-in-review/status`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (isMounted && data?.available && data?.route) {
+          setFlashbackStatus({
+            available: true,
+            year: data.year,
+            route: data.route,
+            isAdmin: Boolean(data.isAdmin),
+          });
+        } else if (isMounted) {
+          setFlashbackStatus({ available: false, year: null, route: null, isAdmin: false });
+        }
+      } catch {
+        // Silently ignore if status check fails
+      }
+    };
+    fetchFlashbackStatus();
+    return () => {
+      isMounted = false;
+    };
+  }, [currentUser]);
 
   // Animation states for dashboard
   const [isVisible, setIsVisible] = useState(false);
@@ -1367,6 +1402,54 @@ export default function Home() {
 
         {/* Categories / Listings Sections */}
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12 sm:space-y-16 py-10 sm:py-14">
+
+          {/* ─── Year in Review (Flashback) Banner — same Dec 20 to Jan 15 availability as Profile.jsx ─── */}
+          {currentUser && flashbackStatus.available && flashbackStatus.route && (
+            <section
+              onClick={() => navigate(flashbackStatus.route)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  navigate(flashbackStatus.route);
+                }
+              }}
+              className="relative overflow-hidden bg-gradient-to-r from-indigo-600/10 via-purple-600/10 to-pink-600/10 dark:from-indigo-900/35 dark:via-purple-900/30 dark:to-pink-900/25 rounded-2xl p-5 sm:p-6 border border-purple-200/80 dark:border-purple-700/60 hover:border-purple-400 dark:hover:border-purple-500 shadow-sm hover:shadow-md transition-all cursor-pointer group"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-11 h-11 sm:w-12 sm:h-12 bg-gradient-to-br from-purple-600 to-pink-600 rounded-xl flex items-center justify-center text-white shadow-sm shrink-0">
+                    <FaFilm className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold text-purple-700 dark:text-purple-300 uppercase tracking-wider">
+                      ✨ UrbanSetu {flashbackStatus.year} Flashback
+                    </p>
+                    <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white leading-snug">
+                      {flashbackStatus.isAdmin
+                        ? `Your ${flashbackStatus.year} Leadership Recap is ready`
+                        : `Your ${flashbackStatus.year} Year in Review is ready`}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 mt-0.5">
+                      Relive your milestones & top moments • Available until Jan 15
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    navigate(flashbackStatus.route);
+                  }}
+                  className="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white text-xs sm:text-sm font-semibold px-5 py-2.5 rounded-xl transition-all shadow-sm group-hover:scale-[1.02] w-full sm:w-auto whitespace-nowrap min-h-[42px]"
+                >
+                  <FaPlay className="text-[10px]" /> Watch Recap
+                </button>
+              </div>
+            </section>
+          )}
 
           {/* ─── Quick Activity Dashboard (logged-in regular users) ─── */}
           {currentUser && currentUser.role !== 'admin' && currentUser.role !== 'rootadmin' && (

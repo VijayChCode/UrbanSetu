@@ -210,6 +210,7 @@ const inferParamInfo = (rawParam, index) => {
 
   const lower = namePart.toLowerCase();
   let kind = 'text';
+  let tokenFormat = null;
   if (isDestructuredObject) {
     kind = 'object';
   } else if (lower.includes('emails') || defaultRaw === '[]') {
@@ -228,6 +229,26 @@ const inferParamInfo = (rawParam, index) => {
     kind = 'boolean';
   } else if (lower === 'otp' || (lower.endsWith('otp') && !lower.includes('link'))) {
     kind = 'otp';
+  } else if (lower === 'reviewtoken') {
+    kind = 'token';
+    tokenFormat = 'base64url12';
+  } else if (lower === 'sharetoken') {
+    kind = 'token';
+    tokenFormat = 'hex16';
+  } else if (
+    (lower === 'token' || lower.endsWith('token') || lower === 'secret' || lower === 'nonce') &&
+    !lower.includes('link') &&
+    !lower.includes('url') &&
+    !lower.includes('amount')
+  ) {
+    kind = 'token';
+    tokenFormat = 'base64url16';
+  } else if (lower === 'referralcode') {
+    kind = 'token';
+    tokenFormat = 'code8';
+  } else if (lower === 'ticketid') {
+    kind = 'token';
+    tokenFormat = 'ticket';
   } else if (lower === 'quarter') {
     kind = 'quarter';
   } else if (lower === 'role') {
@@ -264,6 +285,7 @@ const inferParamInfo = (rawParam, index) => {
     name: isDestructuredObject ? 'payload' : namePart,
     displayName: isDestructuredObject ? `{ ${destructuredKeys.join(', ')} }` : namePart,
     kind,
+    tokenFormat,
     optional: defaultRaw !== null,
     defaultRaw,
     defaultValue,
