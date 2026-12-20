@@ -8,7 +8,7 @@ import {
   FaDatabase, FaExclamationTriangle, FaPhone, FaVideo, FaInfoCircle, FaUsers,
   FaBullhorn, FaDesktop, FaLocationArrow, FaChartLine, FaComments, FaMapMarkedAlt,
   FaRocket, FaCoins, FaChevronRight, FaFileContract, FaCookieBite, FaBookOpen,
-  FaBug, FaSignal, FaCheckCircle, FaUserShield, FaSlidersH
+  FaBug, FaSignal, FaCheckCircle, FaUserShield, FaSlidersH, FaEnvelope
 } from "react-icons/fa";
 import UrbanSetuSpinner from '../components/UrbanSetuSpinner';
 import { authenticatedFetch } from '../utils/auth';
@@ -1978,6 +1978,14 @@ export default function Settings() {
                     title={t('settings.account_management')}
                     description="Users & approvals"
                     onClick={() => navigate('/admin/management')}
+                  />
+                  <ActionRowButton
+                    icon={FaEnvelope}
+                    iconBg="bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400"
+                    title="Email Center"
+                    description="Automated templates & custom mail"
+                    badge="Admin"
+                    onClick={() => navigate('/admin/email-center')}
                   />
                   <ActionRowButton
                     icon={FaBullhorn}

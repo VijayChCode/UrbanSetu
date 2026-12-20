@@ -186,6 +186,7 @@ const SecurityIntelligence = lazy(() => import('./pages/SecurityIntelligence'));
 const AdminAuditTrail = lazy(() => import('./pages/AdminAuditTrail'));
 const AdminSentinelDashboard = lazy(() => import('./pages/AdminSentinelDashboard'));
 const CloudinaryPoolDashboard = lazy(() => import('./pages/CloudinaryPoolDashboard'));
+const AdminEmailCenter = lazy(() => import('./pages/AdminEmailCenter'));
 
 
 
@@ -1615,6 +1616,7 @@ function AppRoutes({ bootstrapped, upcomingConfig }) {
               <Route path="/admin/audit-trail" element={<AdminAuditTrail />} />
               <Route path="/admin/sentinel" element={<AdminSentinelDashboard />} />
               <Route path="/admin/cloudinary-pool" element={<CloudinaryPoolDashboard />} />
+              <Route path="/admin/email-center" element={<AdminEmailCenter />} />
               <Route path="/admin/year/:year" element={<YearInReview isAdmin={true} />} />
               <Route path="/admin/year/:year/:token" element={<YearInReview isAdmin={true} />} />
               <Route path="/admin/settings" element={<Settings />} />

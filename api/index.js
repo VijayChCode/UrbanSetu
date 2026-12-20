@@ -70,6 +70,7 @@ import videoShareRouter from "./routes/videoShare.route.js";
 import imageShareRouter from "./routes/imageShare.route.js";
 import sentinelRouter from "./routes/sentinel.route.js";
 import cloudinaryAdminRouter from "./routes/cloudinaryAdmin.route.js";
+import adminEmailRouter from "./routes/adminEmail.route.js";
 
 // Use S3 deployment route if AWS is configured, otherwise fallback to Cloudinary
 let deploymentRouter;
@@ -710,6 +711,7 @@ app.use('/api/image', imageShareRouter);
 app.use('/api/admin/sentinel', sentinelRouter);
 app.use('/api/sentinel', sentinelRouter); // User-facing Sentinel preference sync/restore
 app.use('/api/admin/cloudinary', cloudinaryAdminRouter); // Cloudinary pool admin dashboard
+app.use('/api/admin/emails', adminEmailRouter); // Admin automated & custom email center
 app.use("/", sitemapRouter);
 
 let onlineUsers = new Set();
