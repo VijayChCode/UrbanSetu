@@ -294,6 +294,42 @@ const extractBalancedParens = (src, openIdx) => {
 };
 
 /**
+ * Inspects a function body slice to discover nested keys read from an object parameter,
+ * e.g. `const { username, role } = userDetails;` or `details?.amount`.
+ */
+const extractObjectKeysFromBody = (bodySlice, paramName) => {
+  if (!bodySlice || !paramName || !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(paramName)) return [];
+  const keys = new Set();
+  const escaped = paramName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  // 1. Destructuring: const { a, b = 'x', c: alias } = paramName
+  const destructRe = new RegExp(`(?:const|let|var)\\s*\\{([^}]{1,400})\\}\\s*=\\s*${escaped}(?:\\s*\\|\\|\\s*\\{\\s*\\})?\\s*[;\\n]`, 'g');
+  let m;
+  while ((m = destructRe.exec(bodySlice)) !== null) {
+    for (const rawEntry of splitTopLevelParams(m[1])) {
+      const cleaned = rawEntry.replace(/^\.\.\./, '').trim();
+      const beforeDefault = cleaned.split('=')[0].trim();
+      const keyName = beforeDefault.split(':')[0].trim();
+      if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(keyName)) {
+        keys.add(keyName);
+      }
+    }
+  }
+
+  // 2. Direct property access: paramName.foo or paramName?.foo
+  const dotRe = new RegExp(`\\b${escaped}\\??\\.([A-Za-z_$][A-Za-z0-9_$]*)`, 'g');
+  while ((m = dotRe.exec(bodySlice)) !== null) {
+    const key = m[1];
+    // Skip common JS built-in methods
+    if (!['toString', 'toLocaleString', 'valueOf', 'hasOwnProperty', 'map', 'filter', 'forEach', 'length', 'join', 'slice', 'push', 'includes', 'replace', 'trim', 'toLowerCase', 'toUpperCase', 'split'].includes(key)) {
+      keys.add(key);
+    }
+  }
+
+  return Array.from(keys).slice(0, 20);
+};
+
+/**
  * Scans api/utils/emailService.js dynamically (cached by file mtime) and returns
  * metadata for every callable exported `send*` function.
  */
@@ -306,20 +342,36 @@ export const getEmailTemplatesRegistry = ({ forceRefresh = false } = {}) => {
 
     const source = fs.readFileSync(EMAIL_SERVICE_PATH, 'utf8');
     const regex = /^export\s+const\s+(send[A-Za-z0-9_]*)\s*=\s*async\s*\(/gm;
+    const rawMatches = [];
+    let match;
+    while ((match = regex.exec(source)) !== null) {
+      rawMatches.push({ index: match.index, length: match[0].length, fnName: match[1] });
+    }
+
     const templates = [];
     const seen = new Set();
 
-    let match;
-    while ((match = regex.exec(source)) !== null) {
-      const fnName = match[1];
+    for (let i = 0; i < rawMatches.length; i++) {
+      const { index, length, fnName } = rawMatches[i];
       if (INTERNAL_EXPORTS.has(fnName) || seen.has(fnName)) continue;
       if (typeof emailService[fnName] !== 'function') continue;
 
       seen.add(fnName);
-      const openParenIdx = match.index + match[0].length - 1;
+      const openParenIdx = index + length - 1;
       const paramStr = extractBalancedParens(source, openParenIdx);
-      const params = splitTopLevelParams(paramStr).map((raw, idx) => inferParamInfo(raw, idx));
-      const lineNumber = source.slice(0, match.index).split('\n').length;
+      const nextFnStart = i + 1 < rawMatches.length ? rawMatches[i + 1].index : source.length;
+      const bodySlice = source.slice(openParenIdx + paramStr.length + 2, nextFnStart);
+
+      const params = splitTopLevelParams(paramStr).map((raw, idx) => {
+        const info = inferParamInfo(raw, idx);
+        if (info.kind === 'object' && !info.isDestructuredObject) {
+          info.objectKeys = extractObjectKeysFromBody(bodySlice, info.name);
+        } else {
+          info.objectKeys = info.destructuredKeys || [];
+        }
+        return info;
+      });
+      const lineNumber = source.slice(0, index).split('\n').length;
 
       const hasDestructuredEmail =
         params.length === 1 &&

@@ -6,7 +6,7 @@ import {
   FaEnvelope, FaPaperPlane, FaSearch, FaSyncAlt, FaUsers, FaCode,
   FaHistory, FaCheckCircle, FaTimesCircle, FaExclamationTriangle,
   FaArrowLeft, FaPlus, FaTimes, FaEye, FaShieldAlt, FaFilter,
-  FaMagic, FaChevronLeft, FaChevronRight
+  FaMagic, FaChevronLeft, FaChevronRight, FaBookOpen, FaSun, FaMoon, FaCopy, FaInfoCircle
 } from 'react-icons/fa';
 import UrbanSetuSpinner from '../components/UrbanSetuSpinner';
 import { authenticatedFetch } from '../utils/auth';
@@ -26,11 +26,27 @@ const formatTimeAgo = (iso) => {
   return new Date(iso).toLocaleString();
 };
 
+const MAX_RECIPIENTS = 500;
+
 const getStarterJson = (param) => {
-  if (param.isDestructuredObject && param.destructuredKeys?.length) {
+  const keys =
+    (param.objectKeys && param.objectKeys.length > 0 && param.objectKeys) ||
+    (param.destructuredKeys && param.destructuredKeys.length > 0 && param.destructuredKeys) ||
+    [];
+
+  if (keys.length > 0) {
     const sample = {};
-    for (const key of param.destructuredKeys) {
-      sample[key] = '';
+    for (const key of keys) {
+      const lower = key.toLowerCase();
+      if (lower === 'username' || lower === 'name' || lower === 'recipientname') {
+        sample[key] = '{{username}}';
+      } else if (lower === 'email' || lower === 'useremail' || lower === 'to') {
+        sample[key] = '{{email}}';
+      } else if (lower === 'role') {
+        sample[key] = '{{role}}';
+      } else {
+        sample[key] = '';
+      }
     }
     return JSON.stringify(sample, null, 2);
   }
@@ -38,15 +54,65 @@ const getStarterJson = (param) => {
   return '{}';
 };
 
-const buildPreviewHtml = ({ heading, preheader, body, ctaText, ctaUrl, htmlMode, rawHtml, sampleRecipient }) => {
+const buildPreviewHtml = ({
+  heading,
+  preheader,
+  body,
+  ctaText,
+  ctaUrl,
+  htmlMode,
+  rawHtml,
+  sampleRecipient,
+  previewBg = 'light',
+}) => {
   const replaceTokens = (str = '') =>
     String(str)
       .replace(/\{\{\s*username\s*\}\}/gi, sampleRecipient?.username || 'Alex')
       .replace(/\{\{\s*email\s*\}\}/gi, sampleRecipient?.email || 'user@example.com')
       .replace(/\{\{\s*role\s*\}\}/gi, sampleRecipient?.role || 'user');
 
+  const isDarkCanvas = previewBg === 'dark';
+  const canvasBg = isDarkCanvas ? '#0f172a' : '#ffffff';
+  const canvasText = isDarkCanvas ? '#e2e8f0' : '#111827';
+  const mutedText = isDarkCanvas ? '#94a3b8' : '#64748b';
+
   if (htmlMode) {
-    return replaceTokens(rawHtml || '<p style="font-family:sans-serif;padding:24px;color:#64748b;">Start typing HTML to preview…</p>');
+    const content = replaceTokens(rawHtml || '').trim();
+    const fallback = `<p style="font-family:'Segoe UI',sans-serif;padding:24px;color:${mutedText};margin:0;">Start typing HTML to preview it live…</p>`;
+    const rendered = content || fallback;
+
+    // If the user wrote a complete HTML document (with <html> or <body>), inject a minimal base only before it if needed
+    if (/<\s*html[\s>]/i.test(rendered) || /<\s*body[\s>]/i.test(rendered)) {
+      const baseStyle = `<style>html,body{margin:0;padding:16px;background:${canvasBg};color:${canvasText};font-family:'Segoe UI',Tahoma,Arial,sans-serif;line-height:1.6;}a{color:#2563eb;}</style>`;
+      if (/<\s*head[\s>]/i.test(rendered)) {
+        return rendered.replace(/<\s*head([^>]*)>/i, `<head$1>${baseStyle}`);
+      }
+      return `${baseStyle}${rendered}`;
+    }
+
+    return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 20px;
+      background-color: ${canvasBg};
+      color: ${canvasText};
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      line-height: 1.6;
+      word-wrap: break-word;
+    }
+    h1, h2, h3, h4, h5, h6 { margin-top: 0; line-height: 1.3; }
+    a { color: ${isDarkCanvas ? '#60a5fa' : '#2563eb'}; }
+    img { max-width: 100%; height: auto; }
+  </style>
+</head>
+<body>${rendered}</body>
+</html>`;
   }
 
   const escape = (s = '') =>
@@ -61,32 +127,31 @@ const buildPreviewHtml = ({ heading, preheader, body, ctaText, ctaUrl, htmlMode,
   const safeCtaText = escape(replaceTokens(ctaText || ''));
   const safeCtaUrl = /^https?:\/\//i.test((ctaUrl || '').trim()) ? escape(ctaUrl.trim()) : '';
 
-  return `
-    <!DOCTYPE html>
-    <html>
-    <body style="margin:0;padding:0;background:#0f172a;font-family:'Segoe UI',Tahoma,sans-serif;">
-      ${preheader ? `<span style="display:none">${escape(replaceTokens(preheader))}</span>` : ''}
-      <div style="max-width:560px;margin:0 auto;padding:20px 14px;">
-        <div style="background:linear-gradient(135deg,#1e293b,#0f172a);border:1px solid rgba(255,255,255,0.1);border-radius:18px;padding:30px 24px;color:#e2e8f0;">
-          <div style="text-align:center;margin-bottom:22px;">
-            <h1 style="margin:0;font-size:24px;font-weight:800;color:#60a5fa;">UrbanSetu</h1>
-            <div style="height:3px;width:32px;background:#3b82f6;margin:8px auto 0;border-radius:2px;"></div>
-          </div>
-          <h2 style="margin:0 0 12px;font-size:20px;font-weight:700;color:#fff;">${safeHeading}</h2>
-          <div style="font-size:14px;line-height:1.7;color:#cbd5e1;margin-bottom:20px;">${safeBody}</div>
-          ${safeCtaText && safeCtaUrl ? `
-            <div style="text-align:center;margin:22px 0;">
-              <a href="${safeCtaUrl}" style="display:inline-block;background:linear-gradient(135deg,#3b82f6,#6366f1);color:#fff;text-decoration:none;padding:11px 28px;border-radius:999px;font-weight:700;font-size:14px;">${safeCtaText}</a>
-            </div>
-          ` : ''}
-          <div style="margin-top:26px;padding-top:16px;border-top:1px solid rgba(255,255,255,0.08);text-align:center;font-size:11px;color:#64748b;">
-            © ${CURRENT_YEAR} UrbanSetu. All rights reserved.<br />Sent by the UrbanSetu Admin Team.
-          </div>
-        </div>
+  return `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /></head>
+<body style="margin:0;padding:0;background:${canvasBg};font-family:'Segoe UI',Tahoma,sans-serif;">
+  ${preheader ? `<span style="display:none">${escape(replaceTokens(preheader))}</span>` : ''}
+  <div style="max-width:560px;margin:0 auto;padding:20px 14px;">
+    <div style="background:linear-gradient(135deg,#1e293b,#0f172a);border:1px solid rgba(255,255,255,0.12);border-radius:18px;padding:30px 24px;color:#e2e8f0;box-shadow:0 12px 24px -8px rgba(0,0,0,0.28);">
+      <div style="text-align:center;margin-bottom:22px;">
+        <h1 style="margin:0;font-size:24px;font-weight:800;color:#60a5fa;">UrbanSetu</h1>
+        <div style="height:3px;width:32px;background:#3b82f6;margin:8px auto 0;border-radius:2px;"></div>
       </div>
-    </body>
-    </html>
-  `;
+      <h2 style="margin:0 0 12px;font-size:20px;font-weight:700;color:#fff;">${safeHeading}</h2>
+      <div style="font-size:14px;line-height:1.7;color:#cbd5e1;margin-bottom:20px;">${safeBody}</div>
+      ${safeCtaText && safeCtaUrl ? `
+        <div style="text-align:center;margin:22px 0;">
+          <a href="${safeCtaUrl}" style="display:inline-block;background:linear-gradient(135deg,#3b82f6,#6366f1);color:#fff;text-decoration:none;padding:11px 28px;border-radius:999px;font-weight:700;font-size:14px;">${safeCtaText}</a>
+        </div>
+      ` : ''}
+      <div style="margin-top:26px;padding-top:16px;border-top:1px solid rgba(255,255,255,0.08);text-align:center;font-size:11px;color:#64748b;">
+        © ${CURRENT_YEAR} UrbanSetu. All rights reserved.<br />Sent by the UrbanSetu Admin Team.
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
 };
 
 function RecipientPicker({
@@ -106,6 +171,7 @@ function RecipientPicker({
   const [yirFilter, setYirFilter] = useState('all');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, total: 0, totalPages: 1 });
+  const [selectingAll, setSelectingAll] = useState(false);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -157,8 +223,8 @@ function RecipientPicker({
     if (selectedEmailSet.has(emailKey)) {
       setSelectedRecipients((prev) => prev.filter((r) => r.email.toLowerCase() !== emailKey));
     } else {
-      if (selectedRecipients.length >= 100) {
-        toast.warn('Maximum 100 recipients per dispatch.');
+      if (selectedRecipients.length >= MAX_RECIPIENTS) {
+        toast.warn(`Maximum ${MAX_RECIPIENTS} recipients per dispatch.`);
         return;
       }
       setSelectedRecipients((prev) => [
@@ -174,12 +240,24 @@ function RecipientPicker({
     }
   };
 
+  const allOnPageSelected =
+    users.length > 0 && users.every((u) => selectedEmailSet.has(u.email.toLowerCase()));
+
+  const toggleCurrentPage = () => {
+    if (allOnPageSelected) {
+      const pageEmails = new Set(users.map((u) => u.email.toLowerCase()));
+      setSelectedRecipients((prev) => prev.filter((r) => !pageEmails.has(r.email.toLowerCase())));
+      return;
+    }
+    selectCurrentPage();
+  };
+
   const selectCurrentPage = () => {
     setSelectedRecipients((prev) => {
       const existing = new Set(prev.map((r) => r.email.toLowerCase()));
       const additions = [];
       for (const u of users) {
-        if (!existing.has(u.email.toLowerCase()) && prev.length + additions.length < 100) {
+        if (!existing.has(u.email.toLowerCase()) && prev.length + additions.length < MAX_RECIPIENTS) {
           additions.push({
             userId: u._id,
             email: u.email,
@@ -191,6 +269,58 @@ function RecipientPicker({
       }
       return [...prev, ...additions];
     });
+  };
+
+  const selectAllMatching = async () => {
+    if (pagination.total === 0) return;
+    setSelectingAll(true);
+    try {
+      const params = new URLSearchParams({
+        search: debouncedSearch,
+        role,
+        status,
+        subscribed,
+        all: 'true',
+      });
+      if (yirFilter !== 'all') {
+        params.set('yirYear', String(CURRENT_YEAR));
+        params.set('yirStatus', yirFilter);
+      }
+      const res = await authenticatedFetch(`${API_BASE_URL}/api/admin/emails/users?${params.toString()}`);
+      const json = await res.json();
+      if (res.ok && json.success) {
+        const fetched = json.users || [];
+        let addedCount = 0;
+        setSelectedRecipients((prev) => {
+          const existing = new Set(prev.map((r) => r.email.toLowerCase()));
+          const additions = [];
+          for (const u of fetched) {
+            if (!existing.has(u.email.toLowerCase()) && prev.length + additions.length < MAX_RECIPIENTS) {
+              additions.push({
+                userId: u._id,
+                email: u.email,
+                username: u.username,
+                role: u.role,
+                source: 'user',
+              });
+            }
+          }
+          addedCount = additions.length;
+          return [...prev, ...additions];
+        });
+        toast.success(
+          addedCount > 0
+            ? `Added ${addedCount} user(s) matching current filters`
+            : 'All matching users are already selected'
+        );
+      } else {
+        toast.error(json.message || 'Failed to select all users');
+      }
+    } catch {
+      toast.error('Failed to fetch matching users');
+    } finally {
+      setSelectingAll(false);
+    }
   };
 
   const removeRecipient = (email) => {
@@ -209,11 +339,20 @@ function RecipientPicker({
               Select Recipients
             </h3>
             <p className="text-[11px] text-gray-500 dark:text-gray-400">
-              {selectedRecipients.length} selected (max 100 per send) • {pagination.total} matching users
+              {selectedRecipients.length} selected (max {MAX_RECIPIENTS} per send) • {pagination.total} matching users
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={selectAllMatching}
+            disabled={pagination.total === 0 || selectingAll}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-40 transition"
+          >
+            {selectingAll && <UrbanSetuSpinner size="sm" isBright={true} />}
+            Select All ({Math.min(pagination.total, MAX_RECIPIENTS)})
+          </button>
           <button
             type="button"
             onClick={selectCurrentPage}
@@ -324,7 +463,16 @@ function RecipientPicker({
             <table className="w-full text-left text-xs">
               <thead className="sticky top-0 bg-gray-50 dark:bg-gray-700/80 text-gray-600 dark:text-gray-300 uppercase tracking-wider backdrop-blur-sm">
                 <tr>
-                  <th className="px-3 py-2 w-8"></th>
+                  <th className="px-3 py-2 w-8">
+                    <input
+                      type="checkbox"
+                      checked={allOnPageSelected}
+                      onChange={toggleCurrentPage}
+                      title="Toggle all users on this page"
+                      aria-label="Toggle all users on this page"
+                      className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                    />
+                  </th>
                   <th className="px-3 py-2 font-semibold">User</th>
                   <th className="px-3 py-2 font-semibold">Role</th>
                   <th className="px-3 py-2 font-semibold">Status</th>
@@ -485,7 +633,8 @@ export default function AdminEmailCenter() {
   const [customCtaUrl, setCustomCtaUrl] = useState('');
   const [customCategory, setCustomCategory] = useState('essential');
   const [customReplyTo, setCustomReplyTo] = useState('');
-  const [showPreview, setShowPreview] = useState(false);
+  const [showPreview, setShowPreview] = useState(true);
+  const [previewBg, setPreviewBg] = useState('light');
 
   // Dispatching state
   const [sending, setSending] = useState(false);
@@ -617,7 +766,7 @@ export default function AdminEmailCenter() {
       const existing = new Set(prev.map((r) => r.email.toLowerCase()));
       const additions = [];
       for (const email of valid) {
-        if (!existing.has(email) && prev.length + additions.length < 100) {
+        if (!existing.has(email) && prev.length + additions.length < MAX_RECIPIENTS) {
           additions.push({
             userId: null,
             email,
@@ -809,15 +958,24 @@ export default function AdminEmailCenter() {
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => fetchTemplates(true)}
-              disabled={templatesLoading}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition disabled:opacity-50 shrink-0"
-            >
-              <FaSyncAlt className={templatesLoading ? 'animate-spin' : ''} />
-              Rescan Templates
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setActiveTab('manual')}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-800 dark:text-gray-100 text-xs sm:text-sm font-semibold transition"
+              >
+                <FaBookOpen /> How to Use
+              </button>
+              <button
+                type="button"
+                onClick={() => fetchTemplates(true)}
+                disabled={templatesLoading}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition disabled:opacity-50"
+              >
+                <FaSyncAlt className={templatesLoading ? 'animate-spin' : ''} />
+                Rescan Templates
+              </button>
+            </div>
           </div>
 
           {/* KPI Grid */}
@@ -849,6 +1007,7 @@ export default function AdminEmailCenter() {
             { id: 'template', label: `Automated Templates (${templateTotal})`, icon: FaMagic },
             { id: 'custom', label: 'Custom / Random Email', icon: FaCode },
             { id: 'logs', label: 'Dispatch Logs', icon: FaHistory },
+            { id: 'manual', label: 'Admin Manual', icon: FaBookOpen },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -1096,8 +1255,17 @@ export default function AdminEmailCenter() {
                               </label>
                             ) : isWide ? (
                               <>
+                                <div className="mb-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 flex items-start gap-2">
+                                  <FaInfoCircle className="text-indigo-500 mt-0.5 shrink-0" />
+                                  <span>
+                                    This JSON box is <strong>not</strong> the recipient email — it holds the extra data fields that <code className="font-mono">{selectedTemplate.name}</code> reads inside its email body.
+                                    {(p.objectKeys?.length > 0 || p.destructuredKeys?.length > 0)
+                                      ? ` Expected keys have been pre-filled below. You can use {{username}}, {{email}}, and {{role}} inside values.`
+                                      : ` Leave as ${p.kind === 'array' ? '[]' : '{}'} if no extra fields are needed, or check the Admin Manual tab for examples.`}
+                                  </span>
+                                </div>
                                 <textarea
-                                  rows={4}
+                                  rows={Math.max(4, (templateArgs[p.name] || '').split('\n').length + 1)}
                                   value={templateArgs[p.name] ?? ''}
                                   onChange={(e) => setTemplateArgs((prev) => ({ ...prev, [p.name]: e.target.value }))}
                                   className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-900/60 text-gray-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
@@ -1317,14 +1485,42 @@ export default function AdminEmailCenter() {
                 </div>
 
                 {showPreview && (
-                  <div className="rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden bg-slate-900 min-h-[380px] flex flex-col">
-                    <div className="px-3 py-2 bg-gray-100 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 text-[11px] font-semibold text-gray-600 dark:text-gray-300">
-                      Preview (as {selectedRecipients[0]?.email || 'user@example.com'})
+                  <div className="rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden bg-white dark:bg-slate-900 min-h-[420px] flex flex-col">
+                    <div className="px-3 py-2 bg-gray-100 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-gray-700 dark:text-gray-200">
+                        Live Preview ({selectedRecipients[0]?.email || 'user@example.com'})
+                      </span>
+                      <div className="inline-flex items-center rounded-lg border border-gray-300 dark:border-gray-600 overflow-hidden text-[11px] font-semibold">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewBg('light')}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 transition ${
+                            previewBg === 'light'
+                              ? 'bg-white text-gray-900 shadow-inner'
+                              : 'bg-gray-200/70 dark:bg-gray-800 text-gray-600 dark:text-gray-400'
+                          }`}
+                        >
+                          <FaSun className="text-[10px] text-amber-500" /> Light
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewBg('dark')}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 transition ${
+                            previewBg === 'dark'
+                              ? 'bg-slate-900 text-white shadow-inner'
+                              : 'bg-gray-200/70 dark:bg-gray-800 text-gray-600 dark:text-gray-400'
+                          }`}
+                        >
+                          <FaMoon className="text-[10px] text-indigo-400" /> Dark
+                        </button>
+                      </div>
                     </div>
                     <iframe
                       title="Email Preview"
                       sandbox=""
-                      className="w-full flex-1 min-h-[360px] bg-slate-900"
+                      className={`w-full flex-1 min-h-[380px] transition-colors ${
+                        previewBg === 'dark' ? 'bg-slate-900' : 'bg-white'
+                      }`}
                       srcDoc={buildPreviewHtml({
                         heading: customHeading,
                         preheader: customPreheader,
@@ -1334,6 +1530,7 @@ export default function AdminEmailCenter() {
                         htmlMode: customHtmlMode,
                         rawHtml: customRawHtml,
                         sampleRecipient: selectedRecipients[0],
+                        previewBg,
                       })}
                     />
                   </div>
@@ -1503,6 +1700,142 @@ export default function AdminEmailCenter() {
                   </div>
                 </div>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* ─── TAB 4: ADMIN MANUAL ──────────────────────────────── */}
+        {activeTab === 'manual' && (
+          <div className="space-y-5">
+            <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-5 sm:p-6 shadow-sm">
+              <div className="flex items-start gap-3 mb-4">
+                <div className="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                  <FaBookOpen className="text-lg" />
+                </div>
+                <div>
+                  <h2 className="text-lg font-bold text-gray-900 dark:text-white">Admin Email Center Manual</h2>
+                  <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-400 mt-0.5">
+                    Step-by-step guide with real examples for sending automated templates and custom emails. Full copy saved at{' '}
+                    <code className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-[11px] font-mono">docs/ADMIN_EMAIL_CENTER_GUIDE.md</code>.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="p-4 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-900/50">
+                  <h3 className="text-sm font-bold text-indigo-900 dark:text-indigo-200 mb-2">1. Who Can Access?</h3>
+                  <ul className="text-xs text-indigo-900/80 dark:text-indigo-200/80 space-y-1.5 list-disc list-inside">
+                    <li>Strictly restricted to <strong>Admin</strong>, <strong>Root Admin</strong>, and <strong>Default Admin</strong>.</li>
+                    <li>Regular users and unauthenticated visitors are blocked on both frontend and backend (<code className="font-mono">401/403</code>).</li>
+                    <li>Every single send is permanently recorded under <strong>Dispatch Logs</strong>.</li>
+                  </ul>
+                </div>
+
+                <div className="p-4 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-900/50">
+                  <h3 className="text-sm font-bold text-emerald-900 dark:text-emerald-200 mb-2">2. Selecting Recipients</h3>
+                  <ul className="text-xs text-emerald-900/80 dark:text-emerald-200/80 space-y-1.5 list-disc list-inside">
+                    <li>Use the search box to find users by <strong>email, username, phone, or Mongo ID</strong>.</li>
+                    <li>Filter by <strong>Role</strong>, <strong>Status</strong>, <strong>Subscription</strong>, or <strong>Flashback {CURRENT_YEAR}</strong>.</li>
+                    <li>Click <strong>Select All (N)</strong> to grab every user matching your current filters (up to {MAX_RECIPIENTS} per send), or <strong>Select Page</strong> / the header checkbox for just the current page.</li>
+                    <li>Add external email addresses using the comma-separated input at the bottom.</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            {/* Why {} appears */}
+            <div className="bg-white dark:bg-gray-800 rounded-2xl border border-amber-200 dark:border-amber-800/70 p-5 sm:p-6 shadow-sm">
+              <div className="flex items-start gap-2.5 mb-3">
+                <FaInfoCircle className="text-amber-500 text-lg mt-0.5 shrink-0" />
+                <div>
+                  <h3 className="text-base font-bold text-gray-900 dark:text-white">
+                    Why do some templates show a JSON box <code className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 font-mono text-sm">{'{}'}</code>?
+                  </h3>
+                  <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 mt-1">
+                    <strong>That is NOT an error!</strong> The selected recipient email is already handled automatically at the top. The <code className="font-mono">{'{}'}</code> box represents the <em>extra data object</em> that the template function inside <code className="font-mono">emailService.js</code> reads to fill in the email body (for example: <code className="font-mono">userDetails</code>, <code className="font-mono">details</code>, <code className="font-mono">paymentDetails</code>, or <code className="font-mono">listingDetails</code>).
+                  </p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-1.5">
+                    The Email Center automatically scans each function’s body to pre-fill the expected keys for you, and replaces <code className="font-mono">{'{{username}}'}</code>, <code className="font-mono">{'{{email}}'}</code>, and <code className="font-mono">{'{{role}}'}</code> separately for each recipient when sending to multiple users.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-4">
+                {[
+                  {
+                    title: 'Example A: Account Activation',
+                    fn: 'sendAccountActivationEmail(email, userDetails)',
+                    note: 'Auto-fills email per recipient. Paste into the userDetails JSON box:',
+                    code: `{\n  "username": "{{username}}",\n  "role": "{{role}}"\n}`,
+                  },
+                  {
+                    title: 'Example B: SetuCoin Adjustment',
+                    fn: 'sendCoinAdjustmentEmail(email, details)',
+                    note: 'Use type "credit" (add coins) or "debit" (revoke coins):',
+                    code: `{\n  "type": "credit",\n  "amount": 100,\n  "reason": "Referral bonus adjustment",\n  "newBalance": 650\n}`,
+                  },
+                  {
+                    title: 'Example C: Year in Review (Flashback)',
+                    fn: 'sendYearInReviewEmail(email, username, year, role, reviewToken)',
+                    note: 'Leave reviewToken blank — backend auto-generates/reuses each user’s unique tokenized URL and sends both the personal & standard links.',
+                    code: `year: ${CURRENT_YEAR}\nreviewToken: (leave blank for auto)\n[x] Also mark year in yearInReviewSent`,
+                  },
+                  {
+                    title: 'Example D: Raw HTML Custom Email (with CSS)',
+                    fn: 'Custom / Random Email → Raw HTML Mode',
+                    note: 'Paste into Raw HTML Body. Toggle Light/Dark preview to test readability in both themes:',
+                    code: `<div style="padding:20px;border-radius:12px;border:1px solid #e2e8f0;background:#f8fafc;color:#0f172a;">\n  <h2 style="color:#2563eb;margin-top:0;">Hi {{username}}!</h2>\n  <p>Your account ({{email}}) has an important update.</p>\n  <a href="https://urbansetu.vercel.app" style="display:inline-block;padding:10px 20px;background:#2563eb;color:#fff;border-radius:8px;text-decoration:none;">Open UrbanSetu</a>\n</div>`,
+                  },
+                ].map((ex) => (
+                  <div key={ex.title} className="rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/60 overflow-hidden flex flex-col">
+                    <div className="px-3.5 py-2.5 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-gray-900 dark:text-white">{ex.title}</p>
+                        <p className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400 truncate">{ex.fn}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(ex.code).then(
+                            () => toast.success('Example copied!'),
+                            () => toast.error('Copy failed')
+                          );
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 shrink-0"
+                      >
+                        <FaCopy className="text-[9px]" /> Copy
+                      </button>
+                    </div>
+                    <p className="px-3.5 pt-2.5 text-[11px] text-gray-600 dark:text-gray-400">{ex.note}</p>
+                    <pre className="p-3.5 text-[11px] font-mono text-gray-800 dark:text-emerald-300 overflow-x-auto whitespace-pre-wrap break-all">
+                      {ex.code}
+                    </pre>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Placeholders & Tips */}
+            <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-5 sm:p-6 shadow-sm">
+              <h3 className="text-base font-bold text-gray-900 dark:text-white mb-3">Quick Reference & Best Practices</h3>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs text-gray-700 dark:text-gray-300">
+                <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700">
+                  <p className="font-bold text-gray-900 dark:text-white mb-1.5">Personalization Tokens</p>
+                  <p><code className="font-mono text-indigo-600 dark:text-indigo-400">{'{{username}}'}</code> → User’s display name</p>
+                  <p className="mt-1"><code className="font-mono text-indigo-600 dark:text-indigo-400">{'{{email}}'}</code> → Recipient email address</p>
+                  <p className="mt-1"><code className="font-mono text-indigo-600 dark:text-indigo-400">{'{{role}}'}</code> → user / admin / rootadmin</p>
+                </div>
+                <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700">
+                  <p className="font-bold text-gray-900 dark:text-white mb-1.5">Branded vs Raw HTML Mode</p>
+                  <p><strong>Branded Mode</strong> wraps plain text in UrbanSetu’s styled dark card with optional heading, preheader, and CTA button.</p>
+                  <p className="mt-1"><strong>Raw HTML Mode</strong> sends your exact HTML + CSS. Always test readability with both the <strong>Light</strong> and <strong>Dark</strong> preview toggle.</p>
+                </div>
+                <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700">
+                  <p className="font-bold text-gray-900 dark:text-white mb-1.5">Adding New Templates</p>
+                  <p>Export any <code className="font-mono">export const sendMyNewEmail = async (email, ...)</code> in <code className="font-mono">api/utils/emailService.js</code>.</p>
+                  <p className="mt-1">Then click <strong>Rescan Templates</strong> — it appears automatically with auto-detected category and parameter fields.</p>
+                </div>
+              </div>
             </div>
           </div>
         )}

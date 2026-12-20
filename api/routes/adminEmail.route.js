@@ -8,7 +8,7 @@ import { getEmailTemplatesRegistry, getEmailTemplateFunction } from '../utils/em
 import { getOrCreateYearInReviewToken } from '../utils/yearInReviewToken.js';
 
 const router = express.Router();
-const MAX_RECIPIENTS_PER_DISPATCH = 100;
+const MAX_RECIPIENTS_PER_DISPATCH = 500;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const escapeHtml = (str = '') =>
@@ -31,6 +31,19 @@ const personalize = (text = '', recipient = {}) =>
     .replace(/\{\{\s*username\s*\}\}/gi, recipient.username || recipient.email?.split('@')[0] || 'User')
     .replace(/\{\{\s*email\s*\}\}/gi, recipient.email || '')
     .replace(/\{\{\s*role\s*\}\}/gi, recipient.role || 'user');
+
+const personalizeDeep = (val, recipient = {}) => {
+  if (typeof val === 'string') return personalize(val, recipient);
+  if (Array.isArray(val)) return val.map((item) => personalizeDeep(item, recipient));
+  if (val && typeof val === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(val)) {
+      out[k] = personalizeDeep(v, recipient);
+    }
+    return out;
+  }
+  return val;
+};
 
 const buildBrandedCustomHtml = ({ heading, preheader, body, ctaText, ctaUrl, recipient }) => {
   const personalizedHeading = escapeHtml(personalize(heading || 'Message from UrbanSetu', recipient));
@@ -215,9 +228,12 @@ router.get('/users', async (req, res) => {
       query.$or = orClauses;
     }
 
+    const selectAll = req.query.all === 'true' || req.query.all === '1';
     const pageNum = Math.max(1, parseInt(page, 10) || 1);
-    const limitNum = Math.min(100, Math.max(5, parseInt(limit, 10) || 20));
-    const skip = (pageNum - 1) * limitNum;
+    const limitNum = selectAll
+      ? MAX_RECIPIENTS_PER_DISPATCH
+      : Math.min(100, Math.max(5, parseInt(limit, 10) || 20));
+    const skip = selectAll ? 0 : (pageNum - 1) * limitNum;
 
     const [users, total] = await Promise.all([
       User.find(query)
@@ -316,7 +332,7 @@ router.post('/send-template', async (req, res) => {
         const lower = param.name.toLowerCase();
 
         if (param.isDestructuredObject) {
-          const obj = rawVal && typeof rawVal === 'object' ? { ...rawVal } : {};
+          const obj = rawVal && typeof rawVal === 'object' ? personalizeDeep(rawVal, recipient) : {};
           if (param.destructuredKeys.includes('to') && !obj.to) obj.to = recipient.email;
           if (param.destructuredKeys.includes('email') && !obj.email) obj.email = recipient.email;
           if (param.destructuredKeys.includes('username') && !obj.username) obj.username = recipient.username;
@@ -387,7 +403,7 @@ router.post('/send-template', async (req, res) => {
         } else if (param.kind === 'boolean') {
           builtArgs.push(Boolean(rawVal === true || rawVal === 'true'));
         } else if (param.kind === 'object' || param.kind === 'array') {
-          builtArgs.push(rawVal);
+          builtArgs.push(personalizeDeep(rawVal, recipient));
         } else {
           builtArgs.push(personalize(String(rawVal), recipient));
         }
