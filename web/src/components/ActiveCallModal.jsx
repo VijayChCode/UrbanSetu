@@ -88,6 +88,8 @@ const ActiveCallModal = ({
   const isRemoteSpeaking = useAudioActivity(remoteStream);
 
   const [isRemoteAudioLocallyMuted, setIsRemoteAudioLocallyMuted] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const [hasRemoteVideoFrame, setHasRemoteVideoFrame] = useState(false);
   const [presentationAlert, setPresentationAlert] = useState(null); // State for "X is presenting" animation
 
   // Check for SinkId support (audio output selection)
@@ -361,19 +363,60 @@ const ActiveCallModal = ({
   }, [callState, callType, localStream, localVideoRef, videoSwapped, isScreenSharing, remoteIsScreenSharing, isVideoEnabled]);
 
   // Reliably attach remote stream whenever the remote <video> element mounts, swaps, or updates
+  // Includes muted autoplay fallback so remote video renders even if browser blocks unmuted autoplay.
   useEffect(() => {
     if (callType !== 'video') return;
     const remoteStreamObj = remoteStream || streamsRef.current.remote;
     const el = remoteVideoRef.current;
-    if (!el || !remoteStreamObj) return;
+    if (!el || !remoteStreamObj) {
+      setHasRemoteVideoFrame(false);
+      return;
+    }
 
     if (el.srcObject !== remoteStreamObj) {
       el.srcObject = remoteStreamObj;
     }
+
+    const markFrameReady = () => {
+      if (el.videoWidth > 0 && el.videoHeight > 0) {
+        setHasRemoteVideoFrame(true);
+      }
+    };
+
+    const handlePlaying = () => markFrameReady();
+    const handleResize = () => markFrameReady();
+    el.addEventListener('loadeddata', markFrameReady);
+    el.addEventListener('playing', handlePlaying);
+    el.addEventListener('resize', handleResize);
+    markFrameReady();
+
     el.muted = isRemoteAudioLocallyMuted;
-    el.play().catch(err => {
-      if (err?.name !== 'AbortError') console.error('Error playing remote video:', err);
-    });
+    const playPromise = el.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise
+        .then(() => {
+          setAutoplayBlocked(false);
+          markFrameReady();
+        })
+        .catch(async (err) => {
+          if (err?.name === 'AbortError') return;
+          console.warn('[ActiveCallModal] Remote video autoplay blocked, retrying muted:', err?.name || err);
+          if (err?.name === 'NotAllowedError') {
+            el.muted = true;
+            setAutoplayBlocked(true);
+            try {
+              await el.play();
+              markFrameReady();
+            } catch (_) {}
+          }
+        });
+    }
+
+    return () => {
+      el.removeEventListener('loadeddata', markFrameReady);
+      el.removeEventListener('playing', handlePlaying);
+      el.removeEventListener('resize', handleResize);
+    };
   }, [callState, callType, remoteStream, remoteVideoRef, videoSwapped, isScreenSharing, remoteIsScreenSharing, remoteVideoEnabled, isRemoteAudioLocallyMuted]);
 
   // Show controls on mouse movement and auto-hide after 3 seconds of inactivity
@@ -462,8 +505,9 @@ const ActiveCallModal = ({
   };
 
   const formatDuration = (seconds) => {
-    // Ensure non-negative duration (handle edge cases and clock skew)
-    const safeSeconds = Math.max(0, Math.floor(seconds || 0));
+    // Strictly guard against NaN, Infinity, objects, or negative values
+    const numeric = Number(seconds);
+    const safeSeconds = Number.isFinite(numeric) && numeric >= 0 ? Math.floor(numeric) : 0;
     const hours = Math.floor(safeSeconds / 3600);
     const minutes = Math.floor((safeSeconds % 3600) / 60);
     const secs = safeSeconds % 60;
@@ -471,6 +515,19 @@ const ActiveCallModal = ({
       return `${hours}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
     }
     return `${minutes}:${secs.toString().padStart(2, '0')}`;
+  };
+
+  const handleEnableAudioClick = () => {
+    setAutoplayBlocked(false);
+    setIsRemoteAudioLocallyMuted(false);
+    if (remoteVideoRef.current) {
+      remoteVideoRef.current.muted = false;
+      remoteVideoRef.current.play().catch(() => {});
+    }
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.muted = false;
+      remoteAudioRef.current.play().catch(() => {});
+    }
   };
 
   return (
@@ -532,16 +589,28 @@ const ActiveCallModal = ({
         </div>
       )}
 
-      {/* Connection Quality Indicator - positioned below timer */}
+      {/* Connection Quality Indicator - positioned cleanly below timer */}
       {connectionQuality && (
-        <div className="absolute top-16 right-4 z-30 flex items-center gap-2 bg-black bg-opacity-70 rounded-full px-3 py-2">
-          <div className={`w-2 h-2 rounded-full ${connectionQuality === 'excellent' ? 'bg-green-500' :
+        <div className="absolute top-16 right-4 z-30 flex items-center gap-2 bg-slate-900/80 backdrop-blur-md border border-white/10 rounded-full px-3 py-1.5 shadow-lg">
+          <div className={`w-2 h-2 rounded-full ${
+            connectionQuality === 'excellent' ? 'bg-emerald-400' :
             connectionQuality === 'good' ? 'bg-green-400' :
-              connectionQuality === 'fair' ? 'bg-yellow-500' :
-                'bg-red-500'
-            }`}></div>
+            connectionQuality === 'fair' ? 'bg-yellow-400' :
+            connectionQuality === 'connecting' ? 'bg-sky-400 animate-pulse' :
+            'bg-red-500 animate-pulse'
+          }`}></div>
           <span className="text-white text-xs font-medium capitalize">{connectionQuality}</span>
         </div>
+      )}
+
+      {/* One-tap audio unlock banner if browser autoplay blocked remote sound */}
+      {autoplayBlocked && !isRemoteAudioLocallyMuted && callState === 'active' && (
+        <button
+          onClick={handleEnableAudioClick}
+          className="absolute top-24 left-1/2 -translate-x-1/2 z-50 bg-teal-600 hover:bg-teal-500 text-white px-4 py-2 rounded-full shadow-2xl border border-white/20 flex items-center gap-2 text-xs sm:text-sm font-semibold animate-bounce"
+        >
+          <FaVolumeUp /> Tap to Enable Remote Audio
+        </button>
       )}
 
       {/* Top Controls for Video Calls */}
@@ -754,6 +823,22 @@ const ActiveCallModal = ({
                     }}
                   />
                 </div>
+                {/* Remote connecting placeholder until first video frame renders */}
+                {remoteVideoEnabled && !remoteIsScreenSharing && !hasRemoteVideoFrame && (
+                  <div className="absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 flex flex-col items-center justify-center z-10 pointer-events-none px-4 text-center">
+                    <div className="relative mb-4">
+                      <div className="absolute -inset-2 rounded-full border-2 border-teal-500/30 animate-ping" />
+                      <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-slate-800 border-2 border-teal-500/40 flex items-center justify-center text-2xl sm:text-3xl font-bold text-teal-400 shadow-2xl">
+                        {(otherPartyName || 'U')[0]?.toUpperCase()}
+                      </div>
+                    </div>
+                    <p className="text-white text-base sm:text-lg font-semibold mb-1">{otherPartyName || 'Participant'}</p>
+                    <p className="text-slate-400 text-xs sm:text-sm flex items-center gap-2">
+                      <UrbanSetuSpinner size="sm" />
+                      <span>{remoteStream ? 'Rendering video stream...' : 'Establishing video connection...'}</span>
+                    </p>
+                  </div>
+                )}
                 {/* Remote video off indicator - only show when NOT screen sharing */}
                 {!remoteVideoEnabled && !remoteIsScreenSharing && (
                   <div className="absolute inset-0 bg-black bg-opacity-80 flex items-center justify-center cursor-pointer">
@@ -1129,7 +1214,7 @@ const ActiveCallModal = ({
 
           {/* End Call */}
           <button
-            onClick={onEndCall}
+            onClick={() => onEndCall?.()}
             className="w-12 h-12 sm:w-16 sm:h-16 bg-red-600 text-white rounded-full flex items-center justify-center hover:bg-red-700 transition-all duration-300 shadow-2xl hover:scale-110 active:scale-90 transform ring-1 ring-white/10"
             title="End Call"
           >

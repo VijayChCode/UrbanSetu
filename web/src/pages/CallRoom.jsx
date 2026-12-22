@@ -4,7 +4,7 @@ import { useSelector } from 'react-redux';
 import { useCallContext } from '../contexts/CallContext';
 import { authenticatedFetch } from '../utils/auth';
 import { API_BASE_URL } from '../config/api';
-import { FaPhone, FaVideo, FaMicrophone, FaMicrophoneSlash, FaVideoSlash, FaArrowLeft, FaExclamationTriangle, FaClock, FaCheckCircle, FaExpand, FaBan } from 'react-icons/fa';
+import { FaPhone, FaVideo, FaMicrophone, FaMicrophoneSlash, FaVideoSlash, FaArrowLeft, FaExclamationTriangle, FaClock, FaCheckCircle, FaExpand, FaBan, FaCopy, FaCheck } from 'react-icons/fa';
 import UrbanSetuSpinner from '../components/UrbanSetuSpinner';
 import { toast } from 'react-toastify';
 import { usePageTitle } from '../hooks/usePageTitle';
@@ -48,7 +48,12 @@ export default function CallRoom() {
   const [linkTimeLeft, setLinkTimeLeft] = useState(null); // null = not computed yet, 0 = expired
   const [linkExpired, setLinkExpired] = useState(false);
   const [multiDeviceError, setMultiDeviceError] = useState(null);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+  const [isLeaving, setIsLeaving] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
   const localVideoRef = useRef(null);
+  const notifiedParticipantInLobbyRef = useRef(false);
+  const notifiedHostReadyRef = useRef(false);
   const localStreamRef = useRef(null);
   const callStateRef = useRef(null);
   const prevCallStateRef = useRef(null);
@@ -201,6 +206,7 @@ export default function CallRoom() {
         console.log('[CallRoom] Participant joined event:', data);
         if (callData.isCaller) {
           setParticipantJoined(true);
+          toast.success(`${data?.receiverName || callData.receiverName || 'Participant'} joined the call! Connecting...`);
         } else {
           setCallerInRoom(true);
         }
@@ -212,6 +218,10 @@ export default function CallRoom() {
         console.log('[CallRoom] Caller waiting event:', data);
         if (!callData.isCaller) {
           setCallerInRoom(true);
+          if (!notifiedHostReadyRef.current) {
+            notifiedHostReadyRef.current = true;
+            toast.info(`${data?.callerName || callData.callerName || 'Host'} is ready in the room. You can join now.`);
+          }
         }
       }
     };
@@ -221,8 +231,16 @@ export default function CallRoom() {
         console.log('[CallRoom] Presence event:', data);
         if (callData.isCaller) {
           setParticipantJoined(true);
+          if (!notifiedParticipantInLobbyRef.current) {
+            notifiedParticipantInLobbyRef.current = true;
+            toast.info(`${data?.username || callData.receiverName || 'Participant'} opened the call link.`);
+          }
         } else if (data?.isCaller) {
           setCallerInRoom(true);
+          if (!notifiedHostReadyRef.current) {
+            notifiedHostReadyRef.current = true;
+            toast.info(`${data?.username || callData.callerName || 'Host'} is ready in the room.`);
+          }
         }
       }
     };
@@ -235,7 +253,8 @@ export default function CallRoom() {
         }
         console.log('[CallRoom] Call cancelled by host:', data);
         setCallerInRoom(false);
-        toast.info('The host has left the call room.');
+        notifiedHostReadyRef.current = false;
+        toast.info(`${callData?.callerName || 'The host'} left the waiting room.`);
       }
     };
 
@@ -538,10 +557,14 @@ export default function CallRoom() {
     }
   };
 
-  const handleBackToAppointments = async () => {
+  const performLeaveAndNavigate = async () => {
     const targetApptId = callData?.appointmentId || activeCall?.appointmentId;
+    setIsLeaving(true);
+    setShowLeaveConfirm(false);
     try {
-      if (localStream) {
+      if (callState === 'link-waiting' || callState === 'link-joining' || callState === 'active') {
+        await endCall();
+      } else if (localStream) {
         localStream.getTracks().forEach(track => {
           track.stop();
           track.enabled = false;
@@ -550,18 +573,80 @@ export default function CallRoom() {
           setLocalStream(null);
         }
       }
-      if (callState === 'link-waiting' || callState === 'link-joining' || callState === 'active') {
-        await endCall();
-      }
     } catch (err) {
       console.error('[CallRoom] Navigation cleanup error:', err);
     } finally {
-      if (targetApptId) {
-        navigate(`/user/my-appointments/chat/${targetApptId}?chatopen=true`);
-      } else {
-        navigate('/user/my-appointments');
+      setIsLeaving(false);
+      // If call was active, let Call Session Summary render before auto-navigating
+      if (callState !== 'active') {
+        if (targetApptId) {
+          navigate(`/user/my-appointments/chat/${targetApptId}?chatopen=true`);
+        } else {
+          navigate('/user/my-appointments');
+        }
       }
     }
+  };
+
+  // Prompt confirmation before leaving if a call is active, joining, or host is waiting
+  const handleBackToAppointments = () => {
+    if (error || multiDeviceError || linkExpired) {
+      performLeaveAndNavigate();
+      return;
+    }
+    if (callState === 'active' || callState === 'link-joining' || callState === 'link-waiting') {
+      setShowLeaveConfirm(true);
+      return;
+    }
+    performLeaveAndNavigate();
+  };
+
+  const handleCopyInviteLink = () => {
+    const url = window.location.href;
+    navigator.clipboard.writeText(url).then(() => {
+      setLinkCopied(true);
+      toast.success('Call link copied to clipboard!');
+      setTimeout(() => setLinkCopied(false), 2000);
+    }).catch(() => toast.error('Failed to copy link'));
+  };
+
+  const renderLeaveConfirmModal = () => {
+    if (!showLeaveConfirm) return null;
+    const isActiveNow = callState === 'active';
+    return (
+      <div className="fixed inset-0 z-[10050] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-[fadeIn_0.2s_ease-out]">
+        <div className="bg-slate-900 border border-slate-700/80 rounded-2xl p-6 max-w-sm w-full shadow-2xl text-center">
+          <div className={`w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-4 ${
+            isActiveNow ? 'bg-red-500/15 text-red-400 border border-red-500/30' : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+          }`}>
+            <FaExclamationTriangle className="text-2xl" />
+          </div>
+          <h3 className="text-lg font-bold text-slate-100 mb-2">
+            {isActiveNow ? 'End Call & Leave?' : 'Leave Call Room?'}
+          </h3>
+          <p className="text-sm text-slate-400 mb-6 leading-relaxed">
+            {isActiveNow
+              ? `Going back to appointments will end your active call with ${otherPartyName || 'the participant'}.`
+              : `Leaving now will stop waiting for ${otherPartyName || 'the participant'}. Your link will remain valid until it expires.`}
+          </p>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setShowLeaveConfirm(false)}
+              className="flex-1 py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold rounded-xl border border-slate-700 transition-all active:scale-95 text-sm"
+            >
+              Stay in {isActiveNow ? 'Call' : 'Room'}
+            </button>
+            <button
+              onClick={performLeaveAndNavigate}
+              disabled={isLeaving}
+              className="flex-1 py-2.5 px-4 bg-red-600 hover:bg-red-500 text-white font-semibold rounded-xl transition-all active:scale-95 text-sm shadow-lg"
+            >
+              {isActiveNow ? 'End & Leave' : 'Leave Room'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   };
 
   if (loading) {
@@ -689,7 +774,7 @@ export default function CallRoom() {
               </button>
 
               <button
-                onClick={async () => { await endCall(); handleBackToAppointments(); }}
+                onClick={() => endCall()}
                 className="w-full py-3 bg-red-600/80 hover:bg-red-500 text-white text-sm font-semibold rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 active:scale-98"
               >
                 <FaPhone className="rotate-[135deg]" /> End Call
@@ -697,6 +782,7 @@ export default function CallRoom() {
             </div>
           </div>
         </div>
+        {renderLeaveConfirmModal()}
       </div>
     );
   }
@@ -904,6 +990,14 @@ export default function CallRoom() {
               </div>
 
               <button
+                onClick={handleCopyInviteLink}
+                className="w-full py-2.5 px-4 bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700/80 text-slate-200 text-xs sm:text-sm font-medium rounded-xl transition-all flex items-center justify-center gap-2 active:scale-98"
+              >
+                {linkCopied ? <FaCheck className="text-emerald-400" /> : <FaCopy className="text-teal-400" />}
+                <span>{linkCopied ? 'Invite Link Copied!' : 'Copy Call Invite Link'}</span>
+              </button>
+
+              <button
                 onClick={handleBackToAppointments}
                 className="w-full py-3 sm:py-3.5 bg-red-600 hover:bg-red-500 text-white text-sm sm:text-base font-semibold rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 active:scale-98"
               >
@@ -958,6 +1052,9 @@ export default function CallRoom() {
         permissionType={permissionType}
         actionText="join call"
       />
+
+      {/* Leave / End Confirmation Modal */}
+      {renderLeaveConfirmModal()}
     </div>
   );
 }

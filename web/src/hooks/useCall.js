@@ -51,7 +51,7 @@ export const useCall = () => {
   const [remoteIsScreenSharing, setRemoteIsScreenSharing] = useState(false); // Track if remote is screen sharing
   const [cameraStreamDuringScreenShare, setCameraStreamDuringScreenShare] = useState(null); // Camera stream for small window during screen share
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [connectionQuality, setConnectionQuality] = useState('good'); // 'excellent', 'good', 'fair', 'poor'
+  const [connectionQuality, setConnectionQuality] = useState('connecting'); // 'connecting', 'excellent', 'good', 'fair', 'poor'
   const [availableMicrophones, setAvailableMicrophones] = useState([]);
   const [availableSpeakers, setAvailableSpeakers] = useState([]);
   const [currentMicrophoneId, setCurrentMicrophoneId] = useState(null);
@@ -91,6 +91,7 @@ export const useCall = () => {
   const activeCallRef = useRef(null);
   const callStateRef = useRef(null);
   const localStreamRef = useRef(null); // Ref for localStream to access in monitor peer handlers
+  const remoteStreamRef = useRef(null); // Ref for accumulating remote audio/video tracks reliably
   const remoteIsScreenSharingRef = useRef(false); // Ref for remote screen sharing status to detect transitions
   const preCallMutedRef = useRef(false); // Ref for preCallMuted to access in handleCallAccepted
   const preCallVideoOffRef = useRef(false); // Ref for preCallVideoOff to access in handleCallAccepted
@@ -117,12 +118,60 @@ export const useCall = () => {
     }
   }, []);
 
+  // Helper to reliably attach incoming WebRTC tracks into a fresh MediaStream reference
+  // so <video> renders even if event.streams is empty or audio/video tracks arrive separately.
+  const handleIncomingRemoteTrack = useCallback((event) => {
+    const incomingStream = event?.streams && event.streams[0];
+    const incomingTrack = event?.track;
+
+    let stream = remoteStreamRef.current || new MediaStream();
+    if (incomingStream) {
+      incomingStream.getTracks().forEach((t) => {
+        if (!stream.getTracks().some((existing) => existing.id === t.id)) {
+          stream.addTrack(t);
+        }
+      });
+    }
+    if (incomingTrack && !stream.getTracks().some((existing) => existing.id === incomingTrack.id)) {
+      stream.addTrack(incomingTrack);
+    }
+
+    if (stream.getTracks().length === 0) return;
+    remoteStreamRef.current = stream;
+
+    if (incomingTrack) {
+      console.log(`[WebRTC] Remote track received: kind=${incomingTrack.kind}, readyState=${incomingTrack.readyState}, muted=${incomingTrack.muted}, enabled=${incomingTrack.enabled}`);
+      incomingTrack.onunmute = () => {
+        if (remoteStreamRef.current) {
+          setRemoteStream(new MediaStream(remoteStreamRef.current.getTracks()));
+        }
+      };
+    }
+
+    // Always emit a new MediaStream wrapper so React effects reliably re-attach to <video>
+    setRemoteStream(new MediaStream(stream.getTracks()));
+  }, []);
+
+  // Helper to handle simple-peer 'stream' event safely without losing tracks
+  const handleIncomingRemoteStream = useCallback((stream) => {
+    if (!stream) return;
+    const combined = remoteStreamRef.current || new MediaStream();
+    stream.getTracks().forEach((t) => {
+      if (!combined.getTracks().some((existing) => existing.id === t.id)) {
+        combined.addTrack(t);
+      }
+    });
+    remoteStreamRef.current = combined;
+    setRemoteStream(new MediaStream(combined.getTracks()));
+  }, []);
+
   // Helper to STOP all media tracks and reset peer (used by endCall and Tab Switching)
   const cleanupCall = useCallback(() => {
     // 0. Remove any pending link-call listeners and buffered signaling
     detachLinkListeners();
     pendingOfferRef.current = null;
     pendingCandidatesRef.current = [];
+    remoteStreamRef.current = null;
 
     // 1. Stop all sounds
     stopCalling();
@@ -220,7 +269,7 @@ export const useCall = () => {
     setRemoteIsScreenSharing(false);
     setIsFullscreen(false);
     setIsMinimized(false);
-    setConnectionQuality('excellent');
+    setConnectionQuality('connecting');
     setReconnectReason(null);
     // Reset pre-call preferences
     setPreCallMuted(false);
@@ -939,13 +988,17 @@ export const useCall = () => {
     }
   }, [remoteStream, activeCall, callState]);
 
-  // Start call timer with server-synchronized start time
-  // CRITICAL: This function MUST be called with server's startTime to ensure both sides are synchronized
-  // Start call timer with server-synchronized start time
-  // CRITICAL: This function MUST be called with server's startTime to ensure both sides are synchronized
-  const startCallTimer = useCallback((synchronizedStartTime) => {
+  // Store authoritative server-synchronized start time with clock-skew compensation
+  const startCallTimer = useCallback((synchronizedStartTime, serverTimeMs = null) => {
     if (!synchronizedStartTime) {
       console.error('[Call Timer] ERROR: Cannot start timer without server startTime!');
+      return;
+    }
+
+    const startDate = synchronizedStartTime instanceof Date ? synchronizedStartTime : new Date(synchronizedStartTime);
+    const serverStartTimestamp = startDate.getTime();
+    if (!Number.isFinite(serverStartTimestamp)) {
+      console.error('[Call Timer] Invalid startTime received:', synchronizedStartTime);
       return;
     }
 
@@ -959,85 +1012,53 @@ export const useCall = () => {
       animationFrameRef.current = null;
     }
 
-    // Use the exact server start time as the reference point
-    // Both sides will use this same timestamp, ensuring perfect synchronization
-    const serverStartTimestamp = synchronizedStartTime.getTime();
+    // Estimate server-client clock offset so both devices tick in lockstep even with clock skew
+    const numericServerNow = typeof serverTimeMs === 'number' && Number.isFinite(serverTimeMs)
+      ? serverTimeMs
+      : (serverTimeMs ? new Date(serverTimeMs).getTime() : NaN);
+    const clockOffset = Number.isFinite(numericServerNow) ? (numericServerNow - Date.now()) : 0;
 
-    // Calculate initial elapsed time to display immediately (accounts for network latency)
-    const currentTimestamp = Date.now();
-    const elapsedMilliseconds = currentTimestamp - serverStartTimestamp;
+    // Adjusted local equivalent of when the call started
+    const adjustedStart = serverStartTimestamp - clockOffset;
+    const elapsedMs = Date.now() - adjustedStart;
 
-    // UX IMPROVEMENT: If elapsed time is small (e.g. < 3000ms), assume it's a fresh call 
-    // and sync to local time for better UX. This prevents the timer from jumping to 00:02 
-    // immediately due to network latency, ensuring both sides see "00:00" start.
-    if (elapsedMilliseconds < 3000 && elapsedMilliseconds >= 0) {
-      callStartTimeRef.current = currentTimestamp;
+    // For fresh calls (< 3s elapsed or slight negative skew), start cleanly at 0:00
+    if (elapsedMs < 3000) {
+      callStartTimeRef.current = Date.now();
     } else {
-      callStartTimeRef.current = serverStartTimestamp;
+      callStartTimeRef.current = adjustedStart;
     }
 
     lastSecondRef.current = null;
 
-    // Set initial duration immediately
-    const initialDuration = Math.max(0, Math.floor((Date.now() - callStartTimeRef.current) / 1000));
+    const getElapsedSeconds = () => {
+      if (!callStartTimeRef.current || !Number.isFinite(callStartTimeRef.current)) return 0;
+      const secs = Math.floor((Date.now() - callStartTimeRef.current) / 1000);
+      return Number.isFinite(secs) && secs >= 0 ? secs : 0;
+    };
+
+    const initialDuration = getElapsedSeconds();
     setCallDuration(initialDuration);
     lastSecondRef.current = initialDuration;
 
-    // Use requestAnimationFrame for smooth, precise updates
-    // Calculate duration from server timestamp each frame, ensuring no drift
     const updateTimer = () => {
-      if (!callStartTimeRef.current) {
-        return;
-      }
-
-      // Always calculate from server's startTime - this ensures perfect synchronization
-      // Even if intervals drift, both sides calculate from the same reference point
-      const now = Date.now();
-      // Use Math.max(0, ...) to prevent negative durations due to clock skew
-      // If server time is slightly ahead of client time, ensure duration starts at 0
-      const duration = Math.max(0, Math.floor((now - callStartTimeRef.current) / 1000));
-
-      // Only update state when the second changes to avoid unnecessary re-renders
+      if (!callStartTimeRef.current) return;
+      const duration = getElapsedSeconds();
       if (duration !== lastSecondRef.current) {
         lastSecondRef.current = duration;
         setCallDuration(duration);
       }
-
-      // Continue animation loop
       animationFrameRef.current = requestAnimationFrame(updateTimer);
     };
 
-    // Start the animation frame loop immediately for instant updates
-    // This ensures the timer starts ticking right away, not waiting for the first frame
     animationFrameRef.current = requestAnimationFrame(updateTimer);
 
-    // Also use interval as backup for reliability, but start immediately with a small delay
-    // This ensures the timer ticks immediately rather than waiting up to 1000ms
-    const immediateUpdate = () => {
-      if (callStartTimeRef.current) {
-        const now = Date.now();
-        const duration = Math.max(0, Math.floor((now - callStartTimeRef.current) / 1000));
-        if (duration !== lastSecondRef.current) {
-          lastSecondRef.current = duration;
-          setCallDuration(duration);
-        }
-      }
-    };
-
-    // Trigger immediate update to ensure timer starts ticking right away
-    immediateUpdate();
-
-    // Then set up interval for regular updates (every 1000ms)
     durationIntervalRef.current = setInterval(() => {
-      if (callStartTimeRef.current) {
-        // Always calculate from server's startTime, not local time
-        // This double-check ensures accuracy even if animation frame is delayed
-        // Use Math.max(0, ...) to prevent negative durations due to clock skew
-        const duration = Math.max(0, Math.floor((Date.now() - callStartTimeRef.current) / 1000));
-        if (duration !== lastSecondRef.current) {
-          lastSecondRef.current = duration;
-          setCallDuration(duration);
-        }
+      if (!callStartTimeRef.current) return;
+      const duration = getElapsedSeconds();
+      if (duration !== lastSecondRef.current) {
+        lastSecondRef.current = duration;
+        setCallDuration(duration);
       }
     }, 1000);
   }, []);
@@ -1106,11 +1127,7 @@ export const useCall = () => {
         });
 
         if (peer._pc) {
-          peer._pc.addEventListener('track', (event) => {
-            if (event.streams && event.streams[0]) {
-              setRemoteStream(event.streams[0]);
-            }
-          });
+          peer._pc.addEventListener('track', handleIncomingRemoteTrack);
         }
 
         peer.on('signal', (data) => {
@@ -1121,9 +1138,7 @@ export const useCall = () => {
           }
         });
 
-        peer.on('stream', (remoteStr) => {
-          setRemoteStream(remoteStr);
-        });
+        peer.on('stream', handleIncomingRemoteStream);
 
         peer.on('connect', () => {
           console.log('[Call Recovery] Reoffer peer connected!');
@@ -1166,8 +1181,7 @@ export const useCall = () => {
         setCallState('active');
 
         // Always start/restart timer with server's synchronized time
-        // This ensures timer starts at the exact same moment as on server, accounting for network latency
-        startCallTimer(synchronizedStartTime);
+        startCallTimer(synchronizedStartTime, data.serverTime || null);
       }
       // For caller (outgoing call)
       else if (activeCallRef.current && activeCallRef.current.callId === data.callId) {
@@ -1204,7 +1218,7 @@ export const useCall = () => {
         setCallState('active');
 
         // CRITICAL: Only start timer with server's startTime - never use local time
-        startCallTimer(synchronizedStartTime);
+        startCallTimer(synchronizedStartTime, data.serverTime || null);
 
         // Notify remote side about initial media state if pre-call preferences were set
         if (callerMuted || callerVideoOff) {
@@ -1264,13 +1278,26 @@ export const useCall = () => {
         callingSoundRef.current = null;
         ringtoneSoundRef.current = null;
 
+        const safeServerDuration =
+          typeof data?.duration === 'number' && Number.isFinite(data.duration) && data.duration >= 0
+            ? Math.max(0, Math.floor(data.duration))
+            : null;
+
+        // If we are ALREADY showing the summary screen (because WE ended the call),
+        // just update the authoritative server duration instead of closing the summary!
+        if (callStateRef.current === 'ended') {
+          if (safeServerDuration !== null) {
+            setCallDuration(safeServerDuration);
+          }
+          setIsSyncingSummary(false);
+          return;
+        }
+
         // If caller disconnected before call was actually connected,
         // force state to non-active so endCall won't show the summary
         if (data.reason === 'caller-disconnected' || data.reason === 'call-already-ended') {
-          // Force callState to 'ringing' so endCall treats it as never-connected
           callStateRef.current = 'ringing';
           setCallState('ringing');
-          // Clear incoming call state
           incomingCallRef.current = null;
           setIncomingCall(null);
           toast.info('Call cancelled — the other party is no longer available.');
@@ -1278,14 +1305,11 @@ export const useCall = () => {
           return;
         }
 
-        // Only play end call sound if we didn't just end the call ourselves
-        // (to prevent double playing when user clicks hang and server broadcasts back)
         if (!isEndingCallRef.current) {
           playEndCall();
         }
-        // Show "Call ended" message when receiving call-ended event from other party
-        toast.info('Call ended.');
-        endCall(data.duration);
+        toast.info('Call ended by participant.');
+        endCall(safeServerDuration);
       }
     };
 
@@ -1661,11 +1685,7 @@ export const useCall = () => {
 
             // Track peer connection state changes
             if (peer._pc) {
-              peer._pc.addEventListener('track', (event) => {
-                if (event.streams && event.streams[0]) {
-                  setRemoteStream(event.streams[0]);
-                }
-              });
+              peer._pc.addEventListener('track', handleIncomingRemoteTrack);
             }
 
             peer.on('signal', (data) => {
@@ -1682,10 +1702,7 @@ export const useCall = () => {
               }
             });
 
-            peer.on('stream', (remoteStream) => {
-              setRemoteStream(remoteStream);
-              // Stream attachment will be handled by useEffect when remoteStream state updates
-            });
+            peer.on('stream', handleIncomingRemoteStream);
 
             peer.on('connect', () => {
               // Connection established
@@ -1889,9 +1906,11 @@ export const useCall = () => {
           peerRef.current = null;
         }
 
-        // Start timer from server-provided startTime
+        // Start timer from server-provided startTime (synchronized across both devices)
         if (data.startTime) {
-          startCallTimer(new Date(data.startTime));
+          startCallTimer(new Date(data.startTime), data.serverTime || null);
+        } else {
+          startCallTimer(new Date(), Date.now());
         }
 
         // Create peer connection as initiator
@@ -1911,11 +1930,7 @@ export const useCall = () => {
         });
 
         if (peer._pc) {
-          peer._pc.addEventListener('track', (event) => {
-            if (event.streams && event.streams[0]) {
-              setRemoteStream(event.streams[0]);
-            }
-          });
+          peer._pc.addEventListener('track', handleIncomingRemoteTrack);
         }
 
         peer.on('signal', (signalData) => {
@@ -1926,12 +1941,11 @@ export const useCall = () => {
           }
         });
 
-        peer.on('stream', (remoteStream) => {
-          setRemoteStream(remoteStream);
-        });
+        peer.on('stream', handleIncomingRemoteStream);
 
         peer.on('connect', () => {
           console.log('[Link Call] Peer connection established (initiator)');
+          toast.success(`Connected with ${data.receiverName || activeMeta.receiverName || 'participant'}`);
         });
 
         peer.on('error', (err) => {
@@ -2075,9 +2089,11 @@ export const useCall = () => {
           peerRef.current = null;
         }
 
-        // Start timer from server-provided startTime
+        // Start timer from server-provided startTime (synchronized across both devices)
         if (data.startTime) {
-          startCallTimer(new Date(data.startTime));
+          startCallTimer(new Date(data.startTime), data.serverTime || null);
+        } else {
+          startCallTimer(new Date(), Date.now());
         }
 
         // Create peer connection as non-initiator
@@ -2097,11 +2113,7 @@ export const useCall = () => {
         });
 
         if (peer._pc) {
-          peer._pc.addEventListener('track', (event) => {
-            if (event.streams && event.streams[0]) {
-              setRemoteStream(event.streams[0]);
-            }
-          });
+          peer._pc.addEventListener('track', handleIncomingRemoteTrack);
         }
 
         peer.on('signal', (signalData) => {
@@ -2112,12 +2124,11 @@ export const useCall = () => {
           }
         });
 
-        peer.on('stream', (remoteStream) => {
-          setRemoteStream(remoteStream);
-        });
+        peer.on('stream', handleIncomingRemoteStream);
 
         peer.on('connect', () => {
           console.log('[Link Call] Peer connection established (joiner)');
+          toast.success(`Connected with ${data.callerName || activeMeta.callerName || 'host'}`);
         });
 
         peer.on('error', (err) => {
@@ -2236,11 +2247,7 @@ export const useCall = () => {
 
         // Track peer connection state changes
         if (peer._pc) {
-          peer._pc.addEventListener('track', (event) => {
-            if (event.streams && event.streams[0]) {
-              setRemoteStream(event.streams[0]);
-            }
-          });
+          peer._pc.addEventListener('track', handleIncomingRemoteTrack);
         }
 
         peer.on('signal', (data) => {
@@ -2257,10 +2264,7 @@ export const useCall = () => {
           }
         });
 
-        peer.on('stream', (remoteStream) => {
-          setRemoteStream(remoteStream);
-          // Stream attachment will be handled by useEffect when remoteStream state updates
-        });
+        peer.on('stream', handleIncomingRemoteStream);
 
         peer.on('connect', () => {
           // Connection established
@@ -2373,8 +2377,12 @@ export const useCall = () => {
     endCall();
   };
 
-  // End call
+  // End call (strictly validate finalDuration so React click events never cause NaN:NaN)
   const endCall = async (finalDuration = null) => {
+    const hasNumericDuration =
+      typeof finalDuration === 'number' && Number.isFinite(finalDuration) && finalDuration >= 0;
+    const safeFinalDuration = hasNumericDuration ? Math.max(0, Math.floor(finalDuration)) : null;
+
     // Check if we are already in the 'ended' state (showing summary)
     // In this case, simply clear the final states and return
     if (callStateRef.current === 'ended') {
@@ -2389,13 +2397,15 @@ export const useCall = () => {
     const wasEndingCall = isEndingCallRef.current;
     isEndingCallRef.current = true;
 
-    // Use our helper to stop all local tracks and destroy peer
-    cleanupCall();
-
-    // Cancel call first if still initiating/ringing (before clearing state)
-    // Use refs to get most current values for conditionals
+    // Capture current refs BEFORE cleanup clears timers/state
     const currentActiveCall = activeCallRef.current;
     const currentCallState = callStateRef.current;
+    const localElapsedFallback = Number.isFinite(lastSecondRef.current) && lastSecondRef.current >= 0
+      ? lastSecondRef.current
+      : (Number.isFinite(callStartTimeRef.current) ? Math.max(0, Math.floor((Date.now() - callStartTimeRef.current) / 1000)) : 0);
+
+    // Use our helper to stop all local tracks and destroy peer
+    cleanupCall();
 
     if (currentActiveCall?.callId && (currentCallState === 'initiating' || currentCallState === 'ringing' || currentCallState === 'link-waiting' || currentCallState === 'link-joining')) {
       socket.emit('call-cancel', { callId: currentActiveCall.callId });
@@ -2408,19 +2418,24 @@ export const useCall = () => {
       } catch (e) { /* BroadcastChannel not supported */ }
     }
 
-    // If user ends call, we'll get final duration from API response below
-    if (finalDuration !== null) {
-      setCallDuration(finalDuration);
-      setIsSyncingSummary(false); // We already have it from socket
-    } else if (currentCallState === 'active') {
-      setIsSyncingSummary(true); // Need to wait for API response or socket broadcast
-    }
-
-    // Notify backend if call was active (not just ringing) and we didn't already receive
-    // the authoritative server end event (finalDuration !== null means the other party/server ended it).
     const wasActive = currentActiveCall?.callId && currentCallState === 'active';
 
-    if (wasActive && finalDuration === null) {
+    // Set safe duration immediately so summary NEVER shows NaN:NaN
+    if (safeFinalDuration !== null) {
+      setCallDuration(safeFinalDuration);
+      setIsSyncingSummary(false);
+    } else if (wasActive) {
+      setCallDuration(localElapsedFallback);
+      setIsSyncingSummary(true);
+    }
+
+    // Immediately emit socket 'call-end' so the OTHER participant ends simultaneously (~50ms)
+    // without waiting for the HTTP request round-trip
+    if (wasActive && safeFinalDuration === null) {
+      try {
+        socket.emit('call-end', { callId: currentActiveCall.callId });
+      } catch (_) {}
+
       try {
         const response = await authenticatedFetch(`${API_BASE_URL}/api/calls/end`, {
           method: 'POST',
@@ -2428,43 +2443,36 @@ export const useCall = () => {
           body: JSON.stringify({ callId: currentActiveCall.callId })
         });
 
-        // Get authoritative duration from server if we don't have it yet
+        // Get authoritative duration from server if available and valid
         if (response.ok) {
           const data = await response.json();
-          if (data.call && typeof data.call.duration === 'number') {
-            console.log(`[Call] Received authoritative server duration: ${data.call.duration}s`);
-            setCallDuration(data.call.duration);
-            setIsSyncingSummary(false); // Sync finished
+          if (data.call && typeof data.call.duration === 'number' && Number.isFinite(data.call.duration)) {
+            const serverDur = Math.max(0, Math.floor(data.call.duration));
+            console.log(`[Call] Received authoritative server duration: ${serverDur}s`);
+            setCallDuration(serverDur);
           }
         }
+        setIsSyncingSummary(false);
 
-        // Play end call sound when user ends the call
-        // Only play if this is the first time ending (not from handleCallEnded)
         if (!wasEndingCall) {
           playEndCall();
         }
-        // Show "Call ended" message when user ends the call
         toast.info('Call ended.');
       } catch (error) {
         console.error('Error ending call on server:', error);
-        setIsSyncingSummary(false); // Cleanup so UI doesn't get stuck
-        // Still play sound and show message even if backend call fails
-        // Only play if this is the first time ending (not from handleCallEnded)
+        setIsSyncingSummary(false);
         if (!wasEndingCall) {
           playEndCall();
         }
         toast.info('Call ended.');
       }
-    } else if (wasActive && finalDuration !== null) {
-      // Server already ended the call and sent authoritative duration
+    } else if (wasActive && safeFinalDuration !== null) {
       setIsSyncingSummary(false);
     } else if (currentActiveCall?.callId || incomingCallRef.current?.callId) {
-      // Play end call sound even if call wasn't active yet (ringing/incoming state)
       if (!wasEndingCall) {
         playEndCall();
       }
       toast.info('Call ended.');
-      // Cleanup syncing state if call failed to properly start or ends in ringing
       setIsSyncingSummary(false);
     }
 
@@ -3024,9 +3032,18 @@ export const useCall = () => {
           }
         });
 
-        // Determine quality based on metrics
-        let quality = 'good';
-        if (rtt < 100 && packetsLost === 0 && jitter < 30) {
+        // Determine quality based on actual media flow metrics (avoid false "excellent" when 0 packets flow)
+        let hasActivePair = false;
+        stats.forEach(report => {
+          if (report.type === 'candidate-pair' && (report.selected || report.nominated) && report.state === 'succeeded') {
+            hasActivePair = true;
+          }
+        });
+
+        let quality = 'connecting';
+        if (!hasActivePair && packetsReceived === 0) {
+          quality = 'connecting';
+        } else if (rtt < 100 && packetsLost === 0 && jitter < 30) {
           quality = 'excellent';
         } else if (rtt < 200 && packetsLost < 5 && jitter < 50) {
           quality = 'good';
@@ -3038,8 +3055,8 @@ export const useCall = () => {
 
         setConnectionQuality(quality);
         
-        // Safety net: if we have good connection quality, the 'Reconnecting' overlay should NOT be visible
-        if (quality !== 'poor' && isReconnecting) {
+        // Safety net: if we have confirmed good connection quality, clear any stale Reconnecting overlay
+        if (quality !== 'poor' && quality !== 'connecting' && isReconnecting) {
           console.log(`[Call Quality] Auto-clearing Reconnecting state (Quality: ${quality})`);
           setIsReconnecting(false);
           setReconnectReason(null);

@@ -13,7 +13,8 @@ const OngoingCallBar = ({
   onAccept
 }) => {
   const formatDuration = (seconds) => {
-    const safeSeconds = Math.max(0, Math.floor(seconds || 0));
+    const numeric = Number(seconds);
+    const safeSeconds = Number.isFinite(numeric) && numeric >= 0 ? Math.floor(numeric) : 0;
     const hours = Math.floor(safeSeconds / 3600);
     const minutes = Math.floor((safeSeconds % 3600) / 60);
     const secs = safeSeconds % 60;
@@ -80,7 +81,7 @@ const OngoingCallBar = ({
           )}
           
           <button
-            onClick={onEndCall}
+            onClick={() => onEndCall?.()}
             className="flex items-center justify-center gap-1.5 sm:gap-2 bg-red-500/20 hover:bg-red-500 text-red-500 hover:text-white px-2.5 py-1.5 sm:px-4 sm:py-2 rounded-lg sm:rounded-xl text-[10px] sm:text-sm font-bold transition-all border border-red-500/30 hover:border-red-500 shadow-lg"
             title={callState === 'ringing' ? 'Decline Call' : 'End Call'}
           >

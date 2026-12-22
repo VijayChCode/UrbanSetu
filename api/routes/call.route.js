@@ -443,7 +443,9 @@ router.post("/end", verifyToken, async (req, res) => {
     }
 
     const endTime = new Date();
-    const duration = Math.floor((endTime - call.startTime) / 1000);
+    const startMs = call.startTime ? new Date(call.startTime).getTime() : NaN;
+    const rawDuration = Number.isFinite(startMs) ? Math.floor((endTime.getTime() - startMs) / 1000) : 0;
+    const duration = Math.max(0, Number.isFinite(rawDuration) ? rawDuration : 0);
 
     call.status = 'ended';
     call.endTime = endTime;
@@ -451,12 +453,14 @@ router.post("/end", verifyToken, async (req, res) => {
     call.endedBy = userId;
     await call.save();
 
-    // Emit call ended event
+    // Emit call ended event to user rooms, appointment room, AND call room for instant simultaneous termination
     const io = req.app.get('io');
     if (io) {
-      io.to(`user_${call.callerId}`).emit('call-ended', { callId, duration });
-      io.to(`user_${call.receiverId}`).emit('call-ended', { callId, duration });
-      io.to(`appointment_${call.appointmentId}`).emit('call-ended', { callId, duration });
+      const payload = { callId, duration, endedBy: userId };
+      io.to(`user_${call.callerId}`).emit('call-ended', payload);
+      io.to(`user_${call.receiverId}`).emit('call-ended', payload);
+      io.to(`appointment_${call.appointmentId}`).emit('call-ended', payload);
+      io.to(`call_${callId}`).emit('call-ended', payload);
     }
 
     // CRITICAL: Clean up activeCalls Map to allow users to make new calls

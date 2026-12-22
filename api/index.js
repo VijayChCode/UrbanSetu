@@ -1635,11 +1635,13 @@ io.on('connection', (socket) => {
         const activeNow = activeCalls.get(callId);
         const receiverSocket = activeNow?.receiverSocketId ? io.sockets.sockets.get(activeNow.receiverSocketId) : null;
         if (receiverSocket && receiverSocket.connected) {
+          const validStartMs = call.startTime ? new Date(call.startTime).getTime() : Date.now();
           socket.emit('call-link-joined', {
             callId,
             joinerId: call.receiverId.toString(),
             joinerName: activeNow?.receiverName || 'Participant',
-            startTime: call.startTime || new Date()
+            startTime: Number.isFinite(validStartMs) ? validStartMs : Date.now(),
+            serverTime: Date.now()
           });
           console.log(`[Link Call] Host ${callerId} rejoined active call ${callId} — re-emitting call-link-joined`);
         } else {
@@ -1815,19 +1817,23 @@ io.on('connection', (socket) => {
       // Join the call room
       socket.join(`call_${callId}`);
 
-      // Notify the caller that the receiver has joined
+      // Notify the caller that the receiver has joined (send authoritative numeric timestamps)
+      const startTimeMs = startTime.getTime();
+      const serverTimeMs = Date.now();
       io.to(activeCall.callerSocketId).emit('call-link-joined', {
         callId,
-        startTime,
+        startTime: startTimeMs,
+        serverTime: serverTimeMs,
         receiverName: socket.user?.username || 'Participant',
         callType: call.callType,
         appointmentId: call.appointmentId.toString()
       });
 
-      // Send ack to the joiner
+      // Send ack to the joiner with the exact same timestamps
       socket.emit('call-link-join-ack', {
         callId,
-        startTime,
+        startTime: startTimeMs,
+        serverTime: serverTimeMs,
         callerName: activeCall.callerName,
         callType: call.callType,
         appointmentId: call.appointmentId.toString()
@@ -1924,16 +1930,19 @@ io.on('connection', (socket) => {
       const startTimeTimestamp = startTime.getTime(); // Milliseconds since epoch
 
       // Notify caller that call was accepted with synchronized start time
+      const serverTimeNow = Date.now();
       io.to(activeCall.callerSocketId).emit('call-accepted', {
         callId,
         receiverSocketId: socket.id,
-        startTime: startTimeTimestamp // Send exact timestamp for synchronization
+        startTime: startTimeTimestamp,
+        serverTime: serverTimeNow
       });
 
       // Notify receiver with synchronized start time (same timestamp)
       socket.emit('call-accepted', {
         callId,
-        startTime: startTimeTimestamp // Send exact timestamp for synchronization
+        startTime: startTimeTimestamp,
+        serverTime: serverTimeNow
       });
 
       // Notify other sockets of receiver that call was accepted elsewhere
@@ -2064,6 +2073,56 @@ io.on('connection', (socket) => {
       }
     } catch (err) {
       console.error("Error cancelling call:", err);
+    }
+  });
+
+  // Instant socket-based call end handler (guarantees simultaneous hangup on both sides
+  // even while the REST /api/calls/end request is in flight for DB/email updates)
+  socket.on('call-end', async ({ callId }) => {
+    try {
+      const userId = socket.user?._id?.toString();
+      if (!userId || !callId) return;
+
+      const call = await CallHistory.findOne({ callId });
+      if (!call) return;
+
+      const isParticipant =
+        call.callerId.toString() === userId ||
+        call.receiverId.toString() === userId ||
+        socket.user?.role === 'admin' ||
+        socket.user?.role === 'rootadmin';
+      if (!isParticipant) return;
+
+      let duration = Number.isFinite(call.duration) ? Math.max(0, call.duration) : 0;
+      if (call.status !== 'ended') {
+        const endTime = new Date();
+        const startMs = call.startTime ? new Date(call.startTime).getTime() : NaN;
+        const rawDuration = Number.isFinite(startMs) ? Math.floor((endTime.getTime() - startMs) / 1000) : 0;
+        duration = Math.max(0, Number.isFinite(rawDuration) ? rawDuration : 0);
+
+        call.status = 'ended';
+        call.endTime = endTime;
+        call.duration = duration;
+        call.endedBy = userId;
+        await call.save();
+      }
+
+      const activeCall = activeCalls.get(callId);
+      const payload = { callId, duration, endedBy: userId };
+
+      io.to(`user_${call.callerId}`).emit('call-ended', payload);
+      io.to(`user_${call.receiverId}`).emit('call-ended', payload);
+      io.to(`appointment_${call.appointmentId}`).emit('call-ended', payload);
+      io.to(`call_${callId}`).emit('call-ended', payload);
+
+      if (activeCall?.callerSocketId) io.to(activeCall.callerSocketId).emit('call-ended', payload);
+      if (activeCall?.receiverSocketId) io.to(activeCall.receiverSocketId).emit('call-ended', payload);
+      if (activeCall?.terminationTimeout) clearTimeout(activeCall.terminationTimeout);
+
+      activeCalls.delete(callId);
+      console.log(`[Call End] Simultaneous socket end for ${callId} by ${userId} (duration: ${duration}s)`);
+    } catch (err) {
+      console.error('Error in socket call-end handler:', err);
     }
   });
 

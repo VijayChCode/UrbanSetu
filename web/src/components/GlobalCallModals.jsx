@@ -407,7 +407,7 @@ const GlobalCallModals = () => {
 
               {/* End Call */}
               <button
-                onClick={endCall}
+                onClick={() => endCall()}
                 className="w-16 h-16 bg-red-500 text-white rounded-full flex items-center justify-center hover:bg-red-600 transition-all duration-300 shadow-xl hover:scale-110 active:scale-95 transform"
                 title="End Call"
               >
