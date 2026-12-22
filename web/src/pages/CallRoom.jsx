@@ -41,6 +41,7 @@ export default function CallRoom() {
   const [callData, setCallData] = useState(null);
   const [error, setError] = useState(null);
   const [joining, setJoining] = useState(false);
+  const [participantInLobby, setParticipantInLobby] = useState(false);
   const [participantJoined, setParticipantJoined] = useState(false);
   const [callerInRoom, setCallerInRoom] = useState(false);
   const [showPermissionModal, setShowPermissionModal] = useState(false);
@@ -181,18 +182,19 @@ export default function CallRoom() {
     };
   }, [callData?.callId]);
 
-  // Sync initial callerInRoom from callData
-  // NOTE: callData.status === 'waiting' means the link was CREATED in DB, NOT that the host
-  // is actively in the CallRoom. Only explicit socket events should confirm host presence.
+  // Sync initial presence from callData (covers BOTH directions: host-first and joiner-first)
   useEffect(() => {
     if (callData?.isCaller) {
       setCallerInRoom(true);
+      if (callData.isReceiverInRoom) {
+        setParticipantInLobby(true);
+      }
     } else if (callData) {
       setCallerInRoom(!!(callData.isCallerWaiting || callData.callerInRoom));
     }
   }, [callData]);
 
-  // Listen for presence / joined events
+  // Listen for presence / joined events (2-way lobby sync)
   useEffect(() => {
     if (!socket || !callData?.callId) return;
 
@@ -205,6 +207,7 @@ export default function CallRoom() {
       if (data?.callId === callData?.callId || data?.token === token) {
         console.log('[CallRoom] Participant joined event:', data);
         if (callData.isCaller) {
+          setParticipantInLobby(true);
           setParticipantJoined(true);
           toast.success(`${data?.receiverName || callData.receiverName || 'Participant'} joined the call! Connecting...`);
         } else {
@@ -218,6 +221,8 @@ export default function CallRoom() {
         console.log('[CallRoom] Caller waiting event:', data);
         if (!callData.isCaller) {
           setCallerInRoom(true);
+          // Re-announce joiner presence so host always immediately sees us in lobby
+          socket.emit('call-link-presence', { callId: callData.callId, token, isCaller: false });
           if (!notifiedHostReadyRef.current) {
             notifiedHostReadyRef.current = true;
             toast.info(`${data?.callerName || callData.callerName || 'Host'} is ready in the room. You can join now.`);
@@ -229,18 +234,34 @@ export default function CallRoom() {
     const handlePresence = (data) => {
       if (data?.callId === callData?.callId || data?.token === token) {
         console.log('[CallRoom] Presence event:', data);
-        if (callData.isCaller) {
-          setParticipantJoined(true);
+        if (callData.isCaller && !data?.isCaller) {
+          setParticipantInLobby(true);
           if (!notifiedParticipantInLobbyRef.current) {
             notifiedParticipantInLobbyRef.current = true;
-            toast.info(`${data?.username || callData.receiverName || 'Participant'} opened the call link.`);
+            toast.info(`${data?.username || callData.receiverName || 'Participant'} is in the waiting room.`);
           }
-        } else if (data?.isCaller) {
+        } else if (!callData.isCaller && data?.isCaller) {
           setCallerInRoom(true);
           if (!notifiedHostReadyRef.current) {
             notifiedHostReadyRef.current = true;
             toast.info(`${data?.username || callData.callerName || 'Host'} is ready in the room.`);
           }
+        }
+      }
+    };
+
+    const handlePresenceLeave = (data) => {
+      if (data?.callId === callData?.callId) {
+        if (callStateRef.current === 'active') return;
+        if (callData.isCaller && !data?.isCaller) {
+          setParticipantInLobby(false);
+          setParticipantJoined(false);
+          notifiedParticipantInLobbyRef.current = false;
+          toast.info(`${data?.username || callData.receiverName || 'Participant'} left the waiting room.`);
+        } else if (!callData.isCaller && data?.isCaller) {
+          setCallerInRoom(false);
+          notifiedHostReadyRef.current = false;
+          toast.info(`${data?.username || callData.callerName || 'Host'} left the waiting room.`);
         }
       }
     };
@@ -268,6 +289,7 @@ export default function CallRoom() {
     socket.on('call-link-joined', handleParticipantJoined);
     socket.on('call-link-waiting', handleCallerWaiting);
     socket.on('call-link-presence', handlePresence);
+    socket.on('call-link-presence-leave', handlePresenceLeave);
     socket.on('call-cancelled', handleCallCancelled);
     socket.on('call-ended', handleCallEnded);
 
@@ -275,8 +297,12 @@ export default function CallRoom() {
       socket.off('call-link-joined', handleParticipantJoined);
       socket.off('call-link-waiting', handleCallerWaiting);
       socket.off('call-link-presence', handlePresence);
+      socket.off('call-link-presence-leave', handlePresenceLeave);
       socket.off('call-cancelled', handleCallCancelled);
       socket.off('call-ended', handleCallEnded);
+      if (callStateRef.current !== 'active' && callStateRef.current !== 'link-joining') {
+        socket.emit('call-link-presence-leave', { callId: callData.callId, isCaller: !!callData.isCaller });
+      }
     };
   }, [callData, token]);
 
@@ -902,7 +928,7 @@ export default function CallRoom() {
             {/* Status Overlay */}
             <div className="absolute top-2 left-2 sm:top-3 sm:left-3 bg-slate-900/85 backdrop-blur-md border border-slate-700/70 px-2.5 py-1 rounded-full text-[10px] sm:text-xs text-slate-300 flex items-center gap-1.5 shadow-sm">
               <span className={`w-2 h-2 rounded-full animate-pulse ${
-                isCallActive || (isCaller ? participantJoined : callerInRoom) ? 'bg-emerald-400' : 'bg-amber-400'
+                isCallActive || (isCaller ? (participantJoined || participantInLobby) : callerInRoom) ? 'bg-emerald-400' : 'bg-amber-400'
               }`} />
               <span>
                 {isCallActive
@@ -910,7 +936,9 @@ export default function CallRoom() {
                   : isCaller
                     ? participantJoined
                       ? `${callData?.receiverName || 'Participant'} joined — Connecting...`
-                      : `Waiting for ${callData?.receiverName || 'participant'}...`
+                      : participantInLobby
+                        ? `${callData?.receiverName || 'Participant'} is in the room`
+                        : `Waiting for ${callData?.receiverName || 'participant'}...`
                     : joining || callState === 'link-joining'
                       ? `Connecting to ${callData?.callerName || 'caller'}...`
                       : callerInRoom
@@ -965,11 +993,9 @@ export default function CallRoom() {
           {isCaller ? (
             <div className="w-full space-y-3">
               <div className={`flex items-center justify-center gap-2 py-2.5 px-3 sm:px-4 rounded-xl text-xs sm:text-sm font-medium transition-all ${
-                isCallActive
+                isCallActive || participantJoined || participantInLobby
                   ? 'text-emerald-400 bg-emerald-500/10 border border-emerald-500/20'
-                  : participantJoined
-                    ? 'text-emerald-400 bg-emerald-500/10 border border-emerald-500/20'
-                    : 'text-amber-400 bg-amber-500/10 border border-amber-500/20'
+                  : 'text-amber-400 bg-amber-500/10 border border-amber-500/20'
               }`}>
                 {isCallActive ? (
                   <>
@@ -980,6 +1006,11 @@ export default function CallRoom() {
                   <>
                     <FaCheckCircle className="text-emerald-400 flex-shrink-0 animate-bounce" />
                     <span>{callData?.receiverName || 'Participant'} has joined! Establishing connection...</span>
+                  </>
+                ) : participantInLobby ? (
+                  <>
+                    <FaCheckCircle className="text-emerald-400 flex-shrink-0 animate-pulse" />
+                    <span>{callData?.receiverName || 'Participant'} is in the waiting room — ready to join!</span>
                   </>
                 ) : (
                   <>

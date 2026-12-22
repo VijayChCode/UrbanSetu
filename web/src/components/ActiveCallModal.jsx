@@ -82,6 +82,8 @@ const ActiveCallModal = ({
   const [pipPos, setPipPos] = useState({ x: 0, y: 0 }); // Offset from initial position
   const [isDraggingPip, setIsDraggingPip] = useState(false);
   const pipDragStartRef = useRef({ x: 0, y: 0 });
+  const pipPointerOriginRef = useRef({ x: 0, y: 0 });
+  const pipDidDragRef = useRef(false);
 
   // Audio activity detection
   const isLocalSpeaking = useAudioActivity(localStream);
@@ -291,53 +293,76 @@ const ActiveCallModal = ({
     }
   }, [videoZoom]);
 
-  // Handle PiP dragging
+  // Handle PiP dragging (with 5px movement threshold so dragging NEVER triggers click/swap)
   useEffect(() => {
-    const handleGlobalMouseMove = (e) => {
-      if (isDraggingPip) {
-        const newX = e.clientX - pipDragStartRef.current.x;
-        const newY = e.clientY - pipDragStartRef.current.y;
+    const moveTo = (clientX, clientY) => {
+      const dist = Math.hypot(
+        clientX - pipPointerOriginRef.current.x,
+        clientY - pipPointerOriginRef.current.y
+      );
+      if (dist > 5) {
+        pipDidDragRef.current = true;
+      }
 
-        // Boundaries check (keep it inside the modal)
-        if (containerRef.current) {
-          const rect = containerRef.current.getBoundingClientRect();
-          // Keep it inside the modal roughly
-          const boundedX = Math.max(-(rect.width - 100), Math.min(100, newX));
-          const boundedY = Math.max(-(rect.height - 100), Math.min(100, newY));
+      const rawX = clientX - pipDragStartRef.current.x;
+      const rawY = clientY - pipDragStartRef.current.y;
 
-          setPipPos({ x: newX, y: newY });
-        } else {
-          setPipPos({ x: newX, y: newY });
-        }
+      // Clamp PiP smoothly inside the modal container
+      if (containerRef.current) {
+        const rect = containerRef.current.getBoundingClientRect();
+        const maxLeft = -(rect.width - 210);
+        const maxUp = -(rect.height - 230);
+        const boundedX = Math.max(Math.min(maxLeft, 0), Math.min(8, rawX));
+        const boundedY = Math.max(Math.min(maxUp, 0), Math.min(16, rawY));
+        setPipPos({ x: boundedX, y: boundedY });
+      } else {
+        setPipPos({ x: rawX, y: rawY });
       }
     };
 
-    const handleGlobalMouseUp = () => {
+    const handleGlobalMouseMove = (e) => {
+      if (!isDraggingPip) return;
+      moveTo(e.clientX, e.clientY);
+    };
+
+    const handleGlobalTouchMove = (e) => {
+      if (!isDraggingPip || !e.touches?.[0]) return;
+      e.preventDefault();
+      moveTo(e.touches[0].clientX, e.touches[0].clientY);
+    };
+
+    const handleGlobalPointerUp = () => {
       setIsDraggingPip(false);
+      // Keep pipDidDragRef set through the ensuing synthetic click event, then clear it
+      setTimeout(() => {
+        pipDidDragRef.current = false;
+      }, 60);
     };
 
     if (isDraggingPip) {
       window.addEventListener('mousemove', handleGlobalMouseMove);
-      window.addEventListener('mouseup', handleGlobalMouseUp);
-      window.addEventListener('touchmove', (e) => handleGlobalMouseMove(e.touches[0]));
-      window.addEventListener('touchend', handleGlobalMouseUp);
+      window.addEventListener('mouseup', handleGlobalPointerUp);
+      window.addEventListener('touchmove', handleGlobalTouchMove, { passive: false });
+      window.addEventListener('touchend', handleGlobalPointerUp);
     }
 
     return () => {
       window.removeEventListener('mousemove', handleGlobalMouseMove);
-      window.removeEventListener('mouseup', handleGlobalMouseUp);
+      window.removeEventListener('mouseup', handleGlobalPointerUp);
+      window.removeEventListener('touchmove', handleGlobalTouchMove);
+      window.removeEventListener('touchend', handleGlobalPointerUp);
     };
   }, [isDraggingPip, containerRef]);
 
   const handlePipMouseDown = (e) => {
     if (callType !== 'video') return;
-
-    // Check if it's a touch event or mouse left click
     if (e.type === 'mousedown' && e.button !== 0) return;
 
     const clientX = e.type === 'touchstart' ? e.touches[0].clientX : e.clientX;
     const clientY = e.type === 'touchstart' ? e.touches[0].clientY : e.clientY;
 
+    pipDidDragRef.current = false;
+    pipPointerOriginRef.current = { x: clientX, y: clientY };
     setIsDraggingPip(true);
     pipDragStartRef.current = {
       x: clientX - pipPos.x,
@@ -488,13 +513,16 @@ const ActiveCallModal = ({
     }, 600);
   };
 
-  // Handle local video click to swap views
+  // Handle local video click to swap views (strictly ignored if user just dragged the PiP)
   const handleLocalVideoClick = (e) => {
     e.stopPropagation();
+    if (pipDidDragRef.current) {
+      pipDidDragRef.current = false;
+      return;
+    }
     if (callType === 'video') {
       setVideoSwapped(!videoSwapped);
       setControlsVisible(true);
-      // Hide again after 3 seconds
       if (controlsTimeoutRef.current) {
         clearTimeout(controlsTimeoutRef.current);
       }
@@ -563,6 +591,10 @@ const ActiveCallModal = ({
           15% { transform: translate(-50%, 0); opacity: 1; }
           82% { transform: translate(-50%, 0); opacity: 1; }
           100% { transform: translate(-50%, -120%); opacity: 0; }
+        }
+        @keyframes speakRipple {
+          0% { transform: scale(1); opacity: 0.65; }
+          100% { transform: scale(1.95); opacity: 0; }
         }
       `}</style>
 
@@ -894,36 +926,62 @@ const ActiveCallModal = ({
               muted={isRemoteAudioLocallyMuted}
               className="hidden"
             />
-            <div className="text-center text-white">
-              {otherPartyData ? (
-                <UserAvatar
-                  user={{ username: otherPartyData.username, avatar: otherPartyData.avatar }}
-                  size="w-32 h-32"
-                  textSize="text-4xl"
-                  showBorder={true}
-                  className={`border-4 ${isRemoteSpeaking && !remoteIsMuted ? 'border-green-500 shadow-[0_0_20px_rgba(34,197,94,0.6)]' : 'border-white'} shadow-2xl mx-auto mb-4 transition-all duration-300`}
-                />
-              ) : (
-                <div className={`w-32 h-32 bg-white bg-opacity-20 rounded-full mx-auto mb-4 flex items-center justify-center ${isRemoteSpeaking && !remoteIsMuted ? 'ring-4 ring-green-500 shadow-[0_0_20px_rgba(34,197,94,0.6)]' : ''} transition-all duration-300`}>
-                  <FaPhone className="text-6xl" />
-                </div>
-              )}
-              <div className="flex items-center justify-center gap-2 mb-2">
-                <h3 className="text-3xl font-bold">{otherPartyName || 'Loading...'}</h3>
+            <div className="text-center text-white relative z-10 flex flex-col items-center px-4">
+              {/* Avatar with concentric speaking ripple rings */}
+              <div className="relative flex items-center justify-center mb-6">
                 {isRemoteSpeaking && !remoteIsMuted && (
-                  <div className="bg-green-500 rounded-full p-1.5 animate-pulse">
-                    <FaVolumeUp className="text-white text-sm" />
+                  <>
+                    <span
+                      className="absolute w-32 h-32 rounded-full border-2 border-emerald-300/70 pointer-events-none"
+                      style={{ animation: 'speakRipple 1.6s ease-out infinite' }}
+                    />
+                    <span
+                      className="absolute w-32 h-32 rounded-full border-2 border-emerald-200/50 pointer-events-none"
+                      style={{ animation: 'speakRipple 1.6s ease-out infinite 0.55s' }}
+                    />
+                    <span
+                      className="absolute w-32 h-32 rounded-full bg-emerald-400/20 pointer-events-none"
+                      style={{ animation: 'speakRipple 1.6s ease-out infinite 1.1s' }}
+                    />
+                  </>
+                )}
+                <div className="relative z-10">
+                  {otherPartyData ? (
+                    <UserAvatar
+                      user={{ username: otherPartyData.username, avatar: otherPartyData.avatar }}
+                      size="w-32 h-32"
+                      textSize="text-4xl"
+                      showBorder={true}
+                      className={`border-4 ${isRemoteSpeaking && !remoteIsMuted ? 'border-emerald-400 shadow-[0_0_30px_rgba(52,211,153,0.75)] scale-105' : 'border-white/90'} shadow-2xl transition-all duration-300`}
+                    />
+                  ) : (
+                    <div className={`w-32 h-32 bg-white/20 backdrop-blur-md rounded-full flex items-center justify-center border-4 ${isRemoteSpeaking && !remoteIsMuted ? 'border-emerald-400 shadow-[0_0_30px_rgba(52,211,153,0.75)] scale-105' : 'border-white/80'} shadow-2xl transition-all duration-300`}>
+                      <FaPhone className="text-5xl" />
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center justify-center gap-2 mb-1.5">
+                <h3 className="text-2xl sm:text-3xl font-bold drop-shadow-sm">{otherPartyName || 'Loading...'}</h3>
+                {isRemoteSpeaking && !remoteIsMuted && (
+                  <div className="bg-emerald-500 rounded-full p-1.5 animate-pulse shadow-lg">
+                    <FaVolumeUp className="text-white text-xs" />
                   </div>
                 )}
               </div>
-              <p className="text-xl">{formatDuration(callDuration)}</p>
-              {/* Remote mute indicator for audio calls */}
-              {remoteIsMuted && (
-                <div className="mt-4 flex items-center justify-center gap-2 bg-black bg-opacity-50 rounded-full px-4 py-2">
-                  <FaMicrophoneSlash className="text-white" />
-                  <span className="text-sm">{otherPartyName || 'Caller'} is muted</span>
+              <p className="text-lg sm:text-xl font-medium text-white/90 tabular-nums">{formatDuration(callDuration)}</p>
+              {/* Status sub-label */}
+              {remoteIsMuted ? (
+                <div className="mt-4 flex items-center justify-center gap-2 bg-black/50 backdrop-blur-md border border-white/15 rounded-full px-4 py-1.5 shadow-lg">
+                  <FaMicrophoneSlash className="text-red-300 text-sm" />
+                  <span className="text-xs sm:text-sm font-medium">{otherPartyName || 'Participant'} is muted</span>
                 </div>
-              )}
+              ) : isRemoteSpeaking ? (
+                <div className="mt-4 flex items-center justify-center gap-2 bg-emerald-500/25 backdrop-blur-md border border-emerald-300/40 rounded-full px-4 py-1.5 shadow-lg">
+                  <span className="w-2 h-2 rounded-full bg-emerald-300 animate-ping" />
+                  <span className="text-xs sm:text-sm font-medium text-emerald-100">Speaking...</span>
+                </div>
+              ) : null}
             </div>
           </div>
         )}

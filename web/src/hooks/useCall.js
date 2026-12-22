@@ -834,20 +834,16 @@ export const useCall = () => {
     }
   }, []);
 
-  // Handle remote mute/video status updates
+  // Handle remote mute/video status updates (use activeCallRef to avoid stale closures)
   const handleRemoteStatusUpdate = useCallback(({ callId, isMuted: remoteMuted, isVideoEnabled: remoteVideo, isScreenSharing: remoteScreenSharing }) => {
-    if (activeCall?.callId === callId) {
+    if (activeCallRef.current?.callId === callId) {
       if (remoteMuted !== undefined) setRemoteIsMuted(remoteMuted);
       if (remoteVideo !== undefined) setRemoteVideoEnabled(remoteVideo);
       if (remoteScreenSharing !== undefined) {
-        // If we were sharing and now we're not - show info
-        if (remoteIsScreenSharingRef.current === true && remoteScreenSharing === false) {
-          // Toast removed - handled by ActiveCallModal overlay
-        }
         setRemoteIsScreenSharing(remoteScreenSharing);
       }
     }
-  }, [activeCall]);
+  }, []);
 
   // Handle request to stop screen sharing (when remote person wants to share)
   const handleStopRemoteScreenShare = useCallback(() => {
@@ -1381,7 +1377,16 @@ export const useCall = () => {
     socket.on('request-reoffer', handleRequestReoffer);
     socket.on('call-error', (error) => {
       console.error('Call error:', error);
-      toast.error(error.message || 'Call error occurred');
+      const msg = error?.message || 'Call error occurred';
+      toast.error(msg);
+      // Do NOT tear down the room preview on multi-device rejection errors so CallRoom can display its warning card cleanly
+      if (
+        msg.includes('already joined') ||
+        msg.includes('already waiting') ||
+        msg.includes('another device')
+      ) {
+        return;
+      }
       endCall();
     });
 
@@ -1946,6 +1951,14 @@ export const useCall = () => {
         peer.on('connect', () => {
           console.log('[Link Call] Peer connection established (initiator)');
           toast.success(`Connected with ${data.receiverName || activeMeta.receiverName || 'participant'}`);
+          // Sync initial mic/camera state immediately so mute badges match on both sides
+          const audioEnabled = (localStreamRef.current || activeStream)?.getAudioTracks()?.some(t => t.enabled) ?? true;
+          const videoEnabled = (localStreamRef.current || activeStream)?.getVideoTracks()?.some(t => t.enabled) ?? true;
+          socket.emit('call-status-update', {
+            callId,
+            isMuted: !audioEnabled,
+            isVideoEnabled: activeMeta.callType === 'video' ? videoEnabled : false
+          });
         });
 
         peer.on('error', (err) => {
@@ -2129,6 +2142,14 @@ export const useCall = () => {
         peer.on('connect', () => {
           console.log('[Link Call] Peer connection established (joiner)');
           toast.success(`Connected with ${data.callerName || activeMeta.callerName || 'host'}`);
+          // Sync initial mic/camera state immediately so mute badges match on both sides
+          const audioEnabled = (localStreamRef.current || activeStream)?.getAudioTracks()?.some(t => t.enabled) ?? true;
+          const videoEnabled = (localStreamRef.current || activeStream)?.getVideoTracks()?.some(t => t.enabled) ?? true;
+          socket.emit('call-status-update', {
+            callId,
+            isMuted: !audioEnabled,
+            isVideoEnabled: activeMeta.callType === 'video' ? videoEnabled : false
+          });
         });
 
         peer.on('error', (err) => {

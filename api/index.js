@@ -721,7 +721,9 @@ app.set('lastSeenTimes', lastSeenTimes);
 
 // Store active calls (in-memory) - shared across all socket connections
 const activeCalls = new Map(); // callId -> { callerSocketId, receiverSocketId, appointmentId, ... }
+const callLobbyPresence = new Map(); // callId -> Map<userId, { socketId, username, isCaller }>
 app.set('activeCalls', activeCalls); // Make accessible to routes for cleanup
+app.set('callLobbyPresence', callLobbyPresence); // Make lobby presence accessible to routes
 
 // Register user appointments socket logic for delivered ticks
 registerUserAppointmentsSocket(io);
@@ -938,13 +940,30 @@ io.on('connection', (socket) => {
       if (activeCall.callerId === userIdStr || activeCall.receiverId === userIdStr) {
         const role = activeCall.callerId === userIdStr ? 'caller' : 'receiver';
 
+        // LINK CALL GUARD: Link-based calls are owned exclusively by CallRoom.jsx sockets.
+        // Background tabs (e.g., MyAppointments chat) periodically emit registerUser every 30s;
+        // NEVER overwrite callerSocketId/receiverSocketId for link calls or it breaks mute sync,
+        // WebRTC signaling, and triggers false "already joined from another device" errors!
+        if (activeCall.callMode === 'link') {
+          const trackedSocketId = role === 'caller' ? activeCall.callerSocketId : activeCall.receiverSocketId;
+          const trackedSocket = trackedSocketId ? io.sockets.sockets.get(trackedSocketId) : null;
+          if (trackedSocket && trackedSocket.connected && trackedSocketId !== socket.id) {
+            continue;
+          }
+          if (role === 'receiver' && activeCall.status === 'waiting') {
+            continue;
+          }
+          // Only skip overriding if the existing socket is gone AND this isn't a background tab
+          continue;
+        }
+
         // Clear any pending termination timeout if it exists
         if (activeCall.terminationTimeout) {
           clearTimeout(activeCall.terminationTimeout);
           activeCall.terminationTimeout = null;
         }
 
-        // Update the socket ID to the new one
+        // Update the socket ID to the new one (direct calls only)
         if (role === 'caller') {
           activeCall.callerSocketId = socket.id;
         } else {
@@ -1378,6 +1397,24 @@ io.on('connection', (socket) => {
     }
 
     if (socket.onlineTimeout) clearTimeout(socket.onlineTimeout);
+
+    // Clean up lobby presence entries belonging to this disconnected socket
+    for (const [lobbyCallId, lobbyMap] of callLobbyPresence.entries()) {
+      for (const [lobbyUserId, entry] of lobbyMap.entries()) {
+        if (entry.socketId === socket.id) {
+          lobbyMap.delete(lobbyUserId);
+          socket.to(`call_${lobbyCallId}`).emit('call-link-presence-leave', {
+            callId: lobbyCallId,
+            userId: lobbyUserId,
+            username: entry.username,
+            isCaller: !!entry.isCaller
+          });
+        }
+      }
+      if (lobbyMap.size === 0) {
+        callLobbyPresence.delete(lobbyCallId);
+      }
+    }
   });
 
   // Example: Listen for a new comment event from client (optional)
@@ -1690,10 +1727,34 @@ io.on('connection', (socket) => {
       // Join a room specific to this call
       socket.join(`call_${callId}`);
 
+      // Track host in callLobbyPresence
+      if (!callLobbyPresence.has(callId)) callLobbyPresence.set(callId, new Map());
+      callLobbyPresence.get(callId).set(callerId, {
+        socketId: socket.id,
+        username: socket.user?.username || 'Host',
+        isCaller: true
+      });
+
       socket.emit('call-link-waiting-ack', { callId, status: 'waiting' });
 
       // Broadcast to room so joiner (if already in CallRoom) knows host entered
       socket.to(`call_${callId}`).emit('call-link-waiting', { callId, token: linkToken, callerName: socket.user?.username });
+
+      // 2-WAY LOBBY SYNC: If the joiner (receiver) is ALREADY in the lobby when the host enters,
+      // immediately notify the host so the host sees "joined / in waiting room" instead of "waiting"!
+      const receiverIdStr = call.receiverId.toString();
+      const lobbyMap = callLobbyPresence.get(callId);
+      const joinerLobbyEntry = lobbyMap?.get(receiverIdStr);
+      if (joinerLobbyEntry && io.sockets.sockets.get(joinerLobbyEntry.socketId)?.connected) {
+        socket.emit('call-link-presence', {
+          callId,
+          token: linkToken,
+          isCaller: false,
+          userId: receiverIdStr,
+          username: joinerLobbyEntry.username || 'Participant'
+        });
+        console.log(`[Link Call] Joiner ${receiverIdStr} was already in lobby for ${callId}, notified host immediately`);
+      }
 
       console.log(`[Link Call] Caller ${callerId} waiting in room call_${callId}`);
     } catch (err) {
@@ -1706,15 +1767,29 @@ io.on('connection', (socket) => {
   // broadcast it to other participants so they can update UI (e.g., enable Join button)
   socket.on('call-link-presence', ({ callId, token, isCaller }) => {
     if (!callId) return;
+    const uid = socket.user?._id?.toString();
+    const uname = socket.user?.username || 'Participant';
+
     // Join the call room so they receive future events
     socket.join(`call_${callId}`);
+
+    // Track in lobby presence map (cleanup stale socket if replaced)
+    if (uid) {
+      if (!callLobbyPresence.has(callId)) callLobbyPresence.set(callId, new Map());
+      callLobbyPresence.get(callId).set(uid, {
+        socketId: socket.id,
+        username: uname,
+        isCaller: !!isCaller
+      });
+    }
+
     // Broadcast presence to others in the room
     socket.to(`call_${callId}`).emit('call-link-presence', {
       callId,
       token,
       isCaller: !!isCaller,
-      userId: socket.user?._id?.toString(),
-      username: socket.user?.username
+      userId: uid,
+      username: uname
     });
 
     // TIMING FIX: If the joiner just announced presence, check if the host
@@ -1723,16 +1798,40 @@ io.on('connection', (socket) => {
     if (!isCaller) {
       const activeCall = activeCalls.get(callId);
       if (activeCall && activeCall.callerSocketId && (activeCall.status === 'waiting' || activeCall.status === 'active')) {
-        console.log(`[Link Call] Host already waiting for call ${callId}, notifying joiner immediately`);
-        socket.emit('call-link-waiting', {
-          callId,
-          token,
-          callerName: activeCall.callerName
-        });
+        const callerLive = io.sockets.sockets.get(activeCall.callerSocketId);
+        if (callerLive && callerLive.connected) {
+          console.log(`[Link Call] Host already waiting for call ${callId}, notifying joiner immediately`);
+          socket.emit('call-link-waiting', {
+            callId,
+            token,
+            callerName: activeCall.callerName
+          });
+        }
       }
     }
 
-    console.log(`[Link Call] Presence announced in call_${callId} by ${socket.user?.username} (isCaller: ${isCaller})`);
+    console.log(`[Link Call] Presence announced in call_${callId} by ${uname} (isCaller: ${isCaller})`);
+  });
+
+  // Explicit lobby leave (when user navigates back before joining)
+  socket.on('call-link-presence-leave', ({ callId, isCaller }) => {
+    if (!callId) return;
+    const uid = socket.user?._id?.toString();
+    if (uid && callLobbyPresence.has(callId)) {
+      const lobbyMap = callLobbyPresence.get(callId);
+      const existing = lobbyMap.get(uid);
+      if (!existing || existing.socketId === socket.id) {
+        lobbyMap.delete(uid);
+        socket.to(`call_${callId}`).emit('call-link-presence-leave', {
+          callId,
+          userId: uid,
+          username: socket.user?.username,
+          isCaller: !!isCaller
+        });
+      }
+      if (lobbyMap.size === 0) callLobbyPresence.delete(callId);
+    }
+    socket.leave(`call_${callId}`);
   });
 
   // Receiver joins via the call link
@@ -2185,11 +2284,18 @@ io.on('connection', (socket) => {
     }
   });
 
-  // Handle call status updates (mute/video)
+  // Handle call status updates (mute/video/screen share)
+  // Derive sender role from authenticated userId (NOT just socketId) so reconnects/tabs never misroute mute badges!
   socket.on('call-status-update', ({ callId, isMuted, isVideoEnabled, isScreenSharing }) => {
     const activeCall = activeCalls.get(callId);
     if (activeCall) {
-      const role = socket.id === activeCall.callerSocketId ? 'caller' : 'receiver';
+      const senderUserId = socket.user?._id?.toString();
+      const role = (senderUserId && senderUserId === activeCall.callerId)
+        ? 'caller'
+        : (senderUserId && senderUserId === activeCall.receiverId)
+          ? 'receiver'
+          : (socket.id === activeCall.callerSocketId ? 'caller' : 'receiver');
+
       const participantState = role === 'caller' ? activeCall.callerState : activeCall.receiverState;
 
       // Update the specific participant's state
@@ -2198,7 +2304,6 @@ io.on('connection', (socket) => {
         if (isVideoEnabled !== undefined) participantState.isVideoEnabled = isVideoEnabled;
         if (isScreenSharing !== undefined) participantState.isScreenSharing = isScreenSharing;
       } else {
-        // Fallback initialization if missing
         activeCall[role + 'State'] = {
           isMuted: isMuted || false,
           isVideoEnabled: isVideoEnabled !== false,
@@ -2208,29 +2313,28 @@ io.on('connection', (socket) => {
 
       activeCalls.set(callId, activeCall);
 
-      // Forward status update to the other party
-      const targetSocketId = socket.id === activeCall.callerSocketId
+      const updatePayload = {
+        callId,
+        isMuted,
+        isVideoEnabled,
+        isScreenSharing,
+        fromRole: role
+      };
+
+      // Forward to the other party's exact call socket AND fall back to the call room
+      const targetSocketId = role === 'caller'
         ? activeCall.receiverSocketId
         : activeCall.callerSocketId;
-      if (targetSocketId) {
-        io.to(targetSocketId).emit('remote-status-update', {
-          callId,
-          isMuted,
-          isVideoEnabled,
-          isScreenSharing
-        });
+      if (targetSocketId && targetSocketId !== socket.id) {
+        io.to(targetSocketId).emit('remote-status-update', updatePayload);
+      } else {
+        socket.to(`call_${callId}`).emit('remote-status-update', updatePayload);
       }
 
       // Also forward status update to all monitoring admins
       if (activeCall.monitors && activeCall.monitors.size > 0) {
         activeCall.monitors.forEach(adminSocketId => {
-          io.to(adminSocketId).emit('remote-status-update', {
-            callId,
-            isMuted,
-            isVideoEnabled,
-            isScreenSharing,
-            fromRole: role
-          });
+          io.to(adminSocketId).emit('remote-status-update', updatePayload);
         });
       }
     }

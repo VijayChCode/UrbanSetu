@@ -154,10 +154,14 @@ router.get("/link/:token", verifyToken, async (req, res) => {
     // Determine role
     const isCaller = call.callerId?._id?.toString() === userId || call.callerId?.toString() === userId;
 
-    // Check live in-memory state so the joiner knows immediately if the host is already waiting
+    // Check live in-memory state so both host and joiner know immediately who is in the room
     const activeCalls = req.app.get('activeCalls');
+    const callLobbyPresence = req.app.get('callLobbyPresence');
     const liveCall = activeCalls ? activeCalls.get(call.callId) : null;
+    const lobbyMap = callLobbyPresence ? callLobbyPresence.get(call.callId) : null;
+    const receiverIdStr = (call.receiverId?._id || call.receiverId)?.toString();
     const isCallerWaiting = !!(liveCall && liveCall.callerSocketId && (liveCall.status === 'waiting' || liveCall.status === 'active'));
+    const isReceiverInRoom = !!(lobbyMap && receiverIdStr && lobbyMap.has(receiverIdStr));
 
     res.json({
       valid: true,
@@ -167,13 +171,14 @@ router.get("/link/:token", verifyToken, async (req, res) => {
       status: call.status,
       isCaller,
       isCallerWaiting,
+      isReceiverInRoom,
       callerName: call.callerId?.username || 'Participant',
       callerAvatar: call.callerId?.avatar,
       receiverName: call.receiverId?.username || 'Participant',
       receiverAvatar: call.receiverId?.avatar,
       propertyName: call.appointmentId?.propertyName,
       callerId: (call.callerId?._id || call.callerId)?.toString(),
-      receiverId: (call.receiverId?._id || call.receiverId)?.toString(),
+      receiverId: receiverIdStr,
       expiresAt: call.expiresAt
     });
   } catch (err) {
