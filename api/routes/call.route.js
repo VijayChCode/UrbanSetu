@@ -70,7 +70,7 @@ router.post("/create-link", verifyToken, async (req, res) => {
     await callHistory.save();
 
     // Determine frontend URL (primary: FRONTEND_URL env, fallback: production Vercel URL)
-    const frontendUrl = process.env.FRONTEND_URL || 'https://urbansetuglobal.onrender.com';
+    const frontendUrl = process.env.FRONTEND_URL || 'https://urbansetu.vercel.app';
     const callLink = `${frontendUrl}/call/${callType}/${linkToken}`;
 
     // Send automated email to the receiver
@@ -154,6 +154,11 @@ router.get("/link/:token", verifyToken, async (req, res) => {
     // Determine role
     const isCaller = call.callerId?._id?.toString() === userId || call.callerId?.toString() === userId;
 
+    // Check live in-memory state so the joiner knows immediately if the host is already waiting
+    const activeCalls = req.app.get('activeCalls');
+    const liveCall = activeCalls ? activeCalls.get(call.callId) : null;
+    const isCallerWaiting = !!(liveCall && liveCall.callerSocketId && (liveCall.status === 'waiting' || liveCall.status === 'active'));
+
     res.json({
       valid: true,
       callId: call.callId,
@@ -161,6 +166,7 @@ router.get("/link/:token", verifyToken, async (req, res) => {
       callType: call.callType,
       status: call.status,
       isCaller,
+      isCallerWaiting,
       callerName: call.callerId?.username || 'Participant',
       callerAvatar: call.callerId?.avatar,
       receiverName: call.receiverId?.username || 'Participant',

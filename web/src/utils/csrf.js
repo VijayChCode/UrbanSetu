@@ -98,11 +98,13 @@ export const createAuthenticatedFetchOptions = async (options = {}, url = '') =>
     ];
 
     const isPublicRoute = url && publicRoutes.some(route => url.includes(route));
+    const method = (options.method || 'GET').toUpperCase();
+    const isSafeMethod = method === 'GET' || method === 'HEAD' || method === 'OPTIONS';
 
-    // Skip CSRF if it's a public route or if we already have a Bearer token
+    // Skip CSRF if it's a public route, a safe read-only method, or if we already have a Bearer token
     // (Note: verifyCSRFToken middleware on backend also skips if Bearer is present)
     const authToken = localStorage.getItem('accessToken');
-    const csrfToken = isPublicRoute ? null : await getCSRFToken();
+    const csrfToken = (isPublicRoute || isSafeMethod || authToken) ? null : await getCSRFToken();
 
     const headers = {
       ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),

@@ -1608,6 +1608,7 @@ io.on('connection', (socket) => {
         const existingActive = activeCalls.get(callId);
         if (existingActive) {
           existingActive.callerSocketId = socket.id;
+          existingActive.linkToken = linkToken;
           activeCalls.set(callId, existingActive);
         } else {
           activeCalls.set(callId, {
@@ -1617,6 +1618,7 @@ io.on('connection', (socket) => {
             appointmentId: call.appointmentId.toString(),
             callType: call.callType,
             callMode: 'link',
+            linkToken,
             status: call.status,
             startTime: call.startTime,
             callerName: socket.user?.username || 'Participant',
@@ -1628,16 +1630,43 @@ io.on('connection', (socket) => {
         socket.join(`call_${callId}`);
         socket.emit('call-link-waiting-ack', { callId, status: call.status });
 
-        // Immediately fire call-link-joined so the host's startLinkCallWaiting listener creates WebRTC peer
-        socket.emit('call-link-joined', {
-          callId,
-          joinerId: call.receiverId.toString(),
-          joinerName: call.receiverId?.username || 'Participant',
-          startTime: call.startTime || new Date()
-        });
-
-        console.log(`[Link Call] Host ${callerId} rejoined already-accepted call ${callId} — re-emitting call-link-joined`);
+        // Only re-emit call-link-joined if a receiver socket is currently connected
+        // (avoids spawning duplicate initiator peers when link was already accepted earlier)
+        const activeNow = activeCalls.get(callId);
+        const receiverSocket = activeNow?.receiverSocketId ? io.sockets.sockets.get(activeNow.receiverSocketId) : null;
+        if (receiverSocket && receiverSocket.connected) {
+          socket.emit('call-link-joined', {
+            callId,
+            joinerId: call.receiverId.toString(),
+            joinerName: activeNow?.receiverName || 'Participant',
+            startTime: call.startTime || new Date()
+          });
+          console.log(`[Link Call] Host ${callerId} rejoined active call ${callId} — re-emitting call-link-joined`);
+        } else {
+          // Receiver isn't connected right now — reset link to waiting so both can join cleanly
+          call.status = 'waiting';
+          call.endTime = null;
+          call.duration = 0;
+          await call.save();
+          if (activeNow) {
+            activeNow.status = 'waiting';
+            activeNow.receiverSocketId = null;
+            delete activeNow.pendingOffer;
+            activeNow.pendingCandidates = [];
+            activeCalls.set(callId, activeNow);
+          }
+          socket.to(`call_${callId}`).emit('call-link-waiting', { callId, token: linkToken, callerName: socket.user?.username });
+          console.log(`[Link Call] Host ${callerId} rejoined stale accepted call ${callId} — reset to waiting`);
+        }
         return;
+      }
+
+      // If a previous link call ended before expiry, reset status back to waiting for a fresh session
+      if (call.status === 'ended') {
+        call.status = 'waiting';
+        call.endTime = null;
+        call.duration = 0;
+        await call.save();
       }
 
       // Store in activeCalls map so we can track the caller's socket
@@ -1648,10 +1677,12 @@ io.on('connection', (socket) => {
         appointmentId: call.appointmentId.toString(),
         callType: call.callType,
         callMode: 'link',
+        linkToken,
         status: 'waiting',
         callerName: socket.user?.username || 'Participant',
         callerState: { isMuted: false, isVideoEnabled: true, isScreenSharing: false },
-        receiverState: { isMuted: false, isVideoEnabled: true, isScreenSharing: false }
+        receiverState: { isMuted: false, isVideoEnabled: true, isScreenSharing: false },
+        pendingCandidates: []
       });
 
       // Join a room specific to this call
@@ -1729,15 +1760,24 @@ io.on('connection', (socket) => {
         return socket.emit('call-link-expired', { callId });
       }
 
-      // Check if call is still waiting
-      if (call.status !== 'waiting') {
-        return socket.emit('call-error', { message: 'This call is no longer available' });
-      }
-
       // Verify the caller is still connected
       const activeCall = activeCalls.get(callId);
-      if (!activeCall) {
+      if (!activeCall || !activeCall.callerSocketId) {
         return socket.emit('call-error', { message: 'The caller has left the call' });
+      }
+      const callerLiveSocket = io.sockets.sockets.get(activeCall.callerSocketId);
+      if (!callerLiveSocket || !callerLiveSocket.connected) {
+        return socket.emit('call-error', { message: 'The caller has disconnected. Please wait for them to re-enter.' });
+      }
+
+      // Check if call is joinable (allow waiting, ended-before-expiry, or accepted with disconnected receiver)
+      const isRejoinableAccepted = call.status === 'accepted' && (
+        !activeCall.receiverSocketId ||
+        activeCall.receiverSocketId === socket.id ||
+        !io.sockets.sockets.get(activeCall.receiverSocketId)?.connected
+      );
+      if (call.status !== 'waiting' && call.status !== 'ended' && !isRejoinableAccepted) {
+        return socket.emit('call-error', { message: 'This call is no longer available' });
       }
 
       // Multi-device prevention: check if another joiner socket is already connected
@@ -1756,13 +1796,21 @@ io.on('connection', (socket) => {
       // Update DB
       call.status = 'accepted';
       call.startTime = startTime;
+      call.endTime = null;
+      call.duration = 0;
       await call.save();
+
+      // Clear any stale signaling data from a prior attempt before starting the new WebRTC handshake
+      delete activeCall.pendingOffer;
+      activeCall.pendingCandidates = [];
 
       // Update activeCalls
       activeCall.receiverSocketId = socket.id;
       activeCall.status = 'active';
       activeCall.startTime = startTime;
+      activeCall.linkToken = linkToken;
       activeCall.receiverName = socket.user?.username || 'Participant';
+      activeCalls.set(callId, activeCall);
 
       // Join the call room
       socket.join(`call_${callId}`);
@@ -1979,18 +2027,25 @@ io.on('connection', (socket) => {
       const call = await CallHistory.findOne({ callId });
 
       if (call && call.callerId.toString() === callerId) {
-        const isLinkWaiting = call.callMode === 'link' && call.status === 'waiting';
+        const isLinkCall = call.callMode === 'link';
+        const isLinkNotYetConnected = isLinkCall && (call.status === 'waiting' || (call.status === 'accepted' && !call.duration));
 
-        if (isLinkWaiting) {
-          // LINK CALL in waiting state: Host is just leaving the waiting room.
-          // DON'T cancel the DB record — the link stays valid until its expiry time.
-          // Only clean up the in-memory activeCalls entry and broadcast to room.
+        if (isLinkNotYetConnected) {
+          // LINK CALL before call completes: Host is leaving the waiting/connecting room.
+          // DON'T permanently cancel the DB record — the link stays valid until its expiry time.
+          // Reset back to 'waiting' if it had just flipped to 'accepted' during a race.
+          if (call.status !== 'waiting') {
+            call.status = 'waiting';
+            call.endTime = null;
+            call.duration = 0;
+            await call.save();
+          }
           activeCalls.delete(callId);
           socket.leave(`call_${callId}`);
 
           // Notify joiner (if in CallRoom) that the host left
           io.to(`call_${callId}`).emit('call-cancelled', { callId, hostLeft: true });
-          console.log(`[Call Cancel] Host left link call waiting room ${callId} — link still valid until expiry`);
+          console.log(`[Call Cancel] Host left link call room ${callId} — link still valid until expiry`);
 
         } else if (call.status === 'initiated' || call.status === 'ringing' || call.status === 'accepted') {
           // Direct calls or active link calls: Cancel permanently
@@ -2412,7 +2467,6 @@ app.use("/api/pre-booking-chat", preBookingChatRouter);
 app.use("/api/sessions", sessionRouter);
 app.use("/api/session-management", sessionManagementRouter);
 app.use("/api/visitors", visitorRouter);
-app.use("/api/calls", callRouter);
 app.use("/api/fraud", fraudRouter);
 app.use("/api/email-monitor", emailMonitorRouter);
 app.use("/api/auth", accountRevocationRouter);

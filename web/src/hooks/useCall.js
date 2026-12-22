@@ -74,6 +74,7 @@ export const useCall = () => {
   const animationFrameRef = useRef(null);
   const lastSecondRef = useRef(null);
   const pendingOfferRef = useRef(null); // Store offer if received before peer is created
+  const pendingCandidatesRef = useRef([]); // Store ICE candidates if received before peer is created
   const screenShareStreamRef = useRef(null); // Store screen share stream
   const originalCameraStreamRef = useRef(null); // Store original camera stream before screen share
   const containerRef = useRef(null); // For fullscreen
@@ -81,6 +82,9 @@ export const useCall = () => {
   const ringtoneSoundRef = useRef(null); // Reference to ringtone sound audio element
   const isEndingCallRef = useRef(false); // Flag to prevent double end call sound
   const reconnectTimeoutRef = useRef(null); // Timer for internet dropout reconnection
+  const linkJoinedHandlerRef = useRef(null); // Track active call-link-joined listener to prevent leaks/duplicates
+  const linkExpiredHandlerRef = useRef(null); // Track active call-link-expired listener
+  const linkJoinAckHandlerRef = useRef(null); // Track active call-link-join-ack listener
 
   // Refs to store current state for event handlers (to avoid stale closures)
   const incomingCallRef = useRef(null);
@@ -97,8 +101,29 @@ export const useCall = () => {
   // Unique tab identifier to prevent BroadcastChannel self-reception
   const tabIdRef = useRef(Math.random().toString(36).substr(2, 9));
 
+  // Helper to remove any active link-call socket listeners (prevents duplicate peer creation)
+  const detachLinkListeners = useCallback(() => {
+    if (linkJoinedHandlerRef.current) {
+      socket.off('call-link-joined', linkJoinedHandlerRef.current);
+      linkJoinedHandlerRef.current = null;
+    }
+    if (linkExpiredHandlerRef.current) {
+      socket.off('call-link-expired', linkExpiredHandlerRef.current);
+      linkExpiredHandlerRef.current = null;
+    }
+    if (linkJoinAckHandlerRef.current) {
+      socket.off('call-link-join-ack', linkJoinAckHandlerRef.current);
+      linkJoinAckHandlerRef.current = null;
+    }
+  }, []);
+
   // Helper to STOP all media tracks and reset peer (used by endCall and Tab Switching)
   const cleanupCall = useCallback(() => {
+    // 0. Remove any pending link-call listeners and buffered signaling
+    detachLinkListeners();
+    pendingOfferRef.current = null;
+    pendingCandidatesRef.current = [];
+
     // 1. Stop all sounds
     stopCalling();
     stopRingtone();
@@ -689,8 +714,8 @@ export const useCall = () => {
   // Handle WebRTC offer
   const handleWebRTCOffer = useCallback(({ callId, offer }) => {
     // If peer doesn't exist yet (receiver), store the offer
-    if (!peerRef.current) {
-      // Only store if it matches incoming call
+    if (!peerRef.current || peerRef.current.destroyed) {
+      // Only store if it matches incoming call or active call
       if (incomingCallRef.current?.callId === callId || activeCallRef.current?.callId === callId) {
         pendingOfferRef.current = { callId, offer };
       }
@@ -701,33 +726,51 @@ export const useCall = () => {
       return;
     }
 
+    const pc = peerRef.current._pc;
+    if (pc && pc.signalingState === 'closed') {
+      return;
+    }
+
     try {
       peerRef.current.signal(offer);
     } catch (error) {
-      console.error('[Call] Error handling WebRTC offer:', error);
+      console.warn('[Call] Ignored WebRTC offer signaling error:', error?.message || error);
     }
   }, []);
 
   // Handle WebRTC answer
   const handleWebRTCAnswer = useCallback(({ callId, answer }) => {
-    if (!peerRef.current) {
+    if (!peerRef.current || peerRef.current.destroyed) {
       return;
     }
 
     if (activeCallRef.current?.callId !== callId) {
+      return;
+    }
+
+    // Only apply a remote answer when we are actually awaiting one.
+    // Applying an answer in 'stable' state throws InvalidStateError and kills the call.
+    const signalingState = peerRef.current._pc?.signalingState;
+    if (signalingState && signalingState !== 'have-local-offer') {
+      console.warn(`[Call] Ignoring stale WebRTC answer for ${callId} (signalingState: ${signalingState})`);
       return;
     }
 
     try {
       peerRef.current.signal(answer);
     } catch (error) {
-      console.error('[Call] Error handling WebRTC answer:', error);
+      console.warn('[Call] Ignored WebRTC answer signaling error:', error?.message || error);
     }
   }, []);
 
   // Handle ICE candidate
   const handleICECandidate = useCallback(({ callId, candidate }) => {
-    if (!peerRef.current) {
+    if (!candidate) return;
+
+    if (!peerRef.current || peerRef.current.destroyed) {
+      if (incomingCallRef.current?.callId === callId || activeCallRef.current?.callId === callId) {
+        pendingCandidatesRef.current.push({ callId, candidate });
+      }
       return;
     }
 
@@ -736,11 +779,9 @@ export const useCall = () => {
     }
 
     try {
-      if (candidate) {
-        peerRef.current.signal(candidate);
-      }
+      peerRef.current.signal(candidate);
     } catch (error) {
-      console.error('[Call] Error handling ICE candidate:', error);
+      console.warn('[Call] Ignored ICE candidate error:', error?.message || error);
     }
   }, []);
 
@@ -788,37 +829,35 @@ export const useCall = () => {
     }
   }, [isScreenSharing, localStream]);
 
-  // Maintain local stream on localVideoRef whenever it changes
+  // Maintain local stream on localVideoRef whenever stream, callState, or video state changes
   useEffect(() => {
     if (!localStream || !localVideoRef.current) return;
 
-    // Only update if stream is different (avoid unnecessary updates)
+    // Only update if stream is different (avoid unnecessary reloads)
     if (localVideoRef.current.srcObject !== localStream) {
       localVideoRef.current.srcObject = localStream;
       localVideoRef.current.muted = true; // Local video should always be muted
 
-      // Ensure video plays
       const playVideo = async () => {
         try {
-          await localVideoRef.current.play();
+          await localVideoRef.current?.play();
         } catch (err) {
-          console.error('Error playing local video:', err);
-          // Retry after a short delay
-          setTimeout(() => {
-            localVideoRef.current?.play().catch(e => {
-              console.error('Retry failed:', e);
-            });
-          }, 500);
+          if (err?.name !== 'AbortError') {
+            console.error('Error playing local video:', err);
+            setTimeout(() => {
+              localVideoRef.current?.play().catch(() => {});
+            }, 300);
+          }
         }
       };
       playVideo();
     }
-  }, [localStream, localVideoRef]);
+  }, [localStream, localVideoRef, callState, isVideoEnabled]);
 
-  // Attach remote stream to video/audio elements when stream or call type changes
+  // Attach remote stream to video/audio elements when stream, activeCall, or callState changes
   useEffect(() => {
     if (!remoteStream || !activeCall) {
-      // Clean up when stream or call ends
+      // Clean up refs when stream or call ends (do NOT stop tracks here; cleanupCall handles teardown)
       if (remoteVideoRef.current) {
         remoteVideoRef.current.srcObject = null;
       }
@@ -830,19 +869,16 @@ export const useCall = () => {
     }
 
     // Detect if remote is screen sharing by checking video track label
-    // Check for enabled tracks with screen share labels (enabled = true means track is actively streaming)
     const videoTracks = remoteStream.getVideoTracks();
     const isRemoteScreenSharing = videoTracks.some(track =>
       track.enabled && track.label && (track.label.includes('screen') || track.label.includes('Screen') || track.label.includes('display'))
     );
 
-    // Update remote screen sharing state
+    const wasRemoteScreenSharing = remoteIsScreenSharingRef.current;
     setRemoteIsScreenSharing(isRemoteScreenSharing);
 
-    // When remote switches from screen share to camera, force UI update
-    // This helps with the rendering issue when screen share stops on remote side
-    if (!isRemoteScreenSharing && remoteVideoRef.current) {
-      // Force the ref to update by briefly setting to null then back
+    // Only refresh video element when ACTUALLY transitioning from screen share back to camera
+    if (wasRemoteScreenSharing && !isRemoteScreenSharing && remoteVideoRef.current) {
       setTimeout(() => {
         if (remoteVideoRef.current && remoteVideoRef.current.srcObject === remoteStream) {
           remoteVideoRef.current.srcObject = null;
@@ -850,7 +886,9 @@ export const useCall = () => {
             if (remoteVideoRef.current) {
               remoteVideoRef.current.srcObject = remoteStream;
               remoteVideoRef.current.play().catch(err => {
-                console.error('Error playing remote video after screen share detection:', err);
+                if (err?.name !== 'AbortError') {
+                  console.error('Error playing remote video after screen share ended:', err);
+                }
               });
             }
           }, 50);
@@ -858,28 +896,21 @@ export const useCall = () => {
       }, 50);
     }
 
-    // For video calls - attach to video element (video element handles both video and audio)
+    // For video calls - attach to video element (handles both video and audio)
     if (activeCall.callType === 'video' && remoteVideoRef.current) {
-      // Only update if stream is different (avoid unnecessary updates)
       if (remoteVideoRef.current.srcObject !== remoteStream) {
-        // Clear previous stream
-        if (remoteVideoRef.current.srcObject) {
-          remoteVideoRef.current.srcObject.getTracks().forEach(track => track.stop());
-        }
         remoteVideoRef.current.srcObject = remoteStream;
-        remoteVideoRef.current.muted = false; // Ensure audio is not muted
-        // Ensure video plays
+        remoteVideoRef.current.muted = false;
         const playVideo = async () => {
           try {
-            await remoteVideoRef.current.play();
+            await remoteVideoRef.current?.play();
           } catch (err) {
-            console.error('Error playing remote video:', err);
-            // Retry after a short delay
-            setTimeout(() => {
-              remoteVideoRef.current?.play().catch(e => {
-                console.error('Retry failed:', e);
-              });
-            }, 500);
+            if (err?.name !== 'AbortError') {
+              console.error('Error playing remote video:', err);
+              setTimeout(() => {
+                remoteVideoRef.current?.play().catch(() => {});
+              }, 300);
+            }
           }
         };
         playVideo();
@@ -888,41 +919,25 @@ export const useCall = () => {
 
     // For audio calls - attach to audio element
     if (activeCall.callType === 'audio' && remoteAudioRef.current) {
-      // Only update if stream is different (avoid unnecessary updates)
       if (remoteAudioRef.current.srcObject !== remoteStream) {
-        // Clear previous stream
-        if (remoteAudioRef.current.srcObject) {
-          remoteAudioRef.current.srcObject.getTracks().forEach(track => track.stop());
-        }
         remoteAudioRef.current.srcObject = remoteStream;
-        remoteAudioRef.current.muted = false; // Ensure audio is not muted
-        // Ensure audio plays automatically
+        remoteAudioRef.current.muted = false;
         const playAudio = async () => {
           try {
-            await remoteAudioRef.current.play();
+            await remoteAudioRef.current?.play();
           } catch (err) {
-            console.error('Error playing remote audio:', err);
-            // Retry after a short delay
-            setTimeout(() => {
-              if (remoteAudioRef.current) {
-                remoteAudioRef.current.play().catch(e => {
-                  console.error('Retry failed:', e);
-                });
-              }
-            }, 500);
+            if (err?.name !== 'AbortError') {
+              console.error('Error playing remote audio:', err);
+              setTimeout(() => {
+                remoteAudioRef.current?.play().catch(() => {});
+              }, 300);
+            }
           }
         };
         playAudio();
       }
     }
-
-    // Cleanup function
-    return () => {
-      if (!activeCall && remoteStream) {
-        remoteStream.getTracks().forEach(track => track.stop());
-      }
-    };
-  }, [remoteStream, activeCall]);
+  }, [remoteStream, activeCall, callState]);
 
   // Start call timer with server-synchronized start time
   // CRITICAL: This function MUST be called with server's startTime to ensure both sides are synchronized
@@ -1781,35 +1796,47 @@ export const useCall = () => {
     }
   };
 
+  // Helper to check if an existing MediaStream has live tracks matching the requested callType
+  const hasLiveTracksForCallType = (stream, callType) => {
+    if (!stream) return false;
+    const hasLiveAudio = stream.getAudioTracks().some(t => t.readyState === 'live');
+    if (callType === 'video') {
+      const hasLiveVideo = stream.getVideoTracks().some(t => t.readyState === 'live');
+      return hasLiveAudio && hasLiveVideo;
+    }
+    return hasLiveAudio;
+  };
+
   // Start waiting for receiver after navigating to the call room (caller side)
-  const startLinkCallWaiting = async (callId, linkToken, callType, appointmentId, receiverId) => {
+  const startLinkCallWaiting = async (callId, linkToken, callType, appointmentId, receiverId, metadata = {}) => {
     try {
-      // Request fullscreen for video calls
-      if (callType === 'video') {
-        try {
-          const docEl = document.documentElement;
-          if (docEl.requestFullscreen) {
-            docEl.requestFullscreen().catch(err => console.warn('Fullscreen request failed:', err));
-          } else if (docEl.webkitRequestFullscreen) {
-            docEl.webkitRequestFullscreen();
-          }
-        } catch (err) {
-          console.warn('Failed to enter fullscreen:', err);
+      // Avoid duplicate waiting setup / duplicate socket listeners for the same call
+      if (activeCallRef.current?.callId === callId && (callStateRef.current === 'link-waiting' || callStateRef.current === 'active')) {
+        if (callStateRef.current === 'link-waiting') {
+          socket.emit('call-link-waiting', { callId, linkToken });
         }
+        return;
       }
+
+      // Always clear any prior link listeners & stale buffered signaling before registering new ones
+      detachLinkListeners();
+      pendingOfferRef.current = null;
+      pendingCandidatesRef.current = [];
 
       // Enumerate cameras for video calls
       if (callType === 'video') {
         await enumerateCameras();
       }
 
-      // Get user media
-      const constraints = {
-        audio: true,
-        video: callType === 'video' ? (currentCameraId ? { deviceId: { exact: currentCameraId } } : true) : false
-      };
-
-      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      // Reuse existing live stream if already acquired for this callType
+      let stream = localStreamRef.current;
+      if (!hasLiveTracksForCallType(stream, callType)) {
+        const constraints = {
+          audio: true,
+          video: callType === 'video' ? (currentCameraId ? { deviceId: { exact: currentCameraId } } : true) : false
+        };
+        stream = await navigator.mediaDevices.getUserMedia(constraints);
+      }
 
       // Apply current pre-call mute / video off preferences
       if (isMuted) {
@@ -1825,18 +1852,42 @@ export const useCall = () => {
         localVideoRef.current.srcObject = stream;
       }
 
-      setActiveCall({ callId, appointmentId, receiverId, callType, callMode: 'link', linkToken });
+      const activeMeta = {
+        callId,
+        appointmentId,
+        receiverId,
+        callType,
+        callMode: 'link',
+        linkToken,
+        callerId: metadata.callerId || undefined,
+        callerName: metadata.callerName || undefined,
+        receiverName: metadata.receiverName || undefined
+      };
+      activeCallRef.current = activeMeta;
+      callStateRef.current = 'link-waiting';
+      setActiveCall(activeMeta);
       setCallState('link-waiting');
 
-      // Emit to server to register in the call room
-      socket.emit('call-link-waiting', { callId, linkToken });
-
-      // Listen for the receiver to join
+      // Listen for the receiver to join BEFORE emitting waiting so we never miss the event
       const handleLinkJoined = async (data) => {
         if (data.callId !== callId) return;
-        socket.off('call-link-joined', handleLinkJoined);
+
+        // Immediately detach both link listeners so duplicate events can never spawn a second peer
+        detachLinkListeners();
+
+        // Guard against already-active peer for this callId
+        if (peerRef.current && !peerRef.current.destroyed && activeCallRef.current?.callId === callId && callStateRef.current === 'active') {
+          console.log('[Link Call] Peer already active for this call, ignoring duplicate call-link-joined');
+          return;
+        }
 
         console.log('[Link Call] Receiver joined, starting WebRTC as initiator');
+
+        // Clear any leftover peer before creating the new initiator peer
+        if (peerRef.current) {
+          try { peerRef.current.destroy(); } catch (_) {}
+          peerRef.current = null;
+        }
 
         // Start timer from server-provided startTime
         if (data.startTime) {
@@ -1845,10 +1896,17 @@ export const useCall = () => {
 
         // Create peer connection as initiator
         const iceServers = await fetchIceServers();
+
+        // If user left or call ended while fetching ICE servers, abort cleanly
+        if (activeCallRef.current?.callId !== callId || isEndingCallRef.current) {
+          return;
+        }
+
+        const activeStream = localStreamRef.current || stream;
         const peer = new SimplePeer({
           initiator: true,
           trickle: true,
-          stream: stream,
+          stream: activeStream,
           config: { iceServers }
         });
 
@@ -1877,10 +1935,15 @@ export const useCall = () => {
         });
 
         peer.on('error', (err) => {
-          if (isEndingCallRef.current || (err.message && (err.message.includes('Abort') || err.message.includes('Close called')))) {
+          const msg = err?.message || '';
+          if (isEndingCallRef.current || msg.includes('Abort') || msg.includes('Close called')) {
             return;
           }
-          console.error('Peer connection error:', err);
+          if (err?.name === 'InvalidStateError' || msg.includes('wrong state')) {
+            console.warn('[Link Call] Non-fatal signaling state warning (initiator):', msg);
+            return;
+          }
+          console.error('[Link Call] Fatal peer connection error (initiator):', err);
           toast.error('Connection error occurred');
           endCall();
         });
@@ -1888,23 +1951,43 @@ export const useCall = () => {
         peerRef.current = peer;
         setupPeerConnectionMonitoring(peer);
 
+        // Flush any buffered ICE candidates for this call
+        if (pendingCandidatesRef.current.length > 0) {
+          const remaining = [];
+          pendingCandidatesRef.current.forEach((item) => {
+            if (item.callId === callId) {
+              try { peer.signal(item.candidate); } catch (_) {}
+            } else {
+              remaining.push(item);
+            }
+          });
+          pendingCandidatesRef.current = remaining;
+        }
+
+        callStateRef.current = 'active';
         setCallState('active');
       };
-
-      socket.on('call-link-joined', handleLinkJoined);
 
       // Listen for link expiry
       const handleLinkExpired = (data) => {
         if (data.callId !== callId) return;
-        socket.off('call-link-expired', handleLinkExpired);
-        socket.off('call-link-joined', handleLinkJoined);
+        detachLinkListeners();
         toast.error('Call link has expired');
         endCall();
       };
+
+      linkJoinedHandlerRef.current = handleLinkJoined;
+      linkExpiredHandlerRef.current = handleLinkExpired;
+      socket.on('call-link-joined', handleLinkJoined);
       socket.on('call-link-expired', handleLinkExpired);
+
+      // Emit to server to register in the call room
+      socket.emit('call-link-waiting', { callId, linkToken });
 
     } catch (error) {
       console.error('Error starting link call waiting:', error);
+      detachLinkListeners();
+      callStateRef.current = null;
       setCallState(null);
       if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
         error.isPermissionDenied = true;
@@ -1916,34 +1999,33 @@ export const useCall = () => {
   };
 
   // Join a call via link token (receiver side)
-  const joinCallViaLink = async (callId, linkToken, callType, appointmentId, callerId) => {
+  const joinCallViaLink = async (callId, linkToken, callType, appointmentId, callerId, metadata = {}) => {
     try {
-      // Request fullscreen for video calls
-      if (callType === 'video') {
-        try {
-          const docEl = document.documentElement;
-          if (docEl.requestFullscreen) {
-            docEl.requestFullscreen().catch(err => console.warn('Fullscreen request failed:', err));
-          } else if (docEl.webkitRequestFullscreen) {
-            docEl.webkitRequestFullscreen();
-          }
-        } catch (err) {
-          console.warn('Failed to enter fullscreen:', err);
-        }
+      // Avoid duplicate join setup for the same call
+      if (activeCallRef.current?.callId === callId && (callStateRef.current === 'link-joining' || callStateRef.current === 'active')) {
+        return;
       }
+
+      // Clear any stale link listeners & buffered signaling
+      detachLinkListeners();
+      pendingOfferRef.current = null;
+      pendingCandidatesRef.current = [];
 
       // Enumerate cameras for video calls
       if (callType === 'video') {
         await enumerateCameras();
       }
 
-      // Get user media
-      const constraints = {
-        audio: true,
-        video: callType === 'video' ? (currentCameraId ? { deviceId: { exact: currentCameraId } } : true) : false
-      };
-
-      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      // Reuse existing live preview stream from CallRoom if it matches callType
+      // (avoids reopening webcam hardware & racing with CallRoom preview cleanup)
+      let stream = localStreamRef.current;
+      if (!hasLiveTracksForCallType(stream, callType)) {
+        const constraints = {
+          audio: true,
+          video: callType === 'video' ? (currentCameraId ? { deviceId: { exact: currentCameraId } } : true) : false
+        };
+        stream = await navigator.mediaDevices.getUserMedia(constraints);
+      }
 
       // Apply current pre-call mute / video off preferences
       if (isMuted) {
@@ -1959,18 +2041,39 @@ export const useCall = () => {
         localVideoRef.current.srcObject = stream;
       }
 
-      setActiveCall({ callId, appointmentId, receiverId: callerId, callType, callMode: 'link', linkToken });
+      const activeMeta = {
+        callId,
+        appointmentId,
+        receiverId: callerId,
+        callType,
+        callMode: 'link',
+        linkToken,
+        callerId,
+        callerName: metadata.callerName || undefined,
+        receiverName: metadata.receiverName || undefined
+      };
+      activeCallRef.current = activeMeta;
+      callStateRef.current = 'link-joining';
+      setActiveCall(activeMeta);
       setCallState('link-joining');
 
-      // Emit join to server
-      socket.emit('call-join-via-link', { callId, linkToken });
-
-      // Listen for join acknowledgment
+      // Listen for join acknowledgment BEFORE emitting join
       const handleJoinAck = async (data) => {
         if (data.callId !== callId) return;
-        socket.off('call-link-join-ack', handleJoinAck);
+        detachLinkListeners();
+
+        // Guard against already-active peer for this callId
+        if (peerRef.current && !peerRef.current.destroyed && activeCallRef.current?.callId === callId && callStateRef.current === 'active') {
+          console.log('[Link Call] Peer already active for this call, ignoring duplicate call-link-join-ack');
+          return;
+        }
 
         console.log('[Link Call] Join acknowledged, waiting for WebRTC offer');
+
+        if (peerRef.current) {
+          try { peerRef.current.destroy(); } catch (_) {}
+          peerRef.current = null;
+        }
 
         // Start timer from server-provided startTime
         if (data.startTime) {
@@ -1979,10 +2082,17 @@ export const useCall = () => {
 
         // Create peer connection as non-initiator
         const iceServers = await fetchIceServers();
+
+        // If user left or call ended while fetching ICE servers, abort cleanly
+        if (activeCallRef.current?.callId !== callId || isEndingCallRef.current) {
+          return;
+        }
+
+        const activeStream = localStreamRef.current || stream;
         const peer = new SimplePeer({
           initiator: false,
           trickle: true,
-          stream: stream,
+          stream: activeStream,
           config: { iceServers }
         });
 
@@ -2011,30 +2121,57 @@ export const useCall = () => {
         });
 
         peer.on('error', (err) => {
-          if (isEndingCallRef.current || (err.message && (err.message.includes('Abort') || err.message.includes('Close called')))) {
+          const msg = err?.message || '';
+          if (isEndingCallRef.current || msg.includes('Abort') || msg.includes('Close called')) {
             return;
           }
-          console.error('Peer connection error:', err);
+          if (err?.name === 'InvalidStateError' || msg.includes('wrong state')) {
+            console.warn('[Link Call] Non-fatal signaling state warning (joiner):', msg);
+            return;
+          }
+          console.error('[Link Call] Fatal peer connection error (joiner):', err);
           toast.error('Connection error occurred');
           endCall();
         });
 
-        // If we already have a pending offer, signal it now
+        // If we already have a pending offer, signal it now BEFORE flushing ICE candidates
         if (pendingOfferRef.current && pendingOfferRef.current.callId === callId) {
-          peer.signal(pendingOfferRef.current.offer);
+          try { peer.signal(pendingOfferRef.current.offer); } catch (e) {
+            console.warn('[Link Call] Error signaling pending offer:', e?.message || e);
+          }
           pendingOfferRef.current = null;
+        }
+
+        // Flush any buffered ICE candidates that arrived before peer creation
+        if (pendingCandidatesRef.current.length > 0) {
+          const remaining = [];
+          pendingCandidatesRef.current.forEach((item) => {
+            if (item.callId === callId) {
+              try { peer.signal(item.candidate); } catch (_) {}
+            } else {
+              remaining.push(item);
+            }
+          });
+          pendingCandidatesRef.current = remaining;
         }
 
         peerRef.current = peer;
         setupPeerConnectionMonitoring(peer);
 
+        callStateRef.current = 'active';
         setCallState('active');
       };
 
+      linkJoinAckHandlerRef.current = handleJoinAck;
       socket.on('call-link-join-ack', handleJoinAck);
+
+      // Emit join to server
+      socket.emit('call-join-via-link', { callId, linkToken });
 
     } catch (error) {
       console.error('Error joining call via link:', error);
+      detachLinkListeners();
+      callStateRef.current = null;
       setCallState(null);
       if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
         error.isPermissionDenied = true;
@@ -2279,10 +2416,11 @@ export const useCall = () => {
       setIsSyncingSummary(true); // Need to wait for API response or socket broadcast
     }
 
-    // Notify backend if call was active (not just ringing)
+    // Notify backend if call was active (not just ringing) and we didn't already receive
+    // the authoritative server end event (finalDuration !== null means the other party/server ended it).
     const wasActive = currentActiveCall?.callId && currentCallState === 'active';
 
-    if (wasActive) {
+    if (wasActive && finalDuration === null) {
       try {
         const response = await authenticatedFetch(`${API_BASE_URL}/api/calls/end`, {
           method: 'POST',
@@ -2317,6 +2455,9 @@ export const useCall = () => {
         }
         toast.info('Call ended.');
       }
+    } else if (wasActive && finalDuration !== null) {
+      // Server already ended the call and sent authoritative duration
+      setIsSyncingSummary(false);
     } else if (currentActiveCall?.callId || incomingCallRef.current?.callId) {
       // Play end call sound even if call wasn't active yet (ringing/incoming state)
       if (!wasEndingCall) {
@@ -2734,22 +2875,28 @@ export const useCall = () => {
   const toggleFullscreen = () => {
     if (!containerRef.current) return;
 
-    if (!isFullscreen) {
-      if (containerRef.current.requestFullscreen) {
-        containerRef.current.requestFullscreen();
-      } else if (containerRef.current.webkitRequestFullscreen) {
-        containerRef.current.webkitRequestFullscreen();
-      } else if (containerRef.current.msRequestFullscreen) {
-        containerRef.current.msRequestFullscreen();
+    try {
+      if (!isFullscreen) {
+        if (containerRef.current.requestFullscreen) {
+          const p = containerRef.current.requestFullscreen();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } else if (containerRef.current.webkitRequestFullscreen) {
+          containerRef.current.webkitRequestFullscreen();
+        } else if (containerRef.current.msRequestFullscreen) {
+          containerRef.current.msRequestFullscreen();
+        }
+      } else {
+        if (document.exitFullscreen) {
+          const p = document.exitFullscreen();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } else if (document.webkitExitFullscreen) {
+          document.webkitExitFullscreen();
+        } else if (document.msExitFullscreen) {
+          document.msExitFullscreen();
+        }
       }
-    } else {
-      if (document.exitFullscreen) {
-        document.exitFullscreen();
-      } else if (document.webkitExitFullscreen) {
-        document.webkitExitFullscreen();
-      } else if (document.msExitFullscreen) {
-        document.msExitFullscreen();
-      }
+    } catch (_) {
+      // Ignore fullscreen permission errors cleanly
     }
   };
 

@@ -135,16 +135,6 @@ const ActiveCallModal = ({
 
   useEffect(() => {
     setIsVisible(true);
-
-    // Automatically launch fullscreen for video calls on accept/mount
-    if (callType === 'video' && !isFullscreen) {
-      // 1 second delay to ensure the click interaction (accept) is still within the browser's 
-      // temporal window for fullscreen authorization. 
-      const fsTimeout = setTimeout(() => {
-        onToggleFullscreen?.();
-      }, 1000);
-      return () => clearTimeout(fsTimeout);
-    }
   }, []);
 
   // Update streams ref when they change
@@ -354,58 +344,37 @@ const ActiveCallModal = ({
     e.stopPropagation();
   };
 
-  // Maintain video streams when views are swapped
+  // Reliably attach local stream whenever the local <video> element mounts, swaps, or toggles
   useEffect(() => {
     if (callType !== 'video') return;
+    const localStreamObj = localStream || streamsRef.current.local;
+    const el = localVideoRef.current;
+    if (!el || !localStreamObj) return;
 
-    // Get streams from ref (persistent across re-renders) or from props
-    const localStreamObj = streamsRef.current.local || localStream;
-    const remoteStreamObj = streamsRef.current.remote || remoteStream;
-
-    if (!localStreamObj || !remoteStreamObj) {
-      return;
+    if (el.srcObject !== localStreamObj) {
+      el.srcObject = localStreamObj;
     }
+    el.muted = true;
+    el.play().catch(err => {
+      if (err?.name !== 'AbortError') console.error('Error playing local video:', err);
+    });
+  }, [callState, callType, localStream, localVideoRef, videoSwapped, isScreenSharing, remoteIsScreenSharing, isVideoEnabled]);
 
-    // Small delay to ensure React has updated the DOM with new video elements
-    const timeoutId = setTimeout(() => {
-      // Re-attach streams to the new video elements after swap
-      if (videoSwapped) {
-        // Local is in large view, remote is in small view
-        if (localVideoRef.current && localStreamObj) {
-          if (localVideoRef.current.srcObject !== localStreamObj) {
-            localVideoRef.current.srcObject = localStreamObj;
-            localVideoRef.current.muted = true;
-          }
-          localVideoRef.current.play().catch(err => { if (err.name !== 'AbortError') console.error('Error playing local video after swap:', err); });
-        }
-        if (remoteVideoRef.current && remoteStreamObj) {
-          if (remoteVideoRef.current.srcObject !== remoteStreamObj) {
-            remoteVideoRef.current.srcObject = remoteStreamObj;
-            remoteVideoRef.current.muted = isRemoteAudioLocallyMuted;
-          }
-          remoteVideoRef.current.play().catch(err => { if (err.name !== 'AbortError') console.error('Error playing remote video after swap:', err); });
-        }
-      } else {
-        // Remote is in large view, local is in small view (default)
-        if (remoteVideoRef.current && remoteStreamObj) {
-          if (remoteVideoRef.current.srcObject !== remoteStreamObj) {
-            remoteVideoRef.current.srcObject = remoteStreamObj;
-            remoteVideoRef.current.muted = isRemoteAudioLocallyMuted;
-          }
-          remoteVideoRef.current.play().catch(err => { if (err.name !== 'AbortError') console.error('Error playing remote video after swap:', err); });
-        }
-        if (localVideoRef.current && localStreamObj) {
-          if (localVideoRef.current.srcObject !== localStreamObj) {
-            localVideoRef.current.srcObject = localStreamObj;
-            localVideoRef.current.muted = true;
-          }
-          localVideoRef.current.play().catch(err => { if (err.name !== 'AbortError') console.error('Error playing local video after swap:', err); });
-        }
-      }
-    }, 100); // Slightly longer delay to ensure DOM is ready
+  // Reliably attach remote stream whenever the remote <video> element mounts, swaps, or updates
+  useEffect(() => {
+    if (callType !== 'video') return;
+    const remoteStreamObj = remoteStream || streamsRef.current.remote;
+    const el = remoteVideoRef.current;
+    if (!el || !remoteStreamObj) return;
 
-    return () => clearTimeout(timeoutId);
-  }, [videoSwapped, callType, localStream, remoteStream, localVideoRef, remoteVideoRef, isScreenSharing, remoteIsScreenSharing]);
+    if (el.srcObject !== remoteStreamObj) {
+      el.srcObject = remoteStreamObj;
+    }
+    el.muted = isRemoteAudioLocallyMuted;
+    el.play().catch(err => {
+      if (err?.name !== 'AbortError') console.error('Error playing remote video:', err);
+    });
+  }, [callState, callType, remoteStream, remoteVideoRef, videoSwapped, isScreenSharing, remoteIsScreenSharing, remoteVideoEnabled, isRemoteAudioLocallyMuted]);
 
   // Show controls on mouse movement and auto-hide after 3 seconds of inactivity
   useEffect(() => {
@@ -686,7 +655,6 @@ const ActiveCallModal = ({
                     <video
                       key="screenshare-large-local"
                       ref={screenShareVideoRef}
-                      srcObject={screenShareStream}
                       autoPlay
                       playsInline
                       muted
@@ -1172,50 +1140,50 @@ const ActiveCallModal = ({
 
       {/* Call Summary Overlay - Shows when callState is 'ended' */}
       {callState === 'ended' && (
-        <div className="absolute inset-0 bg-gray-900 bg-opacity-95 z-[60] flex items-center justify-center animate-[fadeIn_0.4s_ease-out]">
-          <div className="bg-white rounded-3xl p-8 max-w-md w-full mx-4 shadow-2xl transform animate-[popIn_0.5s_ease-out] relative">
-            <div className="text-center mb-8">
-              <div className="w-20 h-20 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto mb-4 animate-[popIn_0.6s_ease-out_delay-100ms]">
-                <FaCheckCircle className="text-4xl" />
+        <div className="absolute inset-0 bg-gray-900 bg-opacity-95 z-[60] flex items-center justify-center p-3 sm:p-6 overflow-y-auto animate-[fadeIn_0.4s_ease-out]">
+          <div className="bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-8 max-w-md w-full my-auto shadow-2xl transform animate-[popIn_0.5s_ease-out] relative">
+            <div className="text-center mb-5 sm:mb-8">
+              <div className="w-16 h-16 sm:w-20 sm:h-20 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto mb-3 sm:mb-4 animate-[popIn_0.6s_ease-out_delay-100ms]">
+                <FaCheckCircle className="text-3xl sm:text-4xl" />
               </div>
-              <h2 className="text-2xl font-bold text-gray-900">Call Session Summary</h2>
-              <p className="text-gray-500">Your conversation has concluded</p>
+              <h2 className="text-xl sm:text-2xl font-bold text-gray-900 break-words">Call Session Summary</h2>
+              <p className="text-sm sm:text-base text-gray-500">Your conversation has concluded</p>
             </div>
 
-            <div className="space-y-4 mb-8">
-              <div className="flex items-center justify-between gap-3 p-4 bg-gray-50 rounded-2xl border border-gray-100">
-                <div className="flex items-center gap-3 flex-shrink-0">
+            <div className="space-y-3 sm:space-y-4 mb-6 sm:mb-8">
+              <div className="flex items-center justify-between flex-wrap gap-2 p-3 sm:p-4 bg-gray-50 rounded-xl sm:rounded-2xl border border-gray-100">
+                <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
                   <div className="p-2 bg-blue-100 text-blue-600 rounded-lg">
                     {callType === 'video' ? <FaVideo /> : <FaPhone />}
                   </div>
-                  <span className="text-gray-600 font-medium">Call Type</span>
+                  <span className="text-sm sm:text-base text-gray-600 font-medium">Call Type</span>
                 </div>
-                <span className="text-gray-900 font-bold capitalize text-right flex-shrink-0">{callType}</span>
+                <span className="text-sm sm:text-base text-gray-900 font-bold capitalize text-right">{callType}</span>
               </div>
 
-              <div className="flex items-center justify-between gap-3 p-4 bg-gray-50 rounded-2xl border border-gray-100">
-                <div className="flex items-center gap-3 flex-shrink-0">
+              <div className="flex items-center justify-between flex-wrap gap-2 p-3 sm:p-4 bg-gray-50 rounded-xl sm:rounded-2xl border border-gray-100">
+                <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
                   <div className="p-2 bg-purple-100 text-purple-600 rounded-lg">
                     <FaUser />
                   </div>
-                  <span className="text-gray-600 font-medium">Participant</span>
+                  <span className="text-sm sm:text-base text-gray-600 font-medium">Participant</span>
                 </div>
                 <span 
-                  className="text-gray-900 font-bold text-right truncate min-w-0 flex-1 ml-2" 
+                  className="text-sm sm:text-base text-gray-900 font-bold text-right truncate max-w-full min-w-0 flex-1" 
                   title={otherPartyName || 'Other Person'}
                 >
                   {otherPartyName || 'Other Person'}
                 </span>
               </div>
 
-              <div className="flex items-center justify-between gap-3 p-4 bg-gray-50 rounded-2xl border border-gray-100">
-                <div className="flex items-center gap-3 flex-shrink-0">
+              <div className="flex items-center justify-between flex-wrap gap-2 p-3 sm:p-4 bg-gray-50 rounded-xl sm:rounded-2xl border border-gray-100">
+                <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
                   <div className="p-2 bg-yellow-100 text-yellow-600 rounded-lg">
                     <FaClock />
                   </div>
-                  <span className="text-gray-600 font-medium">Duration</span>
+                  <span className="text-sm sm:text-base text-gray-600 font-medium">Duration</span>
                 </div>
-                <span className="text-gray-900 font-bold text-right flex-shrink-0">
+                <span className="text-sm sm:text-base text-gray-900 font-bold text-right">
                   {isSyncingSummary ? (
                     <span className="flex items-center gap-2 text-blue-600 animate-pulse">
                       <FaSync className="animate-spin text-xs" />
@@ -1233,7 +1201,7 @@ const ActiveCallModal = ({
                 if (!isSyncingSummary) onEndCall();
               }}
               disabled={isSyncingSummary}
-              className={`w-full font-bold py-4 rounded-2xl transition-all active:scale-95 shadow-lg ${isSyncingSummary
+              className={`w-full font-bold py-3 sm:py-4 rounded-xl sm:rounded-2xl text-sm sm:text-base transition-all active:scale-95 shadow-lg ${isSyncingSummary
                   ? 'bg-gray-400 cursor-not-allowed text-gray-200'
                   : 'bg-blue-600 hover:bg-blue-700 text-white shadow-blue-200'
                 }`}

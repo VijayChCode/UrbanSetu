@@ -49,8 +49,18 @@ export default function CallRoom() {
   const [linkExpired, setLinkExpired] = useState(false);
   const [multiDeviceError, setMultiDeviceError] = useState(null);
   const localVideoRef = useRef(null);
+  const localStreamRef = useRef(null);
+  const callStateRef = useRef(null);
   const prevCallStateRef = useRef(null);
   const linkCountdownRef = useRef(null);
+
+  useEffect(() => {
+    localStreamRef.current = localStream;
+  }, [localStream]);
+
+  useEffect(() => {
+    callStateRef.current = callState;
+  }, [callState]);
 
   // Dynamic page title
   const isVideoCall = (callData?.callType || routeCallType) === 'video';
@@ -220,6 +230,9 @@ export default function CallRoom() {
     // Handle host leaving / call cancelled while joiner is in CallRoom
     const handleCallCancelled = (data) => {
       if (data?.callId === callData?.callId) {
+        if (callStateRef.current === 'active') {
+          return;
+        }
         console.log('[CallRoom] Call cancelled by host:', data);
         setCallerInRoom(false);
         toast.info('The host has left the call room.');
@@ -267,17 +280,24 @@ export default function CallRoom() {
 
         if (response.ok && data.valid) {
           setCallData(data);
-          // If the user is the caller, always (re-)start waiting & acquire media
-          // Only skip if we're already in an active WebRTC call for THIS callId
-          const isAlreadyActiveForThisCall = callState === 'active' && activeCall?.callId === data.callId;
-          if (data.isCaller && !isAlreadyActiveForThisCall) {
+          // If the user is the caller, (re-)start waiting & acquire media
+          // Skip if we're already waiting or in an active WebRTC call for THIS callId
+          const isAlreadyInThisCall =
+            activeCall?.callId === data.callId &&
+            (callState === 'active' || callState === 'link-waiting');
+          if (data.isCaller && !isAlreadyInThisCall) {
             try {
               await startLinkCallWaiting(
                 data.callId,
                 token,
                 data.callType,
                 data.appointmentId,
-                data.receiverId
+                data.receiverId,
+                {
+                  callerId: data.callerId,
+                  callerName: data.callerName,
+                  receiverName: data.receiverName
+                }
               );
             } catch (err) {
               console.error('Failed to start waiting stream:', err);
@@ -389,17 +409,18 @@ export default function CallRoom() {
     };
   }, [callState]);
 
-  // Ensure media tracks are stopped when navigating away or unmounting CallRoom
+  // Ensure media tracks are stopped when actually unmounting CallRoom outside an active call
+  // (Uses refs + [] deps so changing localStream never kills an active call's tracks.)
   useEffect(() => {
     return () => {
-      if (localStream) {
-        localStream.getTracks().forEach(track => {
+      if (callStateRef.current !== 'active' && localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach(track => {
           track.stop();
           track.enabled = false;
         });
       }
     };
-  }, [localStream]);
+  }, []);
 
   const checkAndRetryMedia = async () => {
     if (!callData) return;
@@ -458,7 +479,12 @@ export default function CallRoom() {
               token,
               callData.callType,
               callData.appointmentId,
-              callData.receiverId
+              callData.receiverId,
+              {
+                callerId: callData.callerId,
+                callerName: callData.callerName,
+                receiverName: callData.receiverName
+              }
             );
           } catch (e) {
             console.warn('[CallRoom] Failed to start waiting after permission grant:', e);
@@ -492,7 +518,12 @@ export default function CallRoom() {
         token,
         callData.callType,
         callData.appointmentId,
-        callData.callerId
+        callData.callerId,
+        {
+          callerId: callData.callerId,
+          callerName: callData.callerName,
+          receiverName: callData.receiverName
+        }
       );
       setJoining(false);
     } catch (err) {

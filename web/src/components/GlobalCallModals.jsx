@@ -6,7 +6,7 @@ import ActiveCallModal from './ActiveCallModal';
 import OngoingCallBar from './OngoingCallBar';
 import IncomingCallBubble from './IncomingCallBubble';
 import MicLevelBar from './MicLevelBar';
-import axios from 'axios';
+import { authenticatedFetch } from '../utils/auth';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
@@ -84,12 +84,15 @@ const GlobalCallModals = () => {
         if (appointmentData?._id !== appointmentId) {
           setLoadingAppointment(true);
           try {
-            const response = await axios.get(
+            const response = await authenticatedFetch(
               `${API_BASE_URL}/api/bookings/${appointmentId}`,
-              { withCredentials: true }
+              { autoRedirect: false }
             );
-            if (response.data.success) {
-              setAppointmentData(response.data.booking);
+            if (response.ok) {
+              const data = await response.json();
+              if (data.success) {
+                setAppointmentData(data.booking);
+              }
             }
           } catch (error) {
             console.error('Error fetching appointment:', error);
