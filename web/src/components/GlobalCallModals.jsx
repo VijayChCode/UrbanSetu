@@ -42,6 +42,7 @@ const GlobalCallModals = () => {
     isSyncingSummary,
     isReconnecting,
     reconnectReason,
+    reconnectSecondsLeft,
     acceptCall,
     rejectCall,
     endCall,
@@ -203,6 +204,7 @@ const GlobalCallModals = () => {
           isSyncingSummary={isSyncingSummary}
           isReconnecting={isReconnecting}
           reconnectReason={reconnectReason}
+          reconnectSecondsLeft={reconnectSecondsLeft}
           localStream={localStream}
           remoteStream={remoteStream}
           localVideoRef={localVideoRef}
@@ -243,6 +245,7 @@ const GlobalCallModals = () => {
           onEndCall={endCall}
           isReconnecting={isReconnecting}
           reconnectReason={reconnectReason}
+          reconnectSecondsLeft={reconnectSecondsLeft}
         />
       )}
 

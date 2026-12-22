@@ -45,6 +45,7 @@ const ActiveCallModal = ({
   isSyncingSummary,
   isReconnecting,
   reconnectReason,
+  reconnectSecondsLeft,
   onMinimize
 }) => {
   const navigate = useNavigate();
@@ -94,8 +95,10 @@ const ActiveCallModal = ({
   const [hasRemoteVideoFrame, setHasRemoteVideoFrame] = useState(false);
   const [presentationAlert, setPresentationAlert] = useState(null); // State for "X is presenting" animation
 
-  // Check for SinkId support (audio output selection)
+  // Check for SinkId support (audio output selection) and desktop screen-share capability
   const supportsSetSinkId = typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
+  const isMobileBrowser = typeof navigator !== 'undefined' && /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+  const canScreenShare = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia && !isMobileBrowser;
 
   // Refs to track previous screen share states for transition detection
   const prevIsScreenSharing = useRef(false);
@@ -611,12 +614,15 @@ const ActiveCallModal = ({
         </div>
       )}
 
-      {/* Presentation Alert Overlay */}
+      {/* Presentation Alert Overlay — outer wrapper handles centering so popIn scale never shifts it off-center */}
       {presentationAlert && (
-        <div className="absolute top-1/4 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-50 animate-[popIn_0.5s_ease-out_forwards]">
-          <div className={`${presentationAlert.color} text-white px-8 py-4 rounded-2xl shadow-2xl flex items-center gap-3 border-2 border-white/20`}>
-            <FaDesktop className="text-2xl animate-pulse" />
-            <span className="text-xl font-bold">{presentationAlert.text}</span>
+        <div className="fixed inset-x-0 top-1/4 flex justify-center pointer-events-none z-[120] px-4">
+          <div
+            className={`${presentationAlert.color} text-white px-6 sm:px-8 py-3 sm:py-4 rounded-2xl shadow-2xl flex items-center gap-3 border-2 border-white/20 max-w-[90vw]`}
+            style={{ animation: 'popIn 0.35s ease-out forwards' }}
+          >
+            <FaDesktop className="text-xl sm:text-2xl animate-pulse flex-shrink-0" />
+            <span className="text-base sm:text-xl font-bold truncate">{presentationAlert.text}</span>
           </div>
         </div>
       )}
@@ -648,18 +654,20 @@ const ActiveCallModal = ({
       {/* Top Controls for Video Calls */}
       {callType === 'video' && (
         <div className="absolute top-4 left-4 z-30 flex items-center gap-2">
-          {/* Screen Share Button */}
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleScreenShare?.();
-            }}
-            className={`p-2 rounded-full transition-all duration-300 ${isScreenSharing ? 'bg-blue-500 hover:bg-blue-600' : 'bg-black bg-opacity-70 hover:bg-opacity-90'
-              } text-white`}
-            title={isScreenSharing ? 'Stop sharing screen' : 'Share screen'}
-          >
-            <FaDesktop className="text-lg" />
-          </button>
+          {/* Screen Share Button (hidden on mobile browsers where getDisplayMedia is unsupported) */}
+          {canScreenShare && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleScreenShare?.();
+              }}
+              className={`p-2 rounded-full transition-all duration-300 ${isScreenSharing ? 'bg-blue-500 hover:bg-blue-600' : 'bg-black bg-opacity-70 hover:bg-opacity-90'
+                } text-white`}
+              title={isScreenSharing ? 'Stop sharing screen' : 'Share screen'}
+            >
+              <FaDesktop className="text-lg" />
+            </button>
+          )}
 
           {/* Fullscreen Toggle */}
           <button
@@ -706,31 +714,37 @@ const ActiveCallModal = ({
           </div>
         )}
 
-        {/* Reconnecting Notification - Top Aligned */}
+        {/* Reconnecting Notification - Top Aligned with live countdown & quick End button */}
         {isReconnecting && (
-          <div className="absolute top-6 left-1/2 transform -translate-x-1/2 z-[110]" style={{ animation: 'slideDown 0.4s cubic-bezier(0.17, 0.67, 0.83, 0.67) forwards' }}>
-            <div className="bg-gray-900/90 backdrop-blur-xl border border-white/20 px-6 py-2.5 rounded-full shadow-[0_20px_50px_rgba(0,0,0,0.5)] flex items-center gap-4 min-w-[320px]">
+          <div className="fixed inset-x-0 top-16 sm:top-6 flex justify-center z-[110] px-3">
+            <div className="bg-slate-900/95 backdrop-blur-xl border border-amber-400/30 px-4 sm:px-5 py-2.5 rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.6)] flex items-center gap-3 max-w-md w-full sm:w-auto">
               <div className="relative flex items-center justify-center flex-shrink-0">
                  <UrbanSetuSpinner size="sm" />
-                 <FaWifi className="absolute text-blue-400 text-[10px] animate-pulse" />
+                 <FaWifi className="absolute text-amber-400 text-[10px] animate-pulse" />
               </div>
-              <div className="flex flex-col overflow-hidden">
+              <div className="flex flex-col min-w-0 flex-1">
                  <div className="flex items-center gap-2">
-                   <span className="text-white text-sm font-bold tracking-tight">Reconnecting...</span>
-                   <div className="flex gap-1">
-                     <div className="w-1 h-1 bg-blue-500 rounded-full animate-bounce [animation-delay:-0.3s]"></div>
-                     <div className="w-1 h-1 bg-blue-500 rounded-full animate-bounce [animation-delay:-0.15s]"></div>
-                     <div className="w-1 h-1 bg-blue-500 rounded-full animate-bounce"></div>
-                   </div>
+                   <span className="text-white text-xs sm:text-sm font-bold tracking-tight">Reconnecting...</span>
+                   {typeof reconnectSecondsLeft === 'number' && reconnectSecondsLeft > 0 && (
+                     <span className="text-[10px] font-semibold text-amber-300 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded-full tabular-nums">
+                       {reconnectSecondsLeft}s
+                     </span>
+                   )}
                  </div>
-                 <span className="text-gray-400 text-[11px] leading-tight truncate">
+                 <span className="text-slate-300 text-[11px] leading-tight truncate">
                     {reconnectReason === 'local-offline' 
-                      ? "Network issue detected. Restoring call..."
+                      ? "Network lost. Trying to restore..."
                       : reconnectReason === 'remote-disconnected'
                       ? `Waiting for ${otherPartyName || 'Participant'} to return...`
-                      : "Optimizing your connection..."}
+                      : "Restoring connection..."}
                  </span>
               </div>
+              <button
+                onClick={(e) => { e.stopPropagation(); onEndCall?.(); }}
+                className="flex-shrink-0 px-2.5 py-1.5 bg-red-600 hover:bg-red-500 text-white text-[11px] font-semibold rounded-lg transition-all active:scale-95"
+              >
+                End
+              </button>
             </div>
           </div>
         )}
@@ -881,11 +895,11 @@ const ActiveCallModal = ({
                     </div>
                   </div>
                 )}
-                {/* Remote video label - show name or fallback */}
-                <div className="absolute bottom-24 left-4 bg-black bg-opacity-70 rounded-full px-4 py-2 z-20 flex items-center gap-2">
-                  <p className="text-white text-sm font-medium">{otherPartyName || 'Caller'}</p>
+                {/* Remote video label - truncated cleanly on narrow viewports */}
+                <div className="absolute bottom-24 left-4 bg-black bg-opacity-70 rounded-full px-4 py-2 z-20 flex items-center gap-2 max-w-[calc(100%-13rem)]">
+                  <p className="text-white text-sm font-medium truncate" title={otherPartyName || 'Participant'}>{otherPartyName || 'Participant'}</p>
                   {isRemoteSpeaking && !remoteIsMuted && (
-                    <div className="bg-green-500 rounded-full p-1 animate-pulse">
+                    <div className="bg-green-500 rounded-full p-1 animate-pulse flex-shrink-0">
                       <FaVolumeUp className="text-white text-xs" />
                     </div>
                   )}
@@ -903,12 +917,12 @@ const ActiveCallModal = ({
             <div className="absolute top-4 right-4 bg-black bg-opacity-70 rounded-full px-4 py-2 z-20">
               <p className="text-white text-lg font-semibold">{formatDuration(callDuration)}</p>
             </div>
-            {/* Camera switch button in large view when "You" video is swapped to large view */}
+            {/* Camera switch button in large view when "You" video is swapped to large view (positioned cleanly below quality pill) */}
             {videoSwapped && availableCameras && availableCameras.length > 1 && (
-              <div className="absolute top-4 right-24 z-30">
+              <div className="absolute top-28 right-4 z-30">
                 <button
                   onClick={handleCameraToggle}
-                  className="bg-black bg-opacity-70 hover:bg-opacity-90 rounded-full p-2 text-white transition-all active:scale-90"
+                  className="bg-slate-900/80 hover:bg-slate-800 border border-white/20 backdrop-blur-md rounded-full p-2.5 text-white transition-all active:scale-90 shadow-lg"
                   title="Switch camera"
                 >
                   <FaSync className={`text-sm ${isSwitchingCamera ? 'animate-[rotateSync_0.6s_ease-in-out]' : ''}`} />
@@ -1027,10 +1041,10 @@ const ActiveCallModal = ({
                       <FaVideoSlash className="text-white text-xl" />
                     </div>
                   )}
-                  <div className="absolute bottom-2 left-2 bg-black bg-opacity-70 rounded-full px-3 py-1 flex items-center gap-1">
-                    <p className="text-white text-xs font-medium">{otherPartyName || 'Caller'}</p>
+                  <div className="absolute bottom-2 left-2 bg-black bg-opacity-70 rounded-full px-2.5 py-1 flex items-center gap-1 max-w-[calc(100%-1rem)]">
+                    <p className="text-white text-xs font-medium truncate" title={otherPartyName || 'Participant'}>{otherPartyName || 'Participant'}</p>
                     {isRemoteSpeaking && !remoteIsMuted && (
-                      <div className="bg-green-500 rounded-full p-0.5 animate-pulse">
+                      <div className="bg-green-500 rounded-full p-0.5 animate-pulse flex-shrink-0">
                         <FaVolumeUp className="text-white text-[8px]" />
                       </div>
                     )}
@@ -1088,10 +1102,10 @@ const ActiveCallModal = ({
                     <FaVideoSlash className="text-white text-xl" />
                   </div>
                 )}
-                <div className="absolute bottom-2 left-2 bg-black bg-opacity-70 rounded-full px-3 py-1 flex items-center gap-1">
-                  <p className="text-white text-xs font-medium">{otherPartyName || 'Caller'}</p>
+                <div className="absolute bottom-2 left-2 bg-black bg-opacity-70 rounded-full px-2.5 py-1 flex items-center gap-1 max-w-[calc(100%-1rem)]">
+                  <p className="text-white text-xs font-medium truncate" title={otherPartyName || 'Participant'}>{otherPartyName || 'Participant'}</p>
                   {isRemoteSpeaking && !remoteIsMuted && (
-                    <div className="bg-green-500 rounded-full p-0.5 animate-pulse">
+                    <div className="bg-green-500 rounded-full p-0.5 animate-pulse flex-shrink-0">
                       <FaVolumeUp className="text-white text-[8px]" />
                     </div>
                   )}
@@ -1127,16 +1141,17 @@ const ActiveCallModal = ({
                 </div>
               </>
             )}
-            {/* Camera switch button (only show on local video in small view) */}
-            {/* Camera switch button (only show on local video in small view) */}
-            {!videoSwapped && availableCameras && availableCameras.length > 1 && (
+            {/* Camera switch button (top-right of PiP whenever local camera is in the small window) */}
+            {!videoSwapped && !isScreenSharing && availableCameras && availableCameras.length > 1 && (
               <div className="absolute top-2 right-2 z-30">
                 <button
                   onClick={handleCameraToggle}
-                  className="bg-black bg-opacity-70 hover:bg-opacity-90 rounded-full p-2 text-white transition-all active:scale-90"
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onTouchStart={(e) => e.stopPropagation()}
+                  className="bg-slate-900/80 hover:bg-slate-800 border border-white/20 backdrop-blur-md rounded-full p-2 text-white transition-all active:scale-90 shadow-lg"
                   title="Switch camera"
                 >
-                  <FaSync className={`text-sm ${isSwitchingCamera ? 'animate-[rotateSync_0.6s_ease-in-out]' : ''}`} />
+                  <FaSync className={`text-xs ${isSwitchingCamera ? 'animate-[rotateSync_0.6s_ease-in-out]' : ''}`} />
                 </button>
               </div>
             )}
@@ -1144,9 +1159,17 @@ const ActiveCallModal = ({
         )}
       </div>
 
-      {/* Call Controls */}
+      {/* Tap-outside backdrop to dismiss audio device menu cleanly on mobile/desktop */}
+      {showAudioMenu && (
+        <div
+          className="fixed inset-0 z-[115] bg-black/20"
+          onClick={(e) => { e.stopPropagation(); setShowAudioMenu(false); }}
+        />
+      )}
+
+      {/* Call Controls — elevated z-index so speaker/mic dropdown ALWAYS floats above avatar, name & PiP */}
       <div
-        className={`bg-black/60 backdrop-blur-md p-4 sm:p-6 transition-opacity duration-300 ${callType === 'video' && !controlsVisible ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        className={`relative z-[120] bg-black/60 backdrop-blur-md p-4 sm:p-6 transition-opacity duration-300 ${callType === 'video' && !controlsVisible ? 'opacity-0 pointer-events-none' : 'opacity-100'
           }`}
         style={{ animation: 'slideIn 0.4s ease-out' }}
         onClick={(e) => e.stopPropagation()}
@@ -1182,7 +1205,7 @@ const ActiveCallModal = ({
 
             {/* Audio Device Menu Dropdown */}
             {showAudioMenu && (
-              <div className="fixed sm:absolute bottom-28 sm:bottom-full left-1/2 transform -translate-x-1/2 mb-2 bg-gray-900/95 backdrop-blur-xl rounded-2xl shadow-2xl w-[calc(100vw-2rem)] sm:min-w-[260px] sm:max-w-[320px] z-50 border border-white/10 max-h-[50vh] overflow-y-auto scrollbar-thin scrollbar-thumb-white/20 ring-1 ring-black/5">
+              <div className="fixed sm:absolute bottom-24 sm:bottom-full left-1/2 -translate-x-1/2 mb-2 bg-slate-900/98 backdrop-blur-xl rounded-2xl shadow-2xl w-[calc(100vw-2rem)] max-w-xs sm:min-w-[260px] sm:max-w-[320px] z-[130] border border-white/15 max-h-[55vh] overflow-y-auto scrollbar-thin scrollbar-thumb-white/20 ring-1 ring-black/20">
                 <div className="py-2">
                   {/* Microphones */}
                   {availableMicrophones && availableMicrophones.length > 1 && (

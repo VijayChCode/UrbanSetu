@@ -59,6 +59,7 @@ export const useCall = () => {
   const [isSyncingSummary, setIsSyncingSummary] = useState(false); // Waiting for authoritative duration
   const [isReconnecting, setIsReconnecting] = useState(false); // Internet drop/WebRTC disconnect
   const [reconnectReason, setReconnectReason] = useState(null); // 'local-offline' or 'remote-disconnected'
+  const [reconnectSecondsLeft, setReconnectSecondsLeft] = useState(null); // Live countdown before auto-end
   const [isMinimized, setIsMinimized] = useState(false); // Whether to show full modal or just the bar
 
   // Pre-call preferences (set before call is answered, applied when call connects)
@@ -82,6 +83,7 @@ export const useCall = () => {
   const ringtoneSoundRef = useRef(null); // Reference to ringtone sound audio element
   const isEndingCallRef = useRef(false); // Flag to prevent double end call sound
   const reconnectTimeoutRef = useRef(null); // Timer for internet dropout reconnection
+  const reconnectCountdownIntervalRef = useRef(null); // Per-second countdown UI updater
   const linkJoinedHandlerRef = useRef(null); // Track active call-link-joined listener to prevent leaks/duplicates
   const linkExpiredHandlerRef = useRef(null); // Track active call-link-expired listener
   const linkJoinAckHandlerRef = useRef(null); // Track active call-link-join-ack listener
@@ -118,7 +120,52 @@ export const useCall = () => {
     }
   }, []);
 
-  // Helper to reliably attach incoming WebRTC tracks into a fresh MediaStream reference
+  // Helper to clear any active reconnect countdown / auto-end timer
+  const clearReconnectCountdown = useCallback(() => {
+    if (reconnectTimeoutRef.current) {
+      clearTimeout(reconnectTimeoutRef.current);
+      reconnectTimeoutRef.current = null;
+    }
+    if (reconnectCountdownIntervalRef.current) {
+      clearInterval(reconnectCountdownIntervalRef.current);
+      reconnectCountdownIntervalRef.current = null;
+    }
+    setReconnectSecondsLeft(null);
+    setIsReconnecting(false);
+    setReconnectReason(null);
+  }, []);
+
+  // Helper to start a guaranteed reconnect countdown that ends the call on BOTH sides if unrecovered
+  const startReconnectCountdown = useCallback((seconds, reason) => {
+    if (!activeCallRef.current?.callId || callStateRef.current !== 'active') return;
+    setIsReconnecting(true);
+    setReconnectReason(reason);
+
+    // Don't reset an already running shorter/equal countdown for the same reason
+    if (reconnectTimeoutRef.current) return;
+
+    const deadline = Date.now() + seconds * 1000;
+    setReconnectSecondsLeft(seconds);
+
+    reconnectCountdownIntervalRef.current = setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setReconnectSecondsLeft(remaining);
+    }, 1000);
+
+    reconnectTimeoutRef.current = setTimeout(() => {
+      if (reconnectCountdownIntervalRef.current) {
+        clearInterval(reconnectCountdownIntervalRef.current);
+        reconnectCountdownIntervalRef.current = null;
+      }
+      reconnectTimeoutRef.current = null;
+      if (activeCallRef.current?.callId && callStateRef.current === 'active') {
+        const failedCallId = activeCallRef.current.callId;
+        toast.error('Connection could not be restored. Call ended.');
+        try { socket.emit('call-end', { callId: failedCallId }); } catch (_) {}
+        endCall();
+      }
+    }, seconds * 1000);
+  }, []);
   // so <video> renders even if event.streams is empty or audio/video tracks arrive separately.
   const handleIncomingRemoteTrack = useCallback((event) => {
     const incomingStream = event?.streams && event.streams[0];
@@ -179,11 +226,16 @@ export const useCall = () => {
     callingSoundRef.current = null;
     ringtoneSoundRef.current = null;
 
-    // 2. Reset reconnection state
+    // 2. Reset reconnection state & countdown
     setIsReconnecting(false);
+    setReconnectSecondsLeft(null);
     if (reconnectTimeoutRef.current) {
       clearTimeout(reconnectTimeoutRef.current);
       reconnectTimeoutRef.current = null;
+    }
+    if (reconnectCountdownIntervalRef.current) {
+      clearInterval(reconnectCountdownIntervalRef.current);
+      reconnectCountdownIntervalRef.current = null;
     }
 
     // 3. Stop media streams (use refs to avoid stale closures)
@@ -699,63 +751,22 @@ export const useCall = () => {
       console.log(`ICE Connection: ${pc.iceConnectionState}`);
       
       if (pc.iceConnectionState === 'disconnected') {
-        setIsReconnecting(true);
-        // Only set remote-disconnected if we are actually online
-        if (navigator.onLine) {
-          setReconnectReason('remote-disconnected');
-        } else {
-          setReconnectReason('local-offline');
-        }
-        
-        // Start a graceful recovery timer
-        if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
-        reconnectTimeoutRef.current = setTimeout(() => {
-          if ((pc.iceConnectionState === 'disconnected' || pc.iceConnectionState === 'failed') && activeCallRef.current) {
-            toast.error('Connection timeout. Call ended.');
-            endCall();
-          }
-        }, 45000);
+        startReconnectCountdown(30, navigator.onLine ? 'remote-disconnected' : 'local-offline');
       } else if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
-        setIsReconnecting(false);
-        setReconnectReason(null);
-        if (reconnectTimeoutRef.current) {
-          clearTimeout(reconnectTimeoutRef.current);
-          reconnectTimeoutRef.current = null;
-        }
+        clearReconnectCountdown();
       } else if (pc.iceConnectionState === 'failed') {
-        setIsReconnecting(true);
-        if (navigator.onLine) {
-          setReconnectReason('remote-disconnected');
-        } else {
-          setReconnectReason('local-offline');
-        }
-        
-        if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
-        reconnectTimeoutRef.current = setTimeout(() => {
-          if (pc.iceConnectionState === 'failed' && activeCallRef.current) {
-            toast.error('Call connection failed.');
-            endCall();
-          }
-        }, 30000);
+        startReconnectCountdown(20, navigator.onLine ? 'remote-disconnected' : 'local-offline');
       }
     };
 
     pc.onconnectionstatechange = () => {
       console.log(`Connection State: ${pc.connectionState}`);
       if (pc.connectionState === 'connected') {
-        setIsReconnecting(false);
-        setReconnectReason(null);
-        if (reconnectTimeoutRef.current) {
-          clearTimeout(reconnectTimeoutRef.current);
-          reconnectTimeoutRef.current = null;
-        }
+        clearReconnectCountdown();
+      } else if (pc.connectionState === 'disconnected') {
+        startReconnectCountdown(30, navigator.onLine ? 'remote-disconnected' : 'local-offline');
       } else if (pc.connectionState === 'failed') {
-        setIsReconnecting(true);
-        if (navigator.onLine) {
-          setReconnectReason('remote-disconnected');
-        } else {
-          setReconnectReason('local-offline');
-        }
+        startReconnectCountdown(20, navigator.onLine ? 'remote-disconnected' : 'local-offline');
       }
     };
   }, []);
@@ -1078,8 +1089,7 @@ export const useCall = () => {
     const handlePeerReconnecting = ({ callId, role }) => {
       if ((activeCallRef.current && activeCallRef.current.callId === callId) ||
         (incomingCallRef.current && incomingCallRef.current.callId === callId)) {
-        setIsReconnecting(true);
-        setReconnectReason('remote-disconnected');
+        startReconnectCountdown(35, 'remote-disconnected');
       }
     };
 
@@ -1543,21 +1553,22 @@ export const useCall = () => {
     }
   }, [currentCameraId]);
 
-  // Switch camera
+  // Switch camera (video-only request so mobile browsers never drop active audio!)
   const switchCamera = useCallback(async (deviceId) => {
     if (!localStream || !activeCall || activeCall.callType !== 'video') {
       return;
     }
 
     try {
-      // Get new stream with selected camera
       const newStream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: { deviceId: { exact: deviceId } }
+        video: { deviceId: { exact: deviceId } },
+        audio: false
       });
 
-      // Replace video track in peer connection
       const videoTrack = newStream.getVideoTracks()[0];
+      if (!videoTrack) throw new Error('No video track returned');
+      videoTrack.enabled = isVideoEnabled;
+
       const sender = peerRef.current?._pc?.getSenders()?.find(s =>
         s.track && s.track.kind === 'video'
       );
@@ -1566,15 +1577,13 @@ export const useCall = () => {
         await sender.replaceTrack(videoTrack);
       }
 
-      // Update local stream
       const oldVideoTrack = localStream.getVideoTracks()[0];
       if (oldVideoTrack) {
         oldVideoTrack.stop();
+        localStream.removeTrack(oldVideoTrack);
       }
-      localStream.removeTrack(oldVideoTrack);
       localStream.addTrack(videoTrack);
 
-      // Update video element
       if (localVideoRef.current) {
         localVideoRef.current.srcObject = localStream;
       }
@@ -1585,7 +1594,7 @@ export const useCall = () => {
       console.error('Error switching camera:', error);
       toast.error('Failed to switch camera');
     }
-  }, [localStream, activeCall]);
+  }, [localStream, activeCall, isVideoEnabled]);
 
   // Initialize call
   const initiateCall = async (appointmentId, receiverId, callType) => {
@@ -3116,12 +3125,16 @@ export const useCall = () => {
     };
   }, []);
 
-  // Enumerate audio devices when call becomes active
+  // Enumerate audio & video devices once permission has been granted and call is active
+  // (On mobile browsers, full camera list is only exposed AFTER getUserMedia permission!)
   useEffect(() => {
     if (callState === 'active' && localStream) {
       enumerateAudioDevices();
+      if (activeCall?.callType === 'video') {
+        enumerateCameras();
+      }
     }
-  }, [callState, localStream]);
+  }, [callState, localStream, activeCall?.callType]);
 
   return {
     callState,
@@ -3154,6 +3167,7 @@ export const useCall = () => {
     isSyncingSummary,
     isReconnecting,
     reconnectReason,
+    reconnectSecondsLeft,
     initiateCall,
     acceptCall,
     rejectCall,

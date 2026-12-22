@@ -553,9 +553,10 @@ export default function CallRoom() {
     }
   };
 
-  // Handle Join button click for the receiver
+  // Handle Join button click for the receiver — keep joining=true until callState transitions
+  // to 'active'/'ended'/null (handled by useEffect above) or an error occurs.
   const handleJoinCall = async () => {
-    if (!callData) return;
+    if (!callData || joining || callState === 'link-joining') return;
     setJoining(true);
     try {
       await joinCallViaLink(
@@ -570,7 +571,6 @@ export default function CallRoom() {
           receiverName: callData.receiverName
         }
       );
-      setJoining(false);
     } catch (err) {
       console.error('Failed to join call:', err);
       setJoining(false);
@@ -772,7 +772,10 @@ export default function CallRoom() {
               {otherPartyName?.[0]?.toUpperCase() || 'U'}
             </div>
 
-            <h2 className="text-lg sm:text-xl font-bold text-slate-100 mb-1">
+            <h2
+              className="text-lg sm:text-xl font-bold text-slate-100 mb-1 max-w-full truncate px-2"
+              title={`In call with ${otherPartyName || 'Participant'}`}
+            >
               In call with {otherPartyName || 'Participant'}
             </h2>
 
@@ -1046,16 +1049,16 @@ export default function CallRoom() {
 
               <button
                 onClick={handleJoinCall}
-                disabled={joining || isCallActive || !callerInRoom || linkExpired}
+                disabled={joining || callState === 'link-joining' || isCallActive || !callerInRoom || linkExpired}
                 className={`w-full py-3.5 sm:py-4 font-bold rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 sm:gap-3 text-base sm:text-lg active:scale-98 ${
                   !callerInRoom && !isCallActive || linkExpired
                     ? 'bg-slate-800 text-slate-400 border border-slate-700 cursor-not-allowed shadow-none'
-                    : 'bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white hover:shadow-teal-500/25'
+                    : 'bg-teal-600 hover:bg-teal-500 disabled:opacity-70 text-white hover:shadow-teal-500/25'
                 }`}
               >
-                {joining ? (
+                {joining || callState === 'link-joining' ? (
                   <>
-                    <UrbanSetuSpinner size="sm" isBright /> Connecting...
+                    <UrbanSetuSpinner size="sm" isBright /> Joining...
                   </>
                 ) : linkExpired ? (
                   <>

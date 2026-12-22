@@ -1382,15 +1382,20 @@ io.on('connection', (socket) => {
               console.error('Error ending call on reconnection timeout:', err);
             }
 
-            // Notify other party call has finally ended
+            // Notify other party and all rooms that call has finally ended
+            const payload = { callId, duration: Number.isFinite(duration) ? duration : 0, reason: 'reconnect-timeout' };
+            io.to(`user_${checkCall.callerId}`).emit('call-ended', payload);
+            io.to(`user_${checkCall.receiverId}`).emit('call-ended', payload);
+            io.to(`appointment_${checkCall.appointmentId}`).emit('call-ended', payload);
+            io.to(`call_${callId}`).emit('call-ended', payload);
             const currentOtherSocketId = role === 'caller' ? checkCall.receiverSocketId : checkCall.callerSocketId;
             if (currentOtherSocketId) {
-              io.to(currentOtherSocketId).emit('call-ended', { callId });
+              io.to(currentOtherSocketId).emit('call-ended', payload);
             }
 
             activeCalls.delete(callId);
           }
-        }, 60000); // 60 seconds grace period
+        }, 35000); // 35 seconds grace period for network recovery
 
         activeCalls.set(callId, activeCall);
       }
