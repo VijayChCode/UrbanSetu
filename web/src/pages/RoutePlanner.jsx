@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { FaRoute, FaPlus, FaTrash, FaClock, FaMapMarkerAlt, FaCar, FaWalking, FaBicycle, FaBus, FaCog, FaDownload, FaShare, FaBookmark, FaHistory, FaFilter, FaSearch, FaLocationArrow, FaDirections, FaInfoCircle, FaTrafficLight, FaLayerGroup, FaArrowLeft, FaChevronLeft, FaChevronRight, FaChevronDown, FaChevronUp, FaPrint, FaCrosshairs, FaGripVertical, FaExclamationTriangle, FaTimes, FaRedo, FaShieldAlt } from 'react-icons/fa';
+import { FaRoute, FaPlus, FaTrash, FaClock, FaMapMarkerAlt, FaCar, FaWalking, FaBicycle, FaBus, FaCog, FaDownload, FaShare, FaBookmark, FaHistory, FaFilter, FaSearch, FaLocationArrow, FaDirections, FaInfoCircle, FaTrafficLight, FaLayerGroup, FaArrowLeft, FaChevronLeft, FaChevronRight, FaChevronDown, FaChevronUp, FaPrint, FaCrosshairs, FaGripVertical, FaExclamationTriangle, FaTimes, FaRedo, FaShieldAlt, FaCheckCircle } from 'react-icons/fa';
 import { toast } from 'react-toastify';
 import mapboxgl from 'mapbox-gl';
 import MapboxGeocoder from '@mapbox/mapbox-gl-geocoder';
@@ -150,20 +150,28 @@ export default function RoutePlanner() {
       const coordinates = JSON.parse(target.getAttribute('data-coordinates'));
 
       if (target.id === 'btn-set-start' || target.id === 'btn-set-start-click') {
-        updateStop(0, address, coordinates);
-        toast.success('Location set as Start stop!');
+        if (isLocationAlreadyInStops(coordinates, 0)) {
+          toast.info('This location is already added to your stops.');
+        } else {
+          updateStop(0, address, coordinates);
+          toast.success('Location set as Start stop!');
+        }
       } else if (target.id === 'btn-add-stop' || target.id === 'btn-add-stop-click') {
-        setStops(s => {
-          if (s.length >= 10) {
-            toast.warning('Maximum of 10 stops allowed.');
-            return s;
-          }
-          if (s.length === 1 && !s[0].address) {
-            return [{ address, coordinates }];
-          }
-          return [...s, { address, coordinates }];
-        });
-        toast.success('Location added as a stop!');
+        if (isLocationAlreadyInStops(coordinates)) {
+          toast.info('This location is already added to your stops.');
+        } else {
+          setStops(s => {
+            if (s.length >= 10) {
+              toast.warning('Maximum of 10 stops allowed.');
+              return s;
+            }
+            if (s.length === 1 && !s[0].address) {
+              return [{ address, coordinates }];
+            }
+            return [...s, { address, coordinates }];
+          });
+          toast.success('Location added as a stop!');
+        }
       }
 
       // Close all open popups
@@ -177,15 +185,22 @@ export default function RoutePlanner() {
     };
   }, []);
 
-  // Helper to check if a location is already in stops list
-  const isLocationAlreadyInStops = (coords) => {
+  // Helper to check if a location is already in stops list (optionally excluding one row index)
+  const isLocationAlreadyInStops = (coords, excludeIndex = null) => {
     if (!coords) return false;
-    return stopsRef.current.some(stop => {
+    return stopsRef.current.some((stop, idx) => {
+      if (excludeIndex !== null && idx === excludeIndex) return false;
       if (!stop.coordinates) return false;
       const latDiff = Math.abs(stop.coordinates[1] - coords[1]);
       const lngDiff = Math.abs(stop.coordinates[0] - coords[0]);
       return latDiff < 0.0001 && lngDiff < 0.0001; // extremely close coordinates
     });
+  };
+
+  // Helper to check whether a specific stop holds the user's current live location
+  const isCoordsMatching = (a, b) => {
+    if (!a || !b) return false;
+    return Math.abs(a[1] - b[1]) < 0.0001 && Math.abs(a[0] - b[0]) < 0.0001;
   };
 
   // Unified helper to place pulsing user location marker with geocoded details popup
@@ -474,6 +489,10 @@ export default function RoutePlanner() {
   };
   const removeStop = (i) => setStops(s => s.filter((_, idx) => idx !== i));
   const updateStop = (i, value, coordinates = null) => {
+    if (coordinates && isLocationAlreadyInStops(coordinates, i)) {
+      toast.info('This location is already added to your stops.');
+      return;
+    }
     setStops(s => s.map((st, idx) =>
       idx === i ? { ...st, address: value, coordinates } : st
     ));
@@ -1652,6 +1671,16 @@ export default function RoutePlanner() {
         address = data.features[0].place_name;
       }
 
+      if (isLocationAlreadyInStops(coordinates, index)) {
+        toast.info('Your live location is already added to your stops.');
+        placeUserLocationMarker(coordinates, map, {
+          openPopup: true,
+          preResolvedAddress: address,
+          forceAddedBadge: true
+        });
+        return;
+      }
+
       updateStop(index, address, coordinates);
       // Show live location pulsing pin AND immediately open its details modal on the map
       placeUserLocationMarker(coordinates, map, {
@@ -1662,6 +1691,15 @@ export default function RoutePlanner() {
       toast.success('Current location added successfully!', { autoClose: 3000 });
     } catch (geocodingError) {
       console.warn('Reverse geocoding failed:', geocodingError);
+      if (isLocationAlreadyInStops(coordinates, index)) {
+        toast.info('Your live location is already added to your stops.');
+        placeUserLocationMarker(coordinates, map, {
+          openPopup: true,
+          preResolvedAddress: 'Current Location',
+          forceAddedBadge: true
+        });
+        return;
+      }
       updateStop(index, 'Current Location', coordinates);
       placeUserLocationMarker(coordinates, map, {
         openPopup: true,
@@ -2109,9 +2147,9 @@ export default function RoutePlanner() {
                       <FaFilter className="text-blue-500" /> Route Preferences
                     </button>
                     <Link
-                      to={currentUser && (currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? "/admin/settings" : "/user/settings"}
+                      to={currentUser && (currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? "/admin/settings#privacy" : "/user/settings#privacy"}
                       className="p-1 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-full transition-colors"
-                      title="Settings"
+                      title="Privacy & Location Settings"
                     >
                       <FaCog className="text-gray-400 text-xs" />
                     </Link>
@@ -2239,25 +2277,44 @@ export default function RoutePlanner() {
                               )}
                             </div>
 
-                            <div className="flex gap-1 border-l pl-2 border-gray-100 dark:border-gray-600">
-                              <button
-                                onClick={() => useCurrentLocation(i)}
-                                disabled={loadingLocation === i}
-                                className={`p-1.5 rounded hover:bg-gray-100 dark:hover:bg-gray-600 text-gray-500 dark:text-gray-400 transition-colors ${loadingLocation === i ? 'animate-pulse' : ''}`}
-                                title="Current Location"
-                              >
-                                <FaCrosshairs className="text-xs" />
-                              </button>
-                              {stops.length > 1 && (
-                                <button
-                                  onClick={() => removeStop(i)}
-                                  className="p-1.5 rounded hover:bg-red-50 text-gray-400 hover:text-red-500 transition-colors"
-                                  title="Remove Stop"
-                                >
-                                  <FaTrash className="text-xs" />
-                                </button>
-                              )}
-                            </div>
+                            {(() => {
+                              const liveLocInStops = currentLocation && stops.some(st => isCoordsMatching(st.coordinates, currentLocation));
+                              const isThisStopLive = currentLocation && isCoordsMatching(stops[i]?.coordinates, currentLocation);
+                              const showCrosshair = !liveLocInStops;
+                              const showActionsDivider = showCrosshair || isThisStopLive || stops.length > 1;
+                              if (!showActionsDivider) return null;
+                              return (
+                                <div className="flex items-center gap-1 border-l pl-2 border-gray-100 dark:border-gray-600">
+                                  {showCrosshair && (
+                                    <button
+                                      onClick={() => useCurrentLocation(i)}
+                                      disabled={loadingLocation === i}
+                                      className={`p-1.5 rounded hover:bg-gray-100 dark:hover:bg-gray-600 text-gray-500 dark:text-gray-400 transition-colors ${loadingLocation === i ? 'animate-pulse' : ''}`}
+                                      title="Use Current Location"
+                                    >
+                                      <FaCrosshairs className="text-xs" />
+                                    </button>
+                                  )}
+                                  {isThisStopLive && (
+                                    <span
+                                      className="p-1.5 rounded text-blue-500 dark:text-blue-400"
+                                      title="Live location added here"
+                                    >
+                                      <FaCheckCircle className="text-xs" />
+                                    </span>
+                                  )}
+                                  {stops.length > 1 && (
+                                    <button
+                                      onClick={() => removeStop(i)}
+                                      className="p-1.5 rounded hover:bg-red-50 text-gray-400 hover:text-red-500 transition-colors"
+                                      title="Remove Stop"
+                                    >
+                                      <FaTrash className="text-xs" />
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </div>
                         </div>
                       </motion.div>
@@ -2613,13 +2670,14 @@ export default function RoutePlanner() {
       <AnimatePresence>
         {locationModal.isOpen && (() => {
           const settingsPath = currentUser
-            ? ((currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? '/admin/settings' : '/user/settings')
+            ? ((currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? '/admin/settings#privacy' : '/user/settings#privacy')
             : null;
           const modalConfigMap = {
             settings_disabled: {
               title: 'Enable Location Access',
               description: 'Location access is currently turned off in your Privacy Settings. Enable it now to detect your current position automatically for Route Planner.',
               tip: 'You can revoke location access anytime in Settings > Privacy.',
+              steps: null,
               iconWrap: 'bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400',
               IconComp: FaCrosshairs,
               canEnable: true,
@@ -2627,8 +2685,12 @@ export default function RoutePlanner() {
             },
             permission_denied: {
               title: 'Browser Location Blocked',
-              description: 'Your browser denied location permission for this site, so we could not detect your current position.',
-              tip: 'Click the lock or site-settings icon in your browser address bar, set Location to "Allow", and click Retry.',
+              description: 'We could not access your live location because either browser permission is blocked or your device location service is turned off.',
+              tip: null,
+              steps: [
+                { label: 'Browser Permission', text: 'Click the lock or site-settings icon in the address bar and set Location to "Allow".' },
+                { label: 'Device Location / GPS', text: 'Make sure Location Services (GPS) is turned ON in your phone or computer settings (Android/iOS Quick Settings, Windows Settings, or macOS Privacy).' }
+              ],
               iconWrap: 'bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400',
               IconComp: FaShieldAlt,
               canEnable: false,
@@ -2636,8 +2698,12 @@ export default function RoutePlanner() {
             },
             position_unavailable: {
               title: 'Unable to Fetch Location',
-              description: 'Your device could not determine your location right now. GPS or network positioning may be disabled or unreachable.',
-              tip: 'Check that Location Services / GPS and Wi-Fi are turned on, then retry or enter your stop manually.',
+              description: 'Your device could not determine your location right now. GPS or network positioning may be turned off or unreachable.',
+              tip: null,
+              steps: [
+                { label: 'Device Location / GPS', text: 'Turn ON Location Services / GPS in your device settings.' },
+                { label: 'Network / Signal', text: 'Enable Wi-Fi or move to an open area for a stronger signal, then click Retry.' }
+              ],
               iconWrap: 'bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400',
               IconComp: FaExclamationTriangle,
               canEnable: false,
@@ -2721,6 +2787,22 @@ export default function RoutePlanner() {
                   <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed mb-4">
                     {cfg.description}
                   </p>
+
+                  {cfg.steps && cfg.steps.length > 0 && (
+                    <div className="space-y-2.5 p-3.5 rounded-xl bg-gray-50 dark:bg-gray-900/60 border border-gray-200/80 dark:border-gray-700 text-xs text-gray-600 dark:text-gray-300 leading-relaxed mb-5">
+                      {cfg.steps.map((step, idx) => (
+                        <div key={idx} className="flex items-start gap-2.5">
+                          <span className="w-4 h-4 rounded-full bg-blue-100 dark:bg-blue-900/50 text-blue-600 dark:text-blue-400 font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">
+                            {idx + 1}
+                          </span>
+                          <div>
+                            <span className="font-semibold text-gray-800 dark:text-gray-100">{step.label}: </span>
+                            <span>{step.text}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                   {cfg.tip && (
                     <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-gray-900/60 border border-gray-200/80 dark:border-gray-700 text-xs text-gray-600 dark:text-gray-300 leading-relaxed mb-5">
