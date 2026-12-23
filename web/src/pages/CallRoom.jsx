@@ -4,7 +4,7 @@ import { useSelector } from 'react-redux';
 import { useCallContext } from '../contexts/CallContext';
 import { authenticatedFetch } from '../utils/auth';
 import { API_BASE_URL } from '../config/api';
-import { FaPhone, FaVideo, FaMicrophone, FaMicrophoneSlash, FaVideoSlash, FaArrowLeft, FaExclamationTriangle, FaClock, FaCheckCircle, FaExpand, FaBan, FaCopy, FaCheck, FaChevronDown, FaSync } from 'react-icons/fa';
+import { FaPhone, FaVideo, FaMicrophone, FaMicrophoneSlash, FaVideoSlash, FaArrowLeft, FaExclamationTriangle, FaClock, FaCheckCircle, FaExpand, FaBan, FaCopy, FaCheck, FaChevronDown, FaSync, FaSignOutAlt } from 'react-icons/fa';
 import UrbanSetuSpinner from '../components/UrbanSetuSpinner';
 import { toast } from 'react-toastify';
 import { usePageTitle } from '../hooks/usePageTitle';
@@ -660,13 +660,13 @@ export default function CallRoom() {
     }
   };
 
-  // Prompt confirmation before leaving if a call is active, joining, or host is waiting
+  // Prompt confirmation before leaving if a call is active, joining, or either party is in the valid waiting room
   const handleBackToAppointments = () => {
     if (error || multiDeviceError || linkExpired) {
       performLeaveAndNavigate();
       return;
     }
-    if (callState === 'active' || callState === 'link-joining' || callState === 'link-waiting') {
+    if (callData || callState === 'active' || callState === 'link-joining' || callState === 'link-waiting') {
       setShowLeaveConfirm(true);
       return;
     }
@@ -699,7 +699,9 @@ export default function CallRoom() {
           <p className="text-sm text-slate-400 mb-6 leading-relaxed">
             {isActiveNow
               ? `Going back to appointments will end your active call with ${otherPartyName || 'the participant'}.`
-              : `Leaving now will stop waiting for ${otherPartyName || 'the participant'}. Your link will remain valid until it expires.`}
+              : callData?.isCaller
+                ? `Leaving now will stop waiting for ${otherPartyName || 'the participant'}. Your link will remain valid until it expires.`
+                : `Leaving now will exit the call room with ${otherPartyName || 'the host'}. You can rejoin anytime before the link expires.`}
           </p>
           <div className="flex items-center gap-3">
             <button
@@ -1266,7 +1268,7 @@ export default function CallRoom() {
                 onClick={handleBackToAppointments}
                 className="w-full py-3 sm:py-3.5 bg-red-600 hover:bg-red-500 text-white text-sm sm:text-base font-semibold rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 active:scale-98"
               >
-                <FaPhone className="rotate-[135deg]" /> End & Leave Room
+                <FaSignOutAlt /> Leave Call
               </button>
             </div>
           ) : (

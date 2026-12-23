@@ -2197,6 +2197,40 @@ io.on('connection', (socket) => {
       const userId = socket.user?._id?.toString();
       if (!userId || !callId) return;
 
+      // Fast-path: relay 'call-ended' immediately from in-memory activeCalls BEFORE awaiting MongoDB
+      // so the other participant exits instantaneously without flashing "Rendering video stream...".
+      const activeCall = activeCalls.get(callId);
+      let fastEmitted = false;
+      let fastDuration = 0;
+
+      if (activeCall) {
+        const isFastParticipant =
+          activeCall.callerId?.toString() === userId ||
+          activeCall.receiverId?.toString() === userId ||
+          socket.user?.role === 'admin' ||
+          socket.user?.role === 'rootadmin';
+
+        if (isFastParticipant) {
+          const startMs = activeCall.startTime ? new Date(activeCall.startTime).getTime() : NaN;
+          const rawDur = Number.isFinite(startMs) ? Math.floor((Date.now() - startMs) / 1000) : 0;
+          fastDuration = Math.max(0, Number.isFinite(rawDur) ? rawDur : 0);
+
+          const fastPayload = { callId, duration: fastDuration, endedBy: userId };
+          io.to(`user_${activeCall.callerId}`).emit('call-ended', fastPayload);
+          io.to(`user_${activeCall.receiverId}`).emit('call-ended', fastPayload);
+          if (activeCall.appointmentId) {
+            io.to(`appointment_${activeCall.appointmentId}`).emit('call-ended', fastPayload);
+          }
+          io.to(`call_${callId}`).emit('call-ended', fastPayload);
+          if (activeCall.callerSocketId) io.to(activeCall.callerSocketId).emit('call-ended', fastPayload);
+          if (activeCall.receiverSocketId) io.to(activeCall.receiverSocketId).emit('call-ended', fastPayload);
+          if (activeCall.terminationTimeout) clearTimeout(activeCall.terminationTimeout);
+
+          activeCalls.delete(callId);
+          fastEmitted = true;
+        }
+      }
+
       const call = await CallHistory.findOne({ callId });
       if (!call) return;
 
@@ -2221,20 +2255,21 @@ io.on('connection', (socket) => {
         await call.save();
       }
 
-      const activeCall = activeCalls.get(callId);
-      const payload = { callId, duration, endedBy: userId };
+      // Emit DB-confirmed duration if we didn't fast-emit or if authoritative duration differs
+      if (!fastEmitted || duration !== fastDuration) {
+        const payload = { callId, duration, endedBy: userId };
+        io.to(`user_${call.callerId}`).emit('call-ended', payload);
+        io.to(`user_${call.receiverId}`).emit('call-ended', payload);
+        io.to(`appointment_${call.appointmentId}`).emit('call-ended', payload);
+        io.to(`call_${callId}`).emit('call-ended', payload);
 
-      io.to(`user_${call.callerId}`).emit('call-ended', payload);
-      io.to(`user_${call.receiverId}`).emit('call-ended', payload);
-      io.to(`appointment_${call.appointmentId}`).emit('call-ended', payload);
-      io.to(`call_${callId}`).emit('call-ended', payload);
+        if (activeCall?.callerSocketId) io.to(activeCall.callerSocketId).emit('call-ended', payload);
+        if (activeCall?.receiverSocketId) io.to(activeCall.receiverSocketId).emit('call-ended', payload);
+        if (activeCall?.terminationTimeout) clearTimeout(activeCall.terminationTimeout);
+        activeCalls.delete(callId);
+      }
 
-      if (activeCall?.callerSocketId) io.to(activeCall.callerSocketId).emit('call-ended', payload);
-      if (activeCall?.receiverSocketId) io.to(activeCall.receiverSocketId).emit('call-ended', payload);
-      if (activeCall?.terminationTimeout) clearTimeout(activeCall.terminationTimeout);
-
-      activeCalls.delete(callId);
-      console.log(`[Call End] Simultaneous socket end for ${callId} by ${userId} (duration: ${duration}s)`);
+      console.log(`[Call End] Simultaneous socket end for ${callId} by ${userId} (duration: ${duration}s, fastEmitted: ${fastEmitted})`);
     } catch (err) {
       console.error('Error in socket call-end handler:', err);
     }

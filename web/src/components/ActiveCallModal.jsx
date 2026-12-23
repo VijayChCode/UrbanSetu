@@ -815,7 +815,7 @@ const ActiveCallModal = ({
                           e.target.play().catch(err => { if (err.name !== 'AbortError') console.error('Error playing remote screen share:', err); });
                         }}
                       />
-                      {!hasRemoteVideoFrame && (
+                      {callState === 'active' && !hasRemoteVideoFrame && (
                         <div className="absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 flex flex-col items-center justify-center z-10 pointer-events-none px-4 text-center">
                           <FaDesktop className="text-4xl text-purple-400 mb-3 animate-pulse" />
                           <p className="text-white text-base sm:text-lg font-semibold mb-1">{otherPartyName || 'Participant'}&apos;s Presentation</p>
@@ -905,7 +905,7 @@ const ActiveCallModal = ({
                   />
                 </div>
                 {/* Remote connecting placeholder until first video frame renders */}
-                {remoteVideoEnabled && !remoteIsScreenSharing && !hasRemoteVideoFrame && (
+                {callState === 'active' && remoteVideoEnabled && !remoteIsScreenSharing && !hasRemoteVideoFrame && (
                   <div className="absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 flex flex-col items-center justify-center z-10 pointer-events-none px-4 text-center">
                     <div className="relative mb-4">
                       <div className="absolute -inset-2 rounded-full border-2 border-teal-500/30 animate-ping" />
@@ -1071,7 +1071,7 @@ const ActiveCallModal = ({
                       e.target.play().catch(err => { if (err.name !== 'AbortError') console.error('Error playing remote video:', err); });
                     }}
                   />
-                  {remoteVideoEnabled && !hasRemoteVideoFrame && (
+                  {callState === 'active' && remoteVideoEnabled && !hasRemoteVideoFrame && (
                     <div className="absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 flex flex-col items-center justify-center z-10 px-2 text-center">
                       <div className="w-10 h-10 rounded-full bg-slate-800 border border-teal-500/40 flex items-center justify-center text-sm font-bold text-teal-400 mb-1.5">
                         {(otherPartyName || 'U')[0]?.toUpperCase()}
@@ -1143,7 +1143,7 @@ const ActiveCallModal = ({
                     e.target.play().catch(err => { if (err.name !== 'AbortError') console.error('Error playing remote video:', err); });
                   }}
                 />
-                {remoteVideoEnabled && !hasRemoteVideoFrame && (
+                {callState === 'active' && remoteVideoEnabled && !hasRemoteVideoFrame && (
                   <div className="absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 flex flex-col items-center justify-center z-10 px-2 text-center">
                     <div className="w-10 h-10 rounded-full bg-slate-800 border border-teal-500/40 flex items-center justify-center text-sm font-bold text-teal-400 mb-1.5">
                       {(otherPartyName || 'U')[0]?.toUpperCase()}

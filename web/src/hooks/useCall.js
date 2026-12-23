@@ -2645,7 +2645,36 @@ export const useCall = () => {
       ? lastSecondRef.current
       : (Number.isFinite(callStartTimeRef.current) ? Math.max(0, Math.floor((Date.now() - callStartTimeRef.current) / 1000)) : 0);
 
-    // Use our helper to stop all local tracks and destroy peer
+    const wasActive = currentActiveCall?.callId && currentCallState === 'active';
+
+    // Set safe duration and transition to 'ended' IMMEDIATELY BEFORE tearing down media
+    // so ActiveCallModal never flashes "Establishing video connection..." or black PiP while awaiting HTTP.
+    if (safeFinalDuration !== null) {
+      setCallDuration(safeFinalDuration);
+      setIsSyncingSummary(false);
+    } else if (wasActive) {
+      setCallDuration(localElapsedFallback);
+      setIsSyncingSummary(true);
+    }
+
+    if (wasActive) {
+      callStateRef.current = 'ended';
+      setCallState('ended');
+      // Emit socket 'call-end' BEFORE cleanupCall destroys the WebRTC peer so the other party
+      // receives 'call-ended' before their remote video track drops (prevents "Rendering video stream...").
+      if (safeFinalDuration === null) {
+        try {
+          socket.emit('call-end', { callId: currentActiveCall.callId });
+        } catch (_) {}
+      }
+    } else {
+      callStateRef.current = null;
+      setCallState(null);
+      setActiveCall(null);
+      activeCallRef.current = null;
+    }
+
+    // Now stop all local tracks and destroy peer
     cleanupCall();
 
     if (currentActiveCall?.callId && (currentCallState === 'initiating' || currentCallState === 'ringing' || currentCallState === 'link-waiting' || currentCallState === 'link-joining')) {
@@ -2659,24 +2688,16 @@ export const useCall = () => {
       } catch (e) { /* BroadcastChannel not supported */ }
     }
 
-    const wasActive = currentActiveCall?.callId && currentCallState === 'active';
+    // Final UI cleanups right away
+    setIncomingCall(null);
+    pendingOfferRef.current = null;
+    setRemoteIsMuted(false);
+    setRemoteVideoEnabled(true);
+    setIsScreenSharing(false);
+    setRemoteIsScreenSharing(false);
+    incomingCallRef.current = null;
 
-    // Set safe duration immediately so summary NEVER shows NaN:NaN
-    if (safeFinalDuration !== null) {
-      setCallDuration(safeFinalDuration);
-      setIsSyncingSummary(false);
-    } else if (wasActive) {
-      setCallDuration(localElapsedFallback);
-      setIsSyncingSummary(true);
-    }
-
-    // Immediately emit socket 'call-end' so the OTHER participant ends simultaneously (~50ms)
-    // without waiting for the HTTP request round-trip
     if (wasActive && safeFinalDuration === null) {
-      try {
-        socket.emit('call-end', { callId: currentActiveCall.callId });
-      } catch (_) {}
-
       try {
         const response = await authenticatedFetch(`${API_BASE_URL}/api/calls/end`, {
           method: 'POST',
@@ -2684,8 +2705,8 @@ export const useCall = () => {
           body: JSON.stringify({ callId: currentActiveCall.callId })
         });
 
-        // Get authoritative duration from server if available and valid
-        if (response.ok) {
+        // Get authoritative duration from server if summary is still open for this call
+        if (response.ok && callStateRef.current === 'ended' && activeCallRef.current?.callId === currentActiveCall.callId) {
           const data = await response.json();
           if (data.call && typeof data.call.duration === 'number' && Number.isFinite(data.call.duration)) {
             const serverDur = Math.max(0, Math.floor(data.call.duration));
@@ -2716,33 +2737,6 @@ export const useCall = () => {
       toast.info('Call ended.');
       setIsSyncingSummary(false);
     }
-
-    // Transition to 'ended' state for summary instead of null if it was active
-    // For link calls that were never truly 'active' (link-waiting/link-joining), skip summary
-    const isLinkCall = currentActiveCall?.callMode === 'link';
-    if (wasActive && !isLinkCall) {
-      setCallState('ended');
-      // Keep activeCall for summary display (direct calls only)
-    } else if (wasActive && isLinkCall) {
-      // Link calls that were active: transition to ended briefly, CallRoom will auto-navigate
-      setCallState('ended');
-    } else {
-      setCallState(null);
-      setActiveCall(null);
-      activeCallRef.current = null;
-    }
-
-    // Final cleanups
-    setIncomingCall(null);
-    pendingOfferRef.current = null;
-    setRemoteIsMuted(false);
-    setRemoteVideoEnabled(true);
-    setIsScreenSharing(false);
-    setRemoteIsScreenSharing(false);
-
-    // Sync refs immediately to prevent race conditions
-    incomingCallRef.current = null;
-    callStateRef.current = wasActive ? 'ended' : null;
 
     // Reset flag after a short delay to allow for cleanup
     setTimeout(() => {
