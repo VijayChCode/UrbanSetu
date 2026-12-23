@@ -4,7 +4,7 @@ import { useSelector } from 'react-redux';
 import { useCallContext } from '../contexts/CallContext';
 import { authenticatedFetch } from '../utils/auth';
 import { API_BASE_URL } from '../config/api';
-import { FaPhone, FaVideo, FaMicrophone, FaMicrophoneSlash, FaVideoSlash, FaArrowLeft, FaExclamationTriangle, FaClock, FaCheckCircle, FaExpand, FaBan, FaCopy, FaCheck } from 'react-icons/fa';
+import { FaPhone, FaVideo, FaMicrophone, FaMicrophoneSlash, FaVideoSlash, FaArrowLeft, FaExclamationTriangle, FaClock, FaCheckCircle, FaExpand, FaBan, FaCopy, FaCheck, FaChevronDown, FaSync } from 'react-icons/fa';
 import UrbanSetuSpinner from '../components/UrbanSetuSpinner';
 import { toast } from 'react-toastify';
 import { usePageTitle } from '../hooks/usePageTitle';
@@ -32,6 +32,17 @@ export default function CallRoom() {
     isVideoEnabled,
     toggleMute,
     toggleVideo,
+    availableCameras,
+    currentCameraId,
+    availableMicrophones,
+    availableSpeakers,
+    currentMicrophoneId,
+    currentSpeakerId,
+    enumerateCameras,
+    enumerateAudioDevices,
+    switchCamera,
+    switchMicrophone,
+    switchSpeaker,
     callDuration,
     isMinimized,
     setIsMinimized
@@ -52,7 +63,11 @@ export default function CallRoom() {
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
+  const [showPreCallAudioMenu, setShowPreCallAudioMenu] = useState(false);
+  const [showPreCallCameraMenu, setShowPreCallCameraMenu] = useState(false);
+  const [isSwitchingPreviewCam, setIsSwitchingPreviewCam] = useState(false);
   const localVideoRef = useRef(null);
+  const supportsSetSinkId = typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
   const localStreamRef = useRef(null);
   const callStateRef = useRef(null);
   const callerInRoomRef = useRef(false);
@@ -82,13 +97,35 @@ export default function CallRoom() {
     : `${callTypeLabel} Room`;
   usePageTitle(pageTitle);
 
-  // Attach local stream to video ref if available during preview (and on video toggle)
+  // Attach local stream to video ref if available during preview (and on video toggle / cam switch)
   useEffect(() => {
     if (localVideoRef.current && localStream && localVideoRef.current.srcObject !== localStream) {
       localVideoRef.current.srcObject = localStream;
       localVideoRef.current.play().catch(() => {});
     }
   }, [localStream, isVideoEnabled]);
+
+  // Enumerate mic, speaker & camera options as soon as preview media permission is granted
+  useEffect(() => {
+    if (!localStream) return;
+    enumerateAudioDevices();
+    if (isVideoCall) {
+      enumerateCameras();
+    }
+  }, [localStream, isVideoCall, enumerateAudioDevices, enumerateCameras]);
+
+  // Cycle camera quickly on pre-call preview (handy on mobile phones)
+  const handlePreviewCameraCycle = (e) => {
+    if (e) e.stopPropagation();
+    if (!availableCameras || availableCameras.length < 2) return;
+    setIsSwitchingPreviewCam(true);
+    const currentIdx = availableCameras.findIndex(c => c.deviceId === currentCameraId);
+    const nextCam = availableCameras[(currentIdx + 1) % availableCameras.length];
+    if (nextCam) {
+      switchCamera(nextCam.deviceId, 'video');
+    }
+    setTimeout(() => setIsSwitchingPreviewCam(false), 600);
+  };
 
   // Auto-reset joining state and sync presence state on callState transition
   useEffect(() => {
@@ -921,12 +958,24 @@ export default function CallRoom() {
             ) : (
               <div className="flex flex-col items-center justify-center text-slate-500 p-4">
                 <div className="w-14 h-14 sm:w-20 sm:h-20 bg-slate-800 rounded-full flex items-center justify-center text-xl sm:text-2xl font-bold text-teal-400 border border-slate-700 mb-2 sm:mb-3 shadow-md">
-                  {(isCaller ? currentUser?.username : callData?.callerName)?.[0]?.toUpperCase() || 'U'}
+                  {(isCaller ? (currentUser?.username || callData?.callerName) : (currentUser?.username || callData?.receiverName))?.[0]?.toUpperCase() || 'U'}
                 </div>
                 <p className="text-[11px] sm:text-xs text-slate-400">
                   {callData?.callType === 'video' ? 'Camera is off' : 'Audio Call Preview'}
                 </p>
               </div>
+            )}
+
+            {/* Quick Camera Flip button (top-right of video preview when multiple cameras exist) */}
+            {callData?.callType === 'video' && isVideoEnabled && localStream && availableCameras?.length > 1 && (
+              <button
+                type="button"
+                onClick={handlePreviewCameraCycle}
+                className="absolute top-2 right-2 sm:top-3 sm:right-3 bg-slate-900/85 hover:bg-slate-800 border border-slate-700/80 text-slate-200 p-2 rounded-full transition-all active:scale-90 shadow-md z-10"
+                title="Switch camera"
+              >
+                <FaSync className={`text-xs sm:text-sm ${isSwitchingPreviewCam ? 'animate-spin' : ''}`} />
+              </button>
             )}
 
             {/* Mic level bar overlay */}
@@ -960,34 +1009,207 @@ export default function CallRoom() {
             </div>
           </div>
 
-          {/* Media Toggle Controls (Pre-call) */}
-          {localStream ? (
-            <div className="flex items-center justify-center gap-3 sm:gap-4 mb-6 sm:mb-8">
-              <button
-                onClick={toggleMute}
-                className={`p-3 sm:p-4 rounded-full border transition-all active:scale-95 ${
-                  isMuted
-                    ? 'bg-red-500/20 border-red-500/50 text-red-400 hover:bg-red-500/30'
-                    : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-                }`}
-                title={isMuted ? 'Unmute Microphone' : 'Mute Microphone'}
-              >
-                {isMuted ? <FaMicrophoneSlash className="text-lg sm:text-xl" /> : <FaMicrophone className="text-lg sm:text-xl" />}
-              </button>
+          {/* Tap-outside backdrop for pre-call device menus */}
+          {(showPreCallAudioMenu || showPreCallCameraMenu) && (
+            <div
+              className="fixed inset-0 z-40"
+              onClick={() => {
+                setShowPreCallAudioMenu(false);
+                setShowPreCallCameraMenu(false);
+              }}
+            />
+          )}
 
-              {callData?.callType === 'video' && (
-                <button
-                  onClick={toggleVideo}
-                  className={`p-3 sm:p-4 rounded-full border transition-all active:scale-95 ${
-                    !isVideoEnabled
-                      ? 'bg-red-500/20 border-red-500/50 text-red-400 hover:bg-red-500/30'
-                      : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-                  }`}
-                  title={!isVideoEnabled ? 'Turn On Camera' : 'Turn Off Camera'}
-                >
-                  {!isVideoEnabled ? <FaVideoSlash className="text-lg sm:text-xl" /> : <FaVideo className="text-lg sm:text-xl" />}
-                </button>
-              )}
+          {/* Media Toggle & Device Selection Controls (Pre-call) */}
+          {localStream ? (
+            <div className="relative z-50 flex items-center justify-center gap-3 sm:gap-4 mb-6 sm:mb-8 flex-wrap">
+              {/* Mic Toggle + Audio Device Picker (Mic & Speaker) */}
+              {(() => {
+                const hasAudioOptions =
+                  (availableMicrophones && availableMicrophones.length > 1) ||
+                  (supportsSetSinkId && availableSpeakers && availableSpeakers.length > 1);
+                return (
+                  <div className="relative">
+                    <div className={`flex items-center rounded-full border transition-all shadow-md ${
+                      isMuted
+                        ? 'bg-red-500/20 border-red-500/50 text-red-400'
+                        : 'bg-slate-800 border-slate-700 text-slate-200'
+                    }`}>
+                      <button
+                        type="button"
+                        onClick={toggleMute}
+                        className={`p-3 sm:p-4 transition-all active:scale-95 hover:bg-white/5 ${
+                          hasAudioOptions ? 'rounded-l-full pr-2.5 sm:pr-3' : 'rounded-full'
+                        }`}
+                        title={isMuted ? 'Unmute Microphone' : 'Mute Microphone'}
+                      >
+                        {isMuted ? <FaMicrophoneSlash className="text-lg sm:text-xl" /> : <FaMicrophone className="text-lg sm:text-xl" />}
+                      </button>
+
+                      {hasAudioOptions && (
+                        <>
+                          <div className={`w-[1px] h-6 ${isMuted ? 'bg-red-500/30' : 'bg-slate-600/70'}`} />
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setShowPreCallCameraMenu(false);
+                              setShowPreCallAudioMenu(prev => !prev);
+                            }}
+                            className="px-2.5 sm:px-3 py-3 sm:py-4 rounded-r-full hover:bg-white/10 transition-colors"
+                            title="Microphone & Speaker Options"
+                            aria-label="Microphone & Speaker Options"
+                          >
+                            <FaChevronDown className={`text-[10px] sm:text-xs transition-transform ${showPreCallAudioMenu ? 'rotate-180' : ''}`} />
+                          </button>
+                        </>
+                      )}
+                    </div>
+
+                    {showPreCallAudioMenu && (
+                      <div className="fixed sm:absolute bottom-20 sm:bottom-full left-1/2 -translate-x-1/2 sm:mb-3 bg-slate-900/98 backdrop-blur-xl rounded-2xl shadow-2xl w-[calc(100vw-2rem)] max-w-xs sm:w-72 z-[60] border border-slate-700/90 max-h-[55vh] overflow-y-auto text-left ring-1 ring-black/40">
+                        <div className="py-2">
+                          {availableMicrophones && availableMicrophones.length > 0 && (
+                            <>
+                              <div className="px-3.5 py-2 border-b border-slate-700/60 flex items-center gap-2">
+                                <FaMicrophone className="text-teal-400 text-[10px]" />
+                                <p className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">Microphone</p>
+                              </div>
+                              {availableMicrophones.map((mic) => {
+                                const selected = currentMicrophoneId === mic.deviceId;
+                                return (
+                                  <button
+                                    key={mic.deviceId}
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      switchMicrophone(mic.deviceId);
+                                      setShowPreCallAudioMenu(false);
+                                    }}
+                                    className={`w-full text-left px-3.5 py-2.5 text-xs sm:text-sm hover:bg-slate-800/90 transition-colors flex items-center gap-2.5 ${
+                                      selected ? 'bg-teal-500/15 text-teal-300 font-semibold' : 'text-slate-200'
+                                    }`}
+                                  >
+                                    <span className={`w-2 h-2 rounded-full flex-shrink-0 ${selected ? 'bg-teal-400' : 'bg-transparent border border-slate-600'}`} />
+                                    <span className="truncate flex-1">{mic.label || `Microphone ${mic.deviceId.substring(0, 8)}`}</span>
+                                    {selected && <FaCheck className="text-teal-400 text-[10px] flex-shrink-0" />}
+                                  </button>
+                                );
+                              })}
+                            </>
+                          )}
+
+                          {supportsSetSinkId && availableSpeakers && availableSpeakers.length > 0 && (
+                            <>
+                              <div className="px-3.5 py-2 border-t border-b border-slate-700/60 mt-1 flex items-center gap-2">
+                                <FaPhone className="text-blue-400 text-[10px]" />
+                                <p className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">Speaker Output</p>
+                              </div>
+                              {availableSpeakers.map((speaker) => {
+                                const selected = currentSpeakerId === speaker.deviceId;
+                                return (
+                                  <button
+                                    key={speaker.deviceId}
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      switchSpeaker(speaker.deviceId);
+                                      setShowPreCallAudioMenu(false);
+                                    }}
+                                    className={`w-full text-left px-3.5 py-2.5 text-xs sm:text-sm hover:bg-slate-800/90 transition-colors flex items-center gap-2.5 ${
+                                      selected ? 'bg-blue-500/15 text-blue-300 font-semibold' : 'text-slate-200'
+                                    }`}
+                                  >
+                                    <span className={`w-2 h-2 rounded-full flex-shrink-0 ${selected ? 'bg-blue-400' : 'bg-transparent border border-slate-600'}`} />
+                                    <span className="truncate flex-1">{speaker.label || `Speaker ${speaker.deviceId.substring(0, 8)}`}</span>
+                                    {selected && <FaCheck className="text-blue-400 text-[10px] flex-shrink-0" />}
+                                  </button>
+                                );
+                              })}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* Camera Toggle + Camera Device Picker (Video calls only) */}
+              {callData?.callType === 'video' && (() => {
+                const hasCameraOptions = availableCameras && availableCameras.length > 1;
+                return (
+                  <div className="relative">
+                    <div className={`flex items-center rounded-full border transition-all shadow-md ${
+                      !isVideoEnabled
+                        ? 'bg-red-500/20 border-red-500/50 text-red-400'
+                        : 'bg-slate-800 border-slate-700 text-slate-200'
+                    }`}>
+                      <button
+                        type="button"
+                        onClick={toggleVideo}
+                        className={`p-3 sm:p-4 transition-all active:scale-95 hover:bg-white/5 ${
+                          hasCameraOptions ? 'rounded-l-full pr-2.5 sm:pr-3' : 'rounded-full'
+                        }`}
+                        title={!isVideoEnabled ? 'Turn On Camera' : 'Turn Off Camera'}
+                      >
+                        {!isVideoEnabled ? <FaVideoSlash className="text-lg sm:text-xl" /> : <FaVideo className="text-lg sm:text-xl" />}
+                      </button>
+
+                      {hasCameraOptions && (
+                        <>
+                          <div className={`w-[1px] h-6 ${!isVideoEnabled ? 'bg-red-500/30' : 'bg-slate-600/70'}`} />
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setShowPreCallAudioMenu(false);
+                              setShowPreCallCameraMenu(prev => !prev);
+                            }}
+                            className="px-2.5 sm:px-3 py-3 sm:py-4 rounded-r-full hover:bg-white/10 transition-colors"
+                            title="Camera Options"
+                            aria-label="Camera Options"
+                          >
+                            <FaChevronDown className={`text-[10px] sm:text-xs transition-transform ${showPreCallCameraMenu ? 'rotate-180' : ''}`} />
+                          </button>
+                        </>
+                      )}
+                    </div>
+
+                    {showPreCallCameraMenu && (
+                      <div className="fixed sm:absolute bottom-20 sm:bottom-full left-1/2 -translate-x-1/2 sm:mb-3 bg-slate-900/98 backdrop-blur-xl rounded-2xl shadow-2xl w-[calc(100vw-2rem)] max-w-xs sm:w-72 z-[60] border border-slate-700/90 max-h-[50vh] overflow-y-auto text-left ring-1 ring-black/40">
+                        <div className="py-2">
+                          <div className="px-3.5 py-2 border-b border-slate-700/60 flex items-center gap-2">
+                            <FaVideo className="text-teal-400 text-[10px]" />
+                            <p className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">Camera</p>
+                          </div>
+                          {availableCameras.map((cam, idx) => {
+                            const selected = currentCameraId === cam.deviceId;
+                            return (
+                              <button
+                                key={cam.deviceId || idx}
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  switchCamera(cam.deviceId, 'video');
+                                  setShowPreCallCameraMenu(false);
+                                }}
+                                className={`w-full text-left px-3.5 py-2.5 text-xs sm:text-sm hover:bg-slate-800/90 transition-colors flex items-center gap-2.5 ${
+                                  selected ? 'bg-teal-500/15 text-teal-300 font-semibold' : 'text-slate-200'
+                                }`}
+                              >
+                                <span className={`w-2 h-2 rounded-full flex-shrink-0 ${selected ? 'bg-teal-400' : 'bg-transparent border border-slate-600'}`} />
+                                <span className="truncate flex-1">{cam.label || `Camera ${idx + 1}`}</span>
+                                {selected && <FaCheck className="text-teal-400 text-[10px] flex-shrink-0" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           ) : !error && callData ? (
             <div className="flex justify-center mb-6 sm:mb-8">

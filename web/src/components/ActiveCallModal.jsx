@@ -434,6 +434,10 @@ const ActiveCallModal = ({
     markFrameReady();
 
     el.muted = isRemoteAudioLocallyMuted;
+    // Ensure pre-call / updated speaker output preference is applied to the active video element
+    if (currentSpeakerId && typeof el.setSinkId === 'function') {
+      el.setSinkId(currentSpeakerId).catch(() => {});
+    }
     const playPromise = el.play();
     if (playPromise && typeof playPromise.then === 'function') {
       playPromise
@@ -462,7 +466,7 @@ const ActiveCallModal = ({
       el.removeEventListener('emptied', handleEmptied);
       remoteStreamObj.getVideoTracks().forEach(t => t.removeEventListener('ended', handleTrackEnded));
     };
-  }, [callState, callType, remoteStream, remoteVideoRef, videoSwapped, isScreenSharing, remoteIsScreenSharing, remoteVideoEnabled, isRemoteAudioLocallyMuted]);
+  }, [callState, callType, remoteStream, remoteVideoRef, videoSwapped, isScreenSharing, remoteIsScreenSharing, remoteVideoEnabled, isRemoteAudioLocallyMuted, currentSpeakerId]);
 
   // Show controls on mouse movement and auto-hide after 3 seconds of inactivity
   useEffect(() => {
@@ -712,9 +716,9 @@ const ActiveCallModal = ({
         </div>
       )}
 
-      {/* Remote Video/Audio */}
+      {/* Remote Video/Audio (isolated z-0 stacking context so controls dropdown ALWAYS paints above it) */}
       <div
-        className="flex-1 relative min-h-0 overflow-hidden"
+        className="flex-1 relative z-0 min-h-0 overflow-hidden"
         onClick={handleVideoClick}
         onWheel={handleWheel}
         onMouseDown={handleMouseDown}
@@ -1215,14 +1219,14 @@ const ActiveCallModal = ({
       {/* Tap-outside backdrop to dismiss audio device menu cleanly on mobile/desktop */}
       {showAudioMenu && (
         <div
-          className="fixed inset-0 z-[115] bg-black/20"
+          className="fixed inset-0 z-[140] bg-black/20"
           onClick={(e) => { e.stopPropagation(); setShowAudioMenu(false); }}
         />
       )}
 
-      {/* Call Controls — elevated z-index so speaker/mic dropdown ALWAYS floats above avatar, name & PiP */}
+      {/* Call Controls — elevated z-index so speaker/mic dropdown ALWAYS floats above avatar, Video-is-off overlay, name & PiP */}
       <div
-        className={`relative z-[120] bg-black/60 backdrop-blur-md p-4 sm:p-6 transition-opacity duration-300 ${callType === 'video' && !controlsVisible ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        className={`relative z-[145] bg-black/60 backdrop-blur-md p-4 sm:p-6 transition-opacity duration-300 ${callType === 'video' && !controlsVisible ? 'opacity-0 pointer-events-none' : 'opacity-100'
           }`}
         style={{ animation: 'slideIn 0.4s ease-out' }}
         onClick={(e) => e.stopPropagation()}
@@ -1258,7 +1262,7 @@ const ActiveCallModal = ({
 
             {/* Audio Device Menu Dropdown */}
             {showAudioMenu && (
-              <div className="fixed sm:absolute bottom-24 sm:bottom-full left-1/2 -translate-x-1/2 mb-2 bg-slate-900/98 backdrop-blur-xl rounded-2xl shadow-2xl w-[calc(100vw-2rem)] max-w-xs sm:min-w-[260px] sm:max-w-[320px] z-[130] border border-white/15 max-h-[55vh] overflow-y-auto scrollbar-thin scrollbar-thumb-white/20 ring-1 ring-black/20">
+              <div className="fixed sm:absolute bottom-24 sm:bottom-full left-1/2 -translate-x-1/2 mb-2 bg-slate-900/98 backdrop-blur-xl rounded-2xl shadow-2xl w-[calc(100vw-2rem)] max-w-xs sm:min-w-[260px] sm:max-w-[320px] z-[150] border border-white/15 max-h-[55vh] overflow-y-auto scrollbar-thin scrollbar-thumb-white/20 ring-1 ring-black/20">
                 <div className="py-2">
                   {/* Microphones */}
                   {availableMicrophones && availableMicrophones.length > 1 && (

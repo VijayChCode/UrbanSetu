@@ -98,6 +98,9 @@ export const useCall = () => {
   const isMutedRef = useRef(false);
   const isVideoEnabledRef = useRef(true);
   const isScreenSharingRef = useRef(false);
+  const currentCameraIdRef = useRef(null);
+  const currentMicrophoneIdRef = useRef(null);
+  const currentSpeakerIdRef = useRef(null);
   const preCallMutedRef = useRef(false); // Ref for preCallMuted to access in handleCallAccepted
   const preCallVideoOffRef = useRef(false); // Ref for preCallVideoOff to access in handleCallAccepted
 
@@ -415,9 +418,12 @@ export const useCall = () => {
     isMutedRef.current = isMuted;
     isVideoEnabledRef.current = isVideoEnabled;
     isScreenSharingRef.current = isScreenSharing;
+    currentCameraIdRef.current = currentCameraId;
+    currentMicrophoneIdRef.current = currentMicrophoneId;
+    currentSpeakerIdRef.current = currentSpeakerId;
     preCallMutedRef.current = preCallMuted;
     preCallVideoOffRef.current = preCallVideoOff;
-  }, [incomingCall, activeCall, callState, localStream, remoteIsScreenSharing, isMuted, isVideoEnabled, isScreenSharing, preCallMuted, preCallVideoOff]);
+  }, [incomingCall, activeCall, callState, localStream, remoteIsScreenSharing, isMuted, isVideoEnabled, isScreenSharing, currentCameraId, currentMicrophoneId, currentSpeakerId, preCallMuted, preCallVideoOff]);
 
   // Connection monitoring (Window level)
   useEffect(() => {
@@ -1032,6 +1038,10 @@ export const useCall = () => {
       if (remoteVideoRef.current.srcObject !== remoteStream) {
         remoteVideoRef.current.srcObject = remoteStream;
         remoteVideoRef.current.muted = false;
+        // Apply any pre-call speaker preference automatically
+        if (currentSpeakerIdRef.current && typeof remoteVideoRef.current.setSinkId === 'function') {
+          remoteVideoRef.current.setSinkId(currentSpeakerIdRef.current).catch(() => {});
+        }
         const playVideo = async () => {
           try {
             await remoteVideoRef.current?.play();
@@ -1053,6 +1063,10 @@ export const useCall = () => {
       if (remoteAudioRef.current.srcObject !== remoteStream) {
         remoteAudioRef.current.srcObject = remoteStream;
         remoteAudioRef.current.muted = false;
+        // Apply any pre-call speaker preference automatically
+        if (currentSpeakerIdRef.current && typeof remoteAudioRef.current.setSinkId === 'function') {
+          remoteAudioRef.current.setSinkId(currentSpeakerIdRef.current).catch(() => {});
+        }
         const playAudio = async () => {
           try {
             await remoteAudioRef.current?.play();
@@ -1645,13 +1659,16 @@ export const useCall = () => {
     };
   }, [handleWebRTCOffer, handleWebRTCAnswer, handleICECandidate, handleRemoteStatusUpdate, handleStopRemoteScreenShare, startCallTimer]);
 
-  // Enumerate available cameras
+  // Enumerate available cameras (syncs active track deviceId from localStreamRef)
   const enumerateCameras = useCallback(async () => {
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
       const videoDevices = devices.filter(device => device.kind === 'videoinput');
       setAvailableCameras(videoDevices);
-      if (videoDevices.length > 0 && !currentCameraId) {
+      const activeTrackDeviceId = localStreamRef.current?.getVideoTracks?.()?.[0]?.getSettings?.()?.deviceId;
+      if (activeTrackDeviceId && videoDevices.some(d => d.deviceId === activeTrackDeviceId)) {
+        setCurrentCameraId(activeTrackDeviceId);
+      } else if (videoDevices.length > 0 && (!currentCameraIdRef.current || !videoDevices.some(d => d.deviceId === currentCameraIdRef.current))) {
         setCurrentCameraId(videoDevices[0].deviceId);
       }
       return videoDevices;
@@ -1659,13 +1676,38 @@ export const useCall = () => {
       console.error('Error enumerating cameras:', error);
       return [];
     }
-  }, [currentCameraId]);
+  }, []);
 
-  // Switch camera (mobile-safe: releases old camera hardware first on single-camera-HAL phones
-  // and cascades through deviceId -> facingMode -> default constraints to prevent NotReadableError/OverconstrainedError)
-  const switchCamera = useCallback(async (deviceId) => {
+  // Acquire media respecting user's pre-selected mic/camera, falling back gracefully if unplugged
+  const acquireStreamWithPreferences = useCallback(async (callType) => {
+    const preferredMic = currentMicrophoneIdRef.current;
+    const preferredCam = currentCameraIdRef.current;
+    const preferredConstraints = {
+      audio: preferredMic ? { deviceId: { exact: preferredMic } } : true,
+      video: callType === 'video' ? (preferredCam ? { deviceId: { exact: preferredCam } } : true) : false
+    };
+    try {
+      return await navigator.mediaDevices.getUserMedia(preferredConstraints);
+    } catch (err) {
+      if (err?.name === 'OverconstrainedError' || err?.name === 'NotFoundError') {
+        console.warn('[Call] Preferred device unavailable, falling back to default:', err?.name);
+        return await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: callType === 'video'
+        });
+      }
+      throw err;
+    }
+  }, []);
+
+  // Switch camera (works BOTH pre-call in CallRoom preview and during active calls;
+  // mobile-safe: releases old camera hardware first on single-camera-HAL phones)
+  const switchCamera = useCallback(async (deviceId, expectedCallType = null) => {
     const activeStream = localStreamRef.current || localStream;
-    if (!activeStream || !activeCallRef.current || activeCallRef.current.callType !== 'video') {
+    if (!activeStream) return;
+
+    const effectiveCallType = expectedCallType || activeCallRef.current?.callType || (activeStream.getVideoTracks().length > 0 ? 'video' : 'audio');
+    if (effectiveCallType !== 'video') {
       return;
     }
 
@@ -2029,11 +2071,7 @@ export const useCall = () => {
       // Reuse existing live stream if already acquired for this callType
       let stream = localStreamRef.current;
       if (!hasLiveTracksForCallType(stream, callType)) {
-        const constraints = {
-          audio: true,
-          video: callType === 'video' ? (currentCameraId ? { deviceId: { exact: currentCameraId } } : true) : false
-        };
-        stream = await navigator.mediaDevices.getUserMedia(constraints);
+        stream = await acquireStreamWithPreferences(callType);
       }
 
       // Apply current pre-call mute / video off preferences
@@ -2046,6 +2084,11 @@ export const useCall = () => {
 
       setLocalStream(stream);
       localStreamRef.current = stream;
+      // Refresh labeled device lists now that media permission is active
+      enumerateAudioDevices();
+      if (callType === 'video') {
+        enumerateCameras();
+      }
       if (localVideoRef.current && localVideoRef.current.srcObject !== stream) {
         localVideoRef.current.srcObject = stream;
       }
@@ -2223,11 +2266,7 @@ export const useCall = () => {
       // (avoids reopening webcam hardware & racing with CallRoom preview cleanup)
       let stream = localStreamRef.current;
       if (!hasLiveTracksForCallType(stream, callType)) {
-        const constraints = {
-          audio: true,
-          video: callType === 'video' ? (currentCameraId ? { deviceId: { exact: currentCameraId } } : true) : false
-        };
-        stream = await navigator.mediaDevices.getUserMedia(constraints);
+        stream = await acquireStreamWithPreferences(callType);
       }
 
       // Apply current pre-call mute / video off preferences
@@ -2240,6 +2279,11 @@ export const useCall = () => {
 
       setLocalStream(stream);
       localStreamRef.current = stream;
+      // Refresh labeled device lists now that media permission is active
+      enumerateAudioDevices();
+      if (callType === 'video') {
+        enumerateCameras();
+      }
       if (localVideoRef.current && localVideoRef.current.srcObject !== stream) {
         localVideoRef.current.srcObject = stream;
       }
@@ -3105,8 +3149,8 @@ export const useCall = () => {
     }
   };
 
-  // Enumerate audio devices
-  const enumerateAudioDevices = async () => {
+  // Enumerate audio devices (syncs active track deviceId from localStreamRef)
+  const enumerateAudioDevices = useCallback(async () => {
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
       const microphones = devices.filter(d => d.kind === 'audioinput');
@@ -3115,20 +3159,22 @@ export const useCall = () => {
       setAvailableMicrophones(microphones);
       setAvailableSpeakers(speakers);
 
-      // Set current devices
-      if (localStream) {
-        const audioTracks = localStream.getAudioTracks();
+      // Set current microphone from active track if available
+      const streamObj = localStreamRef.current;
+      if (streamObj) {
+        const audioTracks = streamObj.getAudioTracks();
         if (audioTracks.length > 0) {
-          const settings = audioTracks[0].getSettings();
-          if (settings.deviceId) {
+          const settings = audioTracks[0].getSettings?.();
+          if (settings?.deviceId && microphones.some(m => m.deviceId === settings.deviceId)) {
             setCurrentMicrophoneId(settings.deviceId);
           }
         }
+      } else if (microphones.length > 0 && !currentMicrophoneIdRef.current) {
+        setCurrentMicrophoneId(microphones[0].deviceId);
       }
 
-      // For speakers, use default if available
-      if (speakers.length > 0 && !currentSpeakerId) {
-        // Try to get default speaker from audio element if available
+      // For speakers, keep valid preference or default to first output
+      if (speakers.length > 0 && (!currentSpeakerIdRef.current || !speakers.some(s => s.deviceId === currentSpeakerIdRef.current))) {
         setCurrentSpeakerId(speakers[0].deviceId || 'default');
       }
 
@@ -3137,7 +3183,7 @@ export const useCall = () => {
       console.error('Error enumerating audio devices:', error);
       return { microphones: [], speakers: [] };
     }
-  };
+  }, []);
 
   // Switch microphone (audio-only request so we never touch undefined callType or disrupt camera)
   const switchMicrophone = async (deviceId) => {
@@ -3191,26 +3237,52 @@ export const useCall = () => {
     }
   };
 
-  // Switch speaker (audio output)
-  const switchSpeaker = async (deviceId) => {
+  // Switch speaker (saves preference pre-call and applies immediately when remote media exists)
+  const switchSpeaker = useCallback(async (deviceId) => {
     try {
-      // Set sink ID for audio output (if supported)
-      if (remoteAudioRef.current && remoteAudioRef.current.setSinkId) {
-        await remoteAudioRef.current.setSinkId(deviceId);
-        setCurrentSpeakerId(deviceId);
-        toast.success('Speaker switched');
-      } else if (remoteVideoRef.current && remoteVideoRef.current.setSinkId) {
-        await remoteVideoRef.current.setSinkId(deviceId);
-        setCurrentSpeakerId(deviceId);
-        toast.success('Speaker switched');
-      } else {
+      const supportsSink = typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
+      if (!supportsSink) {
         toast.info('Speaker switching not supported in this browser');
+        return;
       }
+
+      // Always save preference so pre-call choice automatically applies when joining
+      setCurrentSpeakerId(deviceId);
+      currentSpeakerIdRef.current = deviceId;
+
+      let applied = false;
+      if (remoteAudioRef.current && typeof remoteAudioRef.current.setSinkId === 'function') {
+        await remoteAudioRef.current.setSinkId(deviceId);
+        applied = true;
+      }
+      if (remoteVideoRef.current && typeof remoteVideoRef.current.setSinkId === 'function') {
+        await remoteVideoRef.current.setSinkId(deviceId);
+        applied = true;
+      }
+
+      toast.success(applied ? 'Speaker switched' : 'Speaker selected for call');
     } catch (error) {
       console.error('Error switching speaker:', error);
       toast.error('Failed to switch speaker');
     }
-  };
+  }, []);
+
+  // Keep device lists live when headsets / Bluetooth earbuds / webcams are plugged or unplugged
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.addEventListener) return;
+    const handleDeviceChange = () => {
+      if (localStreamRef.current) {
+        enumerateAudioDevices();
+        if (localStreamRef.current.getVideoTracks().length > 0 || activeCallRef.current?.callType === 'video') {
+          enumerateCameras();
+        }
+      }
+    };
+    navigator.mediaDevices.addEventListener('devicechange', handleDeviceChange);
+    return () => {
+      navigator.mediaDevices.removeEventListener('devicechange', handleDeviceChange);
+    };
+  }, [enumerateAudioDevices, enumerateCameras]);
 
   // Monitor connection quality
   useEffect(() => {
