@@ -26,6 +26,7 @@ import Notification from "../models/notification.model.js";
 import Route from "../models/Route.js";
 import CallHistory from "../models/callHistory.model.js";
 import Reminder from "../models/reminder.model.js";
+import AdminLog from "../models/adminLog.model.js";
 import ImageShare from "../models/imageShare.model.js";
 import {
   getOrCreateYearInReviewToken,
@@ -892,6 +893,9 @@ export const getAdminYearInReview = async (req, res, next) => {
         const { year } = req.params;
         const currentYear = new Date().getFullYear();
         const adminId = req.user.id;
+        const adminObjectId = new mongoose.Types.ObjectId(adminId);
+        const isRootAdmin = req.user.role === 'rootadmin' || Boolean(req.user.isDefaultAdmin);
+        const scope = isRootAdmin ? 'platform' : 'personal';
 
         if (parseInt(year) > currentYear) {
             return res.status(400).json({ message: "System logs for the future are currently unavailable." });
@@ -911,159 +915,292 @@ export const getAdminYearInReview = async (req, res, next) => {
         const startDate = new Date(`${year}-01-01T00:00:00.000Z`);
         const endDate = new Date(`${year}-12-31T23:59:59.999Z`);
 
-        // 1. Listings Verified & Documents Checked
-        const listingsAgg = await Listing.aggregate([
-            {
-                $match: {
-                    isVerified: true,
-                    updatedAt: { $gte: startDate, $lte: endDate }
-                }
-            },
-            { $count: "total" }
-        ]);
-
-        const verifications = await PropertyVerification.countDocuments({
-            status: 'verified',
-            badgeIssuedAt: { $gte: startDate, $lte: endDate }
-        });
-
-        // 2. Financials
-        const bookingsAgg = await Booking.aggregate([
-            {
-                $match: {
-                    createdAt: { $gte: startDate, $lte: endDate },
-                    status: 'completed'
-                }
-            },
-            {
-                $group: {
-                    _id: null,
-                    count: { $sum: 1 },
-                    totalRevenue: { $sum: "$amount" }
-                }
-            }
-        ]);
-
-        const totalRevenue = bookingsAgg.length > 0 ? bookingsAgg[0].totalRevenue : 0;
-        const totalBookings = bookingsAgg.length > 0 ? bookingsAgg[0].count : 0;
-
-        // 3. User & Moderation
-        const usersCount = await User.countDocuments({
+        // Track this specific admin's logged actions for both personal recap & milestone count
+        const adminActionsCount = await AdminLog.countDocuments({
+            adminId: adminObjectId,
             createdAt: { $gte: startDate, $lte: endDate }
         });
 
-        const resolvedDisputes = await Dispute.countDocuments({
-            status: 'resolved',
-            updatedAt: { $gte: startDate, $lte: endDate }
-        });
+        let adminStats;
+        let hasActivity = false;
 
-        const activeReports = await Dispute.countDocuments({
-            status: 'pending',
-            createdAt: { $gte: startDate, $lte: endDate }
-        });
+        if (isRootAdmin) {
+            // Root Admin / Default Admin sees full platform-wide executive recap
+            const [
+                listingsAgg,
+                verifications,
+                bookingsAgg,
+                usersCount,
+                resolvedDisputes,
+                activeReports,
+                forumPostsTotal,
+                blogPostsTotal,
+                serviceRequestsTotal,
+                moversRequestsTotal,
+                calculationsTotal,
+                cityAgg,
+                referralsTotal,
+                loansTotal,
+                rentalRatingsTotal,
+                chatAggTotal,
+                platformSearches,
+                platformNotifs,
+                platformReminders
+            ] = await Promise.all([
+                Listing.aggregate([
+                    { $match: { isVerified: true, updatedAt: { $gte: startDate, $lte: endDate } } },
+                    { $count: "total" }
+                ]),
+                PropertyVerification.countDocuments({
+                    status: 'verified',
+                    badgeIssuedAt: { $gte: startDate, $lte: endDate }
+                }),
+                Booking.aggregate([
+                    { $match: { createdAt: { $gte: startDate, $lte: endDate }, status: 'completed' } },
+                    { $group: { _id: null, count: { $sum: 1 }, totalRevenue: { $sum: "$amount" } } }
+                ]),
+                User.countDocuments({ createdAt: { $gte: startDate, $lte: endDate } }),
+                Dispute.countDocuments({ status: 'resolved', updatedAt: { $gte: startDate, $lte: endDate } }),
+                Dispute.countDocuments({ status: { $in: ['open', 'under_review', 'pending'] }, createdAt: { $gte: startDate, $lte: endDate } }),
+                ForumPost.countDocuments({ createdAt: { $gte: startDate, $lte: endDate } }),
+                Blog.countDocuments({ published: true, publishedAt: { $gte: startDate, $lte: endDate } }),
+                ServiceRequest.countDocuments({ status: 'completed', updatedAt: { $gte: startDate, $lte: endDate } }),
+                MoversRequest.countDocuments({ status: 'completed', updatedAt: { $gte: startDate, $lte: endDate } }),
+                CalculationHistory.countDocuments({ createdAt: { $gte: startDate, $lte: endDate } }),
+                Listing.aggregate([
+                    { $match: { isVerified: true, createdAt: { $gte: startDate, $lte: endDate } } },
+                    { $group: { _id: "$city", count: { $sum: 1 } } },
+                    { $sort: { count: -1 } },
+                    { $limit: 1 }
+                ]),
+                CoinTransaction.countDocuments({ source: 'referral', createdAt: { $gte: startDate, $lte: endDate } }),
+                RentalLoan.countDocuments({ status: { $in: ['approved', 'disbursed', 'repaid'] }, createdAt: { $gte: startDate, $lte: endDate } }),
+                RentalRating.countDocuments({ createdAt: { $gte: startDate, $lte: endDate } }),
+                ChatHistory.aggregate([
+                    { $match: { createdAt: { $gte: startDate, $lte: endDate } } },
+                    { $group: { _id: null, total: { $sum: "$totalMessages" } } }
+                ]),
+                SavedSearch.countDocuments({ createdAt: { $gte: startDate, $lte: endDate } }),
+                Notification.countDocuments({ createdAt: { $gte: startDate, $lte: endDate } }),
+                Reminder.countDocuments({
+                    $or: [
+                        { scheduledTime: { $gte: startDate, $lte: endDate } },
+                        { createdAt: { $gte: startDate, $lte: endDate } }
+                    ]
+                })
+            ]);
 
-        const forumPostsTotal = await ForumPost.countDocuments({
-            createdAt: { $gte: startDate, $lte: endDate }
-        });
+            const totalRevenue = bookingsAgg.length > 0 ? bookingsAgg[0].totalRevenue : 0;
+            const totalBookings = bookingsAgg.length > 0 ? bookingsAgg[0].count : 0;
 
-        const blogPostsTotal = await Blog.countDocuments({
-            published: true,
-            publishedAt: { $gte: startDate, $lte: endDate }
-        });
+            hasActivity = verifications > 0 || totalBookings > 0 || usersCount > 0 || blogPostsTotal > 0 || adminActionsCount > 0;
 
-        const serviceRequestsTotal = await ServiceRequest.countDocuments({
-            status: 'completed',
-            updatedAt: { $gte: startDate, $lte: endDate }
-        });
-
-        const moversRequestsTotal = await MoversRequest.countDocuments({
-            status: 'completed',
-            updatedAt: { $gte: startDate, $lte: endDate }
-        });
-
-        const calculationsTotal = await CalculationHistory.countDocuments({
-            createdAt: { $gte: startDate, $lte: endDate }
-        });
-
-        // 4. Most Popular City
-        const cityAgg = await Listing.aggregate([
-            { $match: { isVerified: true, createdAt: { $gte: startDate, $lte: endDate } } },
-            { $group: { _id: "$city", count: { $sum: 1 } } },
-            { $sort: { count: -1 } },
-            { $limit: 1 }
-        ]);
-
-        const topCity = cityAgg.length > 0 ? cityAgg[0]._id : null;
-
-        const referralsTotal = await CoinTransaction.countDocuments({
-            source: 'referral',
-            createdAt: { $gte: startDate, $lte: endDate }
-        });
-
-        const loansTotal = await RentalLoan.countDocuments({
-            status: 'approved',
-            createdAt: { $gte: startDate, $lte: endDate }
-        });
-
-        const rentalRatingsTotal = await RentalRating.countDocuments({
-            createdAt: { $gte: startDate, $lte: endDate }
-        });
-
-        const chatAggTotal = await ChatHistory.aggregate([
-            {
-                $match: {
+            adminStats = {
+                listings: listingsAgg[0]?.total || 0,
+                verifications,
+                bookings: totalBookings,
+                users: usersCount,
+                revenue: totalRevenue,
+                topCity: cityAgg.length > 0 ? cityAgg[0]._id : null,
+                resolvedDisputes,
+                activeReports,
+                blogs: blogPostsTotal,
+                forumPosts: forumPostsTotal,
+                serviceRequests: serviceRequestsTotal,
+                moversRequests: moversRequestsTotal,
+                calculations: calculationsTotal,
+                referrals: referralsTotal,
+                loans: loansTotal,
+                rentalRatings: rentalRatingsTotal,
+                aiMessages: chatAggTotal.length > 0 ? chatAggTotal[0].total : 0,
+                savedSearches: platformSearches,
+                notifications: platformNotifs,
+                reminders: platformReminders,
+                adminActions: adminActionsCount
+            };
+        } else {
+            // Regular Admin sees their OWN personal contribution/activity (distinct per admin account!)
+            const [
+                myListingsCount,
+                myListingIds,
+                myVerifications,
+                myResolvedDisputes,
+                myActiveDisputes,
+                myForumPosts,
+                myBlogs,
+                myCalculations,
+                myLoansHandled,
+                myRentalRatings,
+                myReferrals,
+                myChatQuestionsAgg,
+                myChatFallbackAgg,
+                mySavedSearches,
+                myNotifications,
+                myReminders,
+                myCityAgg,
+                myServiceLogs,
+                myMoversLogs
+            ] = await Promise.all([
+                Listing.countDocuments({
+                    userRef: adminId,
                     createdAt: { $gte: startDate, $lte: endDate }
-                }
-            },
-            { $group: { _id: null, total: { $sum: "$totalMessages" } } }
-        ]);
-        const platformMessages = chatAggTotal.length > 0 ? chatAggTotal[0].total : 0;
+                }),
+                Listing.find({ userRef: adminId }).distinct('_id'),
+                PropertyVerification.countDocuments({
+                    $or: [
+                        { 'documents.ownershipProof.verifiedBy': adminObjectId },
+                        { 'documents.identityProof.verifiedBy': adminObjectId },
+                        { 'documents.addressProof.verifiedBy': adminObjectId },
+                        { 'physicalInspection.inspector': adminObjectId }
+                    ],
+                    updatedAt: { $gte: startDate, $lte: endDate }
+                }),
+                Dispute.countDocuments({
+                    'resolution.decidedBy': adminObjectId,
+                    updatedAt: { $gte: startDate, $lte: endDate }
+                }),
+                Dispute.countDocuments({
+                    status: { $in: ['open', 'under_review', 'pending'] },
+                    createdAt: { $gte: startDate, $lte: endDate }
+                }),
+                ForumPost.countDocuments({
+                    author: adminObjectId,
+                    createdAt: { $gte: startDate, $lte: endDate }
+                }),
+                Blog.countDocuments({
+                    author: adminObjectId,
+                    published: true,
+                    publishedAt: { $gte: startDate, $lte: endDate }
+                }),
+                CalculationHistory.countDocuments({
+                    userId: adminObjectId,
+                    createdAt: { $gte: startDate, $lte: endDate }
+                }),
+                RentalLoan.countDocuments({
+                    $or: [
+                        { approvedBy: adminObjectId },
+                        { rejectedBy: adminObjectId },
+                        { settledBy: adminObjectId },
+                        { writtenOffBy: adminObjectId }
+                    ],
+                    updatedAt: { $gte: startDate, $lte: endDate }
+                }),
+                RentalRating.countDocuments({
+                    $or: [{ tenantId: adminId }, { landlordId: adminId }],
+                    createdAt: { $gte: startDate, $lte: endDate }
+                }),
+                CoinTransaction.countDocuments({
+                    userId: adminObjectId,
+                    source: 'referral',
+                    createdAt: { $gte: startDate, $lte: endDate }
+                }),
+                ChatHistory.aggregate([
+                    { $match: { userId: adminObjectId } },
+                    { $unwind: '$messages' },
+                    { $match: { 'messages.role': 'user', 'messages.timestamp': { $gte: startDate, $lte: endDate } } },
+                    { $count: 'total' }
+                ]),
+                ChatHistory.aggregate([
+                    { $match: { userId: adminObjectId, createdAt: { $gte: startDate, $lte: endDate } } },
+                    { $group: { _id: null, total: { $sum: "$totalMessages" } } }
+                ]),
+                SavedSearch.countDocuments({
+                    userId: adminObjectId,
+                    createdAt: { $gte: startDate, $lte: endDate }
+                }),
+                Notification.countDocuments({
+                    userId: adminObjectId,
+                    createdAt: { $gte: startDate, $lte: endDate }
+                }),
+                Reminder.countDocuments({
+                    userId: adminObjectId,
+                    $or: [
+                        { scheduledTime: { $gte: startDate, $lte: endDate } },
+                        { createdAt: { $gte: startDate, $lte: endDate } }
+                    ]
+                }),
+                Listing.aggregate([
+                    { $match: { userRef: adminId, createdAt: { $gte: startDate, $lte: endDate } } },
+                    { $group: { _id: "$city", count: { $sum: 1 } } },
+                    { $sort: { count: -1 } },
+                    { $limit: 1 }
+                ]),
+                AdminLog.countDocuments({
+                    adminId: adminObjectId,
+                    targetModel: { $in: ['ServiceRequest', 'Service'] },
+                    createdAt: { $gte: startDate, $lte: endDate }
+                }),
+                AdminLog.countDocuments({
+                    adminId: adminObjectId,
+                    targetModel: { $in: ['MoversRequest', 'Movers'] },
+                    createdAt: { $gte: startDate, $lte: endDate }
+                })
+            ]);
 
-        const platformSearches = await SavedSearch.countDocuments({
-            createdAt: { $gte: startDate, $lte: endDate }
-        });
+            const myBookingsAgg = myListingIds.length > 0
+                ? await Booking.aggregate([
+                    {
+                        $match: {
+                            listingId: { $in: myListingIds },
+                            createdAt: { $gte: startDate, $lte: endDate },
+                            status: 'completed'
+                        }
+                    },
+                    { $group: { _id: null, count: { $sum: 1 }, totalRevenue: { $sum: "$amount" } } }
+                ])
+                : [];
 
-        const platformNotifs = await Notification.countDocuments({
-            createdAt: { $gte: startDate, $lte: endDate }
-        });
+            const myBookings = myBookingsAgg[0]?.count || 0;
+            const myRevenue = myBookingsAgg[0]?.totalRevenue || 0;
+            const myAiMessages = myChatQuestionsAgg[0]?.total || myChatFallbackAgg[0]?.total || 0;
 
-        const platformReminders = await Reminder.countDocuments({
-            $or: [
-                { scheduledTime: { $gte: startDate, $lte: endDate } },
-                { createdAt: { $gte: startDate, $lte: endDate } }
-            ]
-        });
+            adminStats = {
+                listings: myListingsCount,
+                verifications: myVerifications,
+                bookings: myBookings,
+                users: adminActionsCount, // Personal logged admin actions instead of global user count
+                revenue: myRevenue,
+                topCity: myCityAgg.length > 0 ? myCityAgg[0]._id : null,
+                resolvedDisputes: myResolvedDisputes,
+                activeReports: myActiveDisputes,
+                blogs: myBlogs,
+                forumPosts: myForumPosts,
+                serviceRequests: myServiceLogs,
+                moversRequests: myMoversLogs,
+                calculations: myCalculations,
+                referrals: myReferrals,
+                loans: myLoansHandled,
+                rentalRatings: myRentalRatings,
+                aiMessages: myAiMessages,
+                savedSearches: mySavedSearches,
+                notifications: myNotifications,
+                reminders: myReminders,
+                adminActions: adminActionsCount
+            };
 
-        const hasActivity = verifications > 0 || totalBookings > 0 || usersCount > 0 || blogPostsTotal > 0;
-
-        const adminStats = {
-            listings: listingsAgg[0]?.total || 0,
-            verifications,
-            bookings: totalBookings,
-            users: usersCount,
-            revenue: totalRevenue,
-            topCity,
-            resolvedDisputes,
-            activeReports,
-            blogs: blogPostsTotal,
-            forumPosts: forumPostsTotal,
-            serviceRequests: serviceRequestsTotal,
-            moversRequests: moversRequestsTotal,
-            calculations: calculationsTotal,
-            referrals: referralsTotal,
-            loans: loansTotal,
-            rentalRatings: rentalRatingsTotal,
-            aiMessages: platformMessages,
-            savedSearches: platformSearches,
-            notifications: platformNotifs,
-            reminders: platformReminders
-        };
+            hasActivity = (
+                adminActionsCount > 0 ||
+                myListingsCount > 0 ||
+                myVerifications > 0 ||
+                myResolvedDisputes > 0 ||
+                myBlogs > 0 ||
+                myForumPosts > 0 ||
+                myBookings > 0 ||
+                myLoansHandled > 0 ||
+                myAiMessages > 0 ||
+                myReminders > 0 ||
+                myCalculations > 0 ||
+                myNotifications > 0
+            );
+        }
 
         const personality = getAdminPersonality(adminStats);
         const existingShares = await getExistingYearInReviewShares(adminId, year, true);
 
         res.status(200).json({
             year,
+            scope,
+            isRootAdmin,
             stats: adminStats,
             personality,
             hasActivity,

@@ -9,7 +9,7 @@ import {
     FaFire, FaStamp, FaHandshake, FaTimes, FaCloud,
     FaComments, FaTools, FaCalculator, FaPenNib, FaTruck,
     FaRobot, FaSearchPlus, FaBell, FaMapMarkerAlt, FaPhone,
-    FaVolumeUp, FaVolumeMute
+    FaVolumeUp, FaVolumeMute, FaRedo
 } from 'react-icons/fa';
 import { toast } from 'react-toastify';
 import SocialSharePanel from '../components/SocialSharePanel';
@@ -51,6 +51,7 @@ const YearInReview = ({ isAdmin = false }) => {
     const [isMuted, setIsMuted] = useState(false);
     const [isHolding, setIsHolding] = useState(false);
     const [slideProgress, setSlideProgress] = useState(0);
+    const [avatarFailed, setAvatarFailed] = useState(false);
     const flashbackRef = useRef(null);
     const iconCaptureRef = useRef(null);
     const audioRef = useRef(null);
@@ -309,33 +310,43 @@ const YearInReview = ({ isAdmin = false }) => {
         };
     }, [isReviewAvailable, requestReviewFullscreen]);
 
+    const isPersonalAdmin = isAdmin && data?.scope === 'personal';
+
     const slideContent = isAdmin ? {
         intro: {
-            title: `Admin System Review ${year}`,
-            subtitle: "Platform Excellence",
-            content: "Driving the future of real estate management.",
+            title: isPersonalAdmin ? `Your Admin Review ${year}` : `Admin System Review ${year}`,
+            subtitle: isPersonalAdmin ? "Personal Admin Impact" : "Platform Executive Recap",
+            content: isPersonalAdmin
+                ? `Hey ${currentUser?.username || 'Admin'}, here is what you personally led in ${year}.`
+                : "Driving the future of real estate management.",
             icon: <FaShieldAlt className="text-8xl text-indigo-400 mb-6" />,
             color: "from-gray-900 via-indigo-950 to-gray-900",
         },
         stats: {
-            title: "Platform Growth",
-            content: data?.stats?.users > 0
-                ? `You managed ${data.stats.users} new users and oversaw ${data.stats.listings} total listings.`
-                : "System logs show consistent platform uptime and growth.",
-            subtitle: `${data?.stats?.bookings || 0} bookings and ${data?.stats?.referrals || 0} referrals handled flawlessly.`,
+            title: isPersonalAdmin ? "Your Admin Impact" : "Platform Growth",
+            content: isPersonalAdmin
+                ? `You logged ${data?.stats?.adminActions || 0} admin action${(data?.stats?.adminActions || 0) === 1 ? '' : 's'} and created ${data?.stats?.listings || 0} listing${(data?.stats?.listings || 0) === 1 ? '' : 's'}.`
+                : (data?.stats?.users > 0
+                    ? `You managed ${data.stats.users} new users and oversaw ${data.stats.listings} total listings.`
+                    : "System logs show consistent platform uptime and growth."),
+            subtitle: `${data?.stats?.bookings || 0} bookings and ${data?.stats?.referrals || 0} referrals handled.`,
             icon: <FaChartLine className="text-8xl text-emerald-400 mb-6" />,
             color: "from-gray-900 via-emerald-950 to-gray-900",
         },
         moderation: {
             title: "Safety First",
             content: `You resolved ${data?.stats?.resolvedDisputes || 0} disputes this year.`,
-            subtitle: `Currently monitoring ${data?.stats?.activeReports || 0} active reports.`,
+            subtitle: isPersonalAdmin
+                ? `${data?.stats?.activeReports || 0} open platform reports currently queued.`
+                : `Currently monitoring ${data?.stats?.activeReports || 0} active reports.`,
             icon: <FaHandshake className="text-8xl text-blue-400 mb-6" />,
             color: "from-gray-900 via-blue-950 to-gray-900",
         },
         verification: {
             title: "Trust Builder",
-            content: `Issued ${data?.stats?.verifications || 0} Property Verification Badges.`,
+            content: isPersonalAdmin
+                ? `Reviewed & verified ${data?.stats?.verifications || 0} property verification record${(data?.stats?.verifications || 0) === 1 ? '' : 's'}.`
+                : `Issued ${data?.stats?.verifications || 0} Property Verification Badges.`,
             subtitle: "Ensuring every listing meets UrbanSetu standards.",
             icon: <FaStamp className="text-8xl text-purple-400 mb-6" />,
             color: "from-gray-900 via-purple-950 to-gray-900",
@@ -344,7 +355,7 @@ const YearInReview = ({ isAdmin = false }) => {
             id: 'admin-finance',
             title: "Economic Impact",
             content: data?.stats?.revenue > 0
-                ? `₹${(data.stats.revenue).toLocaleString()} in platform transactions.`
+                ? `₹${(data.stats.revenue).toLocaleString('en-IN')} in ${isPersonalAdmin ? 'your listing' : 'platform'} transactions.`
                 : "Scaling revenue streams for the next quarter.",
             subtitle: `Top Activity Hub: ${data?.stats?.topCity || 'Multiple Regions'}`,
             icon: <FaCoins className="text-8xl text-yellow-500 mb-6" />,
@@ -353,20 +364,24 @@ const YearInReview = ({ isAdmin = false }) => {
         operational: {
             title: "Operational Excellence",
             content: `Handled ${(data?.stats?.serviceRequests || 0) + (data?.stats?.moversRequests || 0)} service and relocation requests.`,
-            subtitle: `Plus ${data?.stats?.loans || 0} rental loans approved and ${data?.stats?.rentalRatings || 0} rental ratings mutualized.`,
+            subtitle: `Plus ${data?.stats?.loans || 0} rental loans handled and ${data?.stats?.rentalRatings || 0} rental ratings.`,
             icon: <FaTools className="text-8xl text-orange-400 mb-6" />,
             color: "from-gray-900 via-orange-950 to-gray-900",
         },
         content: {
             title: "Content Dynasty",
-            content: `Published ${data?.stats?.blogs || 0} blog posts and moderated ${data?.stats?.forumPosts || 0} forum topics.`,
+            content: isPersonalAdmin
+                ? `Authored ${data?.stats?.blogs || 0} blog post${(data?.stats?.blogs || 0) === 1 ? '' : 's'} and started ${data?.stats?.forumPosts || 0} forum topic${(data?.stats?.forumPosts || 0) === 1 ? '' : 's'}.`
+                : `Published ${data?.stats?.blogs || 0} blog posts and moderated ${data?.stats?.forumPosts || 0} forum topics.`,
             subtitle: "Feeding the knowledge ecosystem.",
             icon: <FaPenNib className="text-8xl text-pink-400 mb-6" />,
             color: "from-gray-900 via-pink-950 to-gray-900",
         },
         insight: {
             title: "Insight Engine",
-            content: `Platform users performed ${data?.stats?.calculations || 0} real estate calculations.`,
+            content: isPersonalAdmin
+                ? `You ran ${data?.stats?.calculations || 0} real estate calculation${(data?.stats?.calculations || 0) === 1 ? '' : 's'}.`
+                : `Platform users performed ${data?.stats?.calculations || 0} real estate calculations.`,
             subtitle: "Data-driven decisions start here.",
             icon: <FaCalculator className="text-8xl text-sky-400 mb-6" />,
             color: "from-gray-900 via-sky-950 to-gray-900",
@@ -389,8 +404,12 @@ const YearInReview = ({ isAdmin = false }) => {
         },
         outro: {
             title: `Forward to ${parseInt(year) + 1}`,
-            content: "Successfully steering the platform into the future.",
-            subtitle: `Admin Log: ${(data?.stats?.listings || 0) + (data?.stats?.users || 0)} key milestones recorded.`,
+            content: isPersonalAdmin
+                ? "Thank you for strengthening UrbanSetu this year."
+                : "Successfully steering the platform into the future.",
+            subtitle: isPersonalAdmin
+                ? `Admin Log: ${(data?.stats?.adminActions || 0) + (data?.stats?.verifications || 0) + (data?.stats?.resolvedDisputes || 0) + (data?.stats?.blogs || 0)} personal milestones recorded.`
+                : `Admin Log: ${(data?.stats?.listings || 0) + (data?.stats?.users || 0)} key milestones recorded.`,
             icon: <FaFlag className="text-8xl text-white mb-6" />,
             color: "from-[#0f172a] via-[#1e293b] to-[#0f172a]",
             outro: true
@@ -671,6 +690,27 @@ const YearInReview = ({ isAdmin = false }) => {
         setCurrentSlide(prev => (prev > 0 ? prev - 1 : prev));
     };
 
+    const rewatchFromStart = useCallback((e) => {
+        e?.stopPropagation();
+        if (fullscreenBlockedRef.current) {
+            fullscreenBlockedRef.current = false;
+            requestReviewFullscreen();
+        }
+        slideElapsedRef.current = 0;
+        setSlideProgress(0);
+        setCurrentSlide(0);
+        if (audioRef.current) {
+            try {
+                audioRef.current.currentTime = 0;
+                if (!isMutedRef.current) {
+                    audioRef.current.play().catch(() => {});
+                }
+            } catch {
+                // Ignore audio seek errors
+            }
+        }
+    }, [requestReviewFullscreen]);
+
     // Reset slide elapsed clock & progress whenever the active slide changes
     useEffect(() => {
         slideElapsedRef.current = 0;
@@ -733,11 +773,14 @@ const YearInReview = ({ isAdmin = false }) => {
             } else if (e.key === 'f' || e.key === 'F') {
                 e.preventDefault();
                 toggleReviewFullscreen();
+            } else if (e.key === 'r' || e.key === 'R') {
+                e.preventDefault();
+                rewatchFromStart();
             }
         };
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [isReviewAvailable, isShareOpen, slides.length, toggleReviewFullscreen]);
+    }, [isReviewAvailable, isShareOpen, slides.length, toggleReviewFullscreen, rewatchFromStart]);
 
     const captureSlideCanvas = useCallback(async (slide) => {
         return renderYearInReviewSlideToCanvas({
@@ -968,13 +1011,26 @@ const YearInReview = ({ isAdmin = false }) => {
             {/* Header UI */}
             <div data-html2canvas-ignore="true" className="absolute top-7 sm:top-8 right-4 left-4 sm:right-6 sm:left-6 z-[60] flex justify-between items-center pointer-events-none">
                 <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-                    <div className="w-9 h-9 sm:w-10 sm:h-10 bg-white/10 backdrop-blur-xl border border-white/20 rounded-xl flex items-center justify-center shrink-0">
-                        <span className="font-black text-xs text-white">US</span>
+                    <div className="w-10 h-10 sm:w-11 sm:h-11 bg-white/10 backdrop-blur-xl border-2 border-white/25 rounded-full flex items-center justify-center shrink-0 overflow-hidden shadow-lg">
+                        {currentUser?.avatar && !avatarFailed ? (
+                            <img
+                                src={currentUser.avatar}
+                                alt={currentUser?.username || 'User avatar'}
+                                onError={() => setAvatarFailed(true)}
+                                className="w-full h-full object-cover"
+                            />
+                        ) : (
+                            <span className="font-black text-xs text-white">
+                                {currentUser?.username ? currentUser.username.slice(0, 2).toUpperCase() : 'US'}
+                            </span>
+                        )}
                     </div>
                     <div className="flex flex-col leading-tight min-w-0">
-                        <span className="font-black tracking-[0.2em] text-[10px] sm:text-xs uppercase opacity-75 truncate">UrbanSetu</span>
+                        <span className="font-black tracking-[0.2em] text-[10px] sm:text-xs uppercase opacity-75 truncate">
+                            UrbanSetu{isAdmin ? (isPersonalAdmin ? ' • Admin' : ' • Root') : ''}
+                        </span>
                         {currentUser?.username && (
-                            <span className="text-[11px] sm:text-xs font-semibold text-white/90 truncate max-w-[140px] sm:max-w-[220px]">
+                            <span className="text-[11px] sm:text-xs font-semibold text-white/95 truncate max-w-[140px] sm:max-w-[240px]">
                                 {currentUser.username}
                             </span>
                         )}
@@ -1082,25 +1138,35 @@ const YearInReview = ({ isAdmin = false }) => {
                                 initial={{ opacity: 0, y: 20 }}
                                 animate={{ opacity: 1, y: 0 }}
                                 transition={{ delay: 1.2 }}
-                                className="mt-12 flex flex-col items-center gap-6"
+                                className="mt-12 flex flex-col items-center gap-4"
                             >
-                                <button
-                                    onClick={handleShare}
-                                    disabled={isUploading}
-                                    className="flex items-center gap-4 bg-white text-gray-900 px-10 py-5 rounded-2xl font-black text-xl hover:scale-105 active:scale-95 transition-all shadow-2xl disabled:opacity-50"
-                                >
-                                    {isUploading ? (
-                                        <>
-                                            <UrbanSetuSpinner size="sm" />
-                                            Preparing...
-                                        </>
-                                    ) : (
-                                        <>
-                                            <FaCloud className="animate-pulse" /> Cloud Share
-                                        </>
-                                    )}
-                                </button>
-                                <button onClick={() => navigate(isAdmin ? '/admin' : '/user')} className="text-white/40 hover:text-white text-[10px] font-black uppercase tracking-widest transition-colors pb-4">Back to Dashboard</button>
+                                <div className="flex flex-col sm:flex-row items-center justify-center gap-3 w-full sm:w-auto">
+                                    <button
+                                        onClick={handleShare}
+                                        disabled={isUploading}
+                                        className="flex items-center justify-center gap-3 bg-white text-gray-900 px-8 py-4 rounded-2xl font-black text-lg hover:scale-105 active:scale-95 transition-all shadow-2xl disabled:opacity-50 w-full sm:w-auto"
+                                    >
+                                        {isUploading ? (
+                                            <>
+                                                <UrbanSetuSpinner size="sm" />
+                                                Preparing...
+                                            </>
+                                        ) : (
+                                            <>
+                                                <FaCloud className="animate-pulse" /> Cloud Share
+                                            </>
+                                        )}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={rewatchFromStart}
+                                        title="Rewatch from start (R)"
+                                        className="flex items-center justify-center gap-2.5 bg-white/10 hover:bg-white/20 border border-white/25 backdrop-blur-xl text-white px-8 py-4 rounded-2xl font-bold text-lg hover:scale-105 active:scale-95 transition-all shadow-xl w-full sm:w-auto"
+                                    >
+                                        <FaRedo className="text-sm" /> Rewatch from Start
+                                    </button>
+                                </div>
+                                <button onClick={() => navigate(isAdmin ? '/admin' : '/user')} className="text-white/50 hover:text-white text-[10px] font-black uppercase tracking-widest transition-colors pt-1 pb-4">Back to Dashboard</button>
                             </motion.div>
                         )}
                     </motion.div>
