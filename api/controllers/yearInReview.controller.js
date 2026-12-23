@@ -25,6 +25,7 @@ import SavedSearch from "../models/savedSearch.model.js";
 import Notification from "../models/notification.model.js";
 import Route from "../models/Route.js";
 import CallHistory from "../models/callHistory.model.js";
+import Reminder from "../models/reminder.model.js";
 import ImageShare from "../models/imageShare.model.js";
 import {
   getOrCreateYearInReviewToken,
@@ -79,21 +80,190 @@ const getExistingYearInReviewShares = async (userId, year, isAdmin = false) => {
     }
 };
 
-// Helper to determine personality
+// Multi-signal weighted persona engine so every user gets an identity matched to their actual activity
 const getPersonality = (stats) => {
-    if (stats.bookings > 0 || stats.rentals > 0) return { type: "The Action Taker", desc: "You don't just dream; you make moves. You secured your spot this year!" };
-    if (stats.reviews > 5) return { type: "The Community Voice", desc: "Your opinions matter, and you've helped guide many others this year." };
-    if (stats.wishlist > 20) return { type: "The Dreamer", desc: "You've curated an incredible list of future homes. Dreaming big is where it begins!" };
-    if (stats.views > 100) return { type: "The Master Explorer", desc: "You've seen it all! Your property knowledge is second to none." };
-    return { type: "The Urban Resident", desc: "A visionary hunter of perfect spaces." };
+    const candidates = [
+        {
+            key: 'mogul',
+            type: 'The Property Mogul',
+            tag: 'Portfolio Builder',
+            score: (stats.listingsCreated || 0) * 14 + (stats.listingsSold || 0) * 30 + (stats.listingsRented || 0) * 24,
+            desc: () => {
+                const parts = [];
+                if (stats.listingsCreated > 0) parts.push(`${stats.listingsCreated} listings`);
+                if (stats.listingsSold > 0) parts.push(`${stats.listingsSold} sales`);
+                if (stats.listingsRented > 0) parts.push(`${stats.listingsRented} rentals closed`);
+                return `Leading the market with ${parts.join(', ')}.`;
+            }
+        },
+        {
+            key: 'trust',
+            type: 'The Trust Architect',
+            tag: 'Verified Host',
+            score: (stats.verificationsEarned || 0) * 12 + (stats.rentalRatings || 0) * 10,
+            desc: () =>
+                stats.verificationsEarned > 0
+                    ? `Earned ${stats.verificationsEarned} verified property badge${stats.verificationsEarned === 1 ? '' : 's'} to build lasting trust.`
+                    : `Exchanged ${stats.rentalRatings} verified rental rating${stats.rentalRatings === 1 ? '' : 's'} this year.`
+        },
+        {
+            key: 'action',
+            type: 'The Deal Maker',
+            tag: 'Action Taker',
+            score: (stats.bookings || 0) * 28 + (stats.rentals || 0) * 28 + (stats.loans || 0) * 16,
+            desc: () => {
+                const moves = (stats.bookings || 0) + (stats.rentals || 0);
+                return moves > 0
+                    ? `Turned plans into action with ${moves} booking${moves === 1 ? '' : 's'} & rental contract${moves === 1 ? '' : 's'}.`
+                    : `Backed your move with smart rental financing this year.`;
+            }
+        },
+        {
+            key: 'ai',
+            type: 'The AI Power User',
+            tag: 'SetuAI Insider',
+            score: Math.min(240, (stats.aiQuestions || stats.aiMessages || 0) * 1.6) + (stats.savedSearches || 0) * 14,
+            desc: () => {
+                const q = stats.aiQuestions || stats.aiMessages || 0;
+                return `Unlocked smarter real estate decisions with ${q} SetuAI prompt${q === 1 ? '' : 's'}.`;
+            }
+        },
+        {
+            key: 'planner',
+            type: 'The Schedule Master',
+            tag: 'Task Planner',
+            score: (stats.remindersCompleted || 0) * 5 + (stats.remindersTotal || 0) * 2 + (stats.totalCalls || 0) * 4,
+            desc: () => `Stayed ahead of every milestone with ${stats.remindersTotal || 0} SetuAI reminder${stats.remindersTotal === 1 ? '' : 's'} (${stats.remindersCompleted || 0} completed).`
+        },
+        {
+            key: 'community',
+            type: 'The Community Voice',
+            tag: 'Community Star',
+            score: (stats.reviews || 0) * 12 + (stats.reviewReplies || 0) * 6 + (stats.forumPosts || 0) * 14 + (stats.forumEngagement || 0) * 5 + (stats.blogComments || 0) * 6 + (stats.helpfulVotesReceived || 0) * 4,
+            desc: () => `Shaped UrbanSetu with your reviews, forum discussions, and community insights.`
+        },
+        {
+            key: 'coins',
+            type: 'The SetuCoin Strategist',
+            tag: 'Reward Hunter',
+            score: Math.min(200, Math.sqrt(Math.max(0, stats.coins || 0)) * 3.2) + (stats.referrals || 0) * 20,
+            desc: () => `Stacked ${(stats.coins || 0).toLocaleString('en-IN')} SetuCoins${stats.referrals > 0 ? ` and brought in ${stats.referrals} new member${stats.referrals === 1 ? '' : 's'}` : ''}.`
+        },
+        {
+            key: 'finance',
+            type: 'The Financial Architect',
+            tag: 'Numbers Pro',
+            score: (stats.calculations || 0) * 10 + (stats.loansManagedInYear || 0) * 18,
+            desc: () =>
+                stats.calculations > 0
+                    ? `Backed every move with ${stats.calculations} real estate calculation${stats.calculations === 1 ? '' : 's'}.`
+                    : `Actively managed your rental financing throughout the year.`
+        },
+        {
+            key: 'navigator',
+            type: 'The Urban Navigator',
+            tag: 'Route Planner',
+            score: (stats.routesSaved || 0) * 16 + Math.min(120, (stats.routeDistance || 0) * 0.5),
+            desc: () => `Mapped ${stats.routesSaved} smart route${stats.routesSaved === 1 ? '' : 's'} covering ${stats.routeDistance || 0}km across the city.`
+        },
+        {
+            key: 'explorer',
+            type: 'The Master Explorer',
+            tag: 'Property Hunter',
+            score: Math.min(200, (stats.views || 0) * 2.2) + (stats.maxStreak || 0) * 6,
+            desc: () => `Unlocked ${stats.views} property detail${stats.views === 1 ? '' : 's'}${stats.maxStreak > 1 ? ` with a ${stats.maxStreak}-day streak` : ''}.`
+        },
+        {
+            key: 'dreamer',
+            type: 'The Visionary Curator',
+            tag: 'Curator',
+            score: (stats.wishlist || 0) * 5 + (stats.favorites || 0) * 4,
+            desc: () => `Curated ${stats.wishlist || 0} saved homes and ${stats.favorites || 0} favorite property shots.`
+        },
+        {
+            key: 'concierge',
+            type: 'The Effortless Mover',
+            tag: 'Concierge Pro',
+            score: ((stats.serviceRequests || 0) + (stats.moversRequests || 0)) * 22,
+            desc: () => `Made city living smooth with ${(stats.serviceRequests || 0) + (stats.moversRequests || 0)} service & mover requests.`
+        }
+    ];
+
+    const ranked = candidates
+        .filter((c) => c.score > 0)
+        .sort((a, b) => b.score - a.score);
+
+    if (ranked.length === 0) {
+        return {
+            type: 'The Urban Resident',
+            desc: 'A visionary hunter of perfect spaces.',
+            tags: ['UrbanSetu Member']
+        };
+    }
+
+    const primary = ranked[0];
+    const tags = ranked.slice(0, 3).map((c) => c.tag);
+
+    return {
+        type: primary.type,
+        desc: primary.desc(),
+        tags
+    };
 };
 
 const getAdminPersonality = (stats) => {
-    if (stats.revenue > 1000000 || stats.bookings > 100) return { type: "The Economic Catalyst", desc: "You've driven massive growth and financial vitality this year!" };
-    if (stats.resolvedDisputes > 10 || stats.verifications > 30) return { type: "The Platform Guardian", desc: "Safety and trust are your top priorities. You've kept UrbanSetu secure." };
-    if (stats.blogs > 15 || stats.forumPosts > 40) return { type: "The Visionary Curator", desc: "You've shaped the community narrative through insights and moderation." };
-    if (stats.users > 500) return { type: "The Scale Strategist", desc: "Managing growth at scale is your specialty. The ecosystem is thriving!" };
-    return { type: "The Urban Architect", desc: "Building the foundations of future city living." };
+    const candidates = [
+        {
+            key: 'economic',
+            type: 'The Economic Catalyst',
+            tag: 'Revenue Driver',
+            score: Math.min(260, (stats.revenue || 0) / 5000) + (stats.bookings || 0) * 3,
+            desc: () => `Drove ₹${(stats.revenue || 0).toLocaleString('en-IN')} in platform transactions across ${stats.bookings || 0} bookings.`
+        },
+        {
+            key: 'guardian',
+            type: 'The Platform Guardian',
+            tag: 'Trust & Safety',
+            score: (stats.resolvedDisputes || 0) * 14 + (stats.verifications || 0) * 8,
+            desc: () => `Issued ${stats.verifications || 0} verification badges and resolved ${stats.resolvedDisputes || 0} disputes.`
+        },
+        {
+            key: 'curator',
+            type: 'The Visionary Curator',
+            tag: 'Content Leader',
+            score: (stats.blogs || 0) * 14 + (stats.forumPosts || 0) * 6,
+            desc: () => `Published ${stats.blogs || 0} blog posts and oversaw ${stats.forumPosts || 0} community threads.`
+        },
+        {
+            key: 'scale',
+            type: 'The Scale Strategist',
+            tag: 'Growth Lead',
+            score: (stats.users || 0) * 2.5 + (stats.listings || 0) * 2 + (stats.referrals || 0) * 4,
+            desc: () => `Scaled UrbanSetu with ${stats.users || 0} new users and ${stats.listings || 0} verified listings.`
+        },
+        {
+            key: 'ops',
+            type: 'The Urban Architect',
+            tag: 'Operations Pro',
+            score: (stats.serviceRequests || 0) * 6 + (stats.moversRequests || 0) * 6 + (stats.reminders || 0) * 2 + (stats.aiMessages || 0) * 0.4,
+            desc: () => `Building the foundations of future city living with seamless operations.`
+        }
+    ];
+
+    const ranked = candidates.filter((c) => c.score > 0).sort((a, b) => b.score - a.score);
+    if (ranked.length === 0) {
+        return {
+            type: 'The Urban Architect',
+            desc: 'Building the foundations of future city living.',
+            tags: ['Platform Admin']
+        };
+    }
+
+    return {
+        type: ranked[0].type,
+        desc: ranked[0].desc(),
+        tags: ranked.slice(0, 3).map((c) => c.tag)
+    };
 };
 
 // Year in Review emails dispatch Dec 20-31 (Asia/Kolkata); banner stays available Dec 20 through Jan 15
@@ -390,6 +560,52 @@ export const getUserYearInReview = async (req, res, next) => {
             createdAt: { $gte: startDate, $lte: endDate }
         });
 
+        // Also capture ongoing loans created in an earlier year that had activity/EMIs/status updates in this year
+        const loansManagedInYear = await RentalLoan.countDocuments({
+            userId: userId,
+            $or: [
+                { createdAt: { $gte: startDate, $lte: endDate } },
+                { disbursedAt: { $gte: startDate, $lte: endDate } },
+                { approvedAt: { $gte: startDate, $lte: endDate } },
+                { defaultedAt: { $gte: startDate, $lte: endDate } },
+                { repaidAt: { $gte: startDate, $lte: endDate } },
+                { settledAt: { $gte: startDate, $lte: endDate } },
+                { updatedAt: { $gte: startDate, $lte: endDate } },
+                { 'emiSchedule.dueDate': { $gte: startDate, $lte: endDate } },
+                { 'emiSchedule.paidAt': { $gte: startDate, $lte: endDate } }
+            ]
+        });
+
+        const totalLoansAllTime = await RentalLoan.countDocuments({ userId: userId });
+
+        // Reminders stats (from RemindersPage & SetuAI scheduling)
+        const reminderAgg = await Reminder.aggregate([
+            {
+                $match: {
+                    userId: userObjectId,
+                    $or: [
+                        { scheduledTime: { $gte: startDate, $lte: endDate } },
+                        { createdAt: { $gte: startDate, $lte: endDate } }
+                    ]
+                }
+            },
+            {
+                $group: {
+                    _id: '$status',
+                    count: { $sum: 1 }
+                }
+            }
+        ]);
+
+        const reminderStatusMap = {};
+        for (const r of reminderAgg) {
+            reminderStatusMap[r._id] = r.count;
+        }
+        const remindersCompleted = (reminderStatusMap.triggered || 0) + (reminderStatusMap.dismissed || 0);
+        const remindersActive = (reminderStatusMap.scheduled || 0) + (reminderStatusMap.snoozed || 0);
+        const remindersCancelled = reminderStatusMap.cancelled || 0;
+        const remindersTotal = remindersCompleted + remindersActive + remindersCancelled;
+
         const rentalRatingsCount = await RentalRating.countDocuments({
             $or: [{ tenantId: userId }, { landlordId: userId }],
             createdAt: { $gte: startDate, $lte: endDate }
@@ -457,6 +673,21 @@ export const getUserYearInReview = async (req, res, next) => {
         ]);
         const coinsEarned = coinsAgg.length > 0 ? coinsAgg[0].total : 0;
 
+        // Count actual user prompts asked in this year (not session totalMessages which includes assistant replies & ignores message timestamps)
+        const chatUserAgg = await ChatHistory.aggregate([
+            { $match: { userId: userObjectId } },
+            { $unwind: '$messages' },
+            {
+                $match: {
+                    'messages.role': 'user',
+                    'messages.timestamp': { $gte: startDate, $lte: endDate }
+                }
+            },
+            { $count: 'total' }
+        ]);
+        const aiQuestionsCount = chatUserAgg[0]?.total || 0;
+
+        // Keep session-level totalMessages as fallback for legacy sessions without per-message timestamps
         const chatAgg = await ChatHistory.aggregate([
             {
                 $match: {
@@ -466,7 +697,7 @@ export const getUserYearInReview = async (req, res, next) => {
             },
             { $group: { _id: null, total: { $sum: "$totalMessages" } } }
         ]);
-        const totalMessages = chatAgg.length > 0 ? chatAgg[0].total : 0;
+        const totalMessages = aiQuestionsCount > 0 ? aiQuestionsCount : (chatAgg.length > 0 ? chatAgg[0].total : 0);
 
         const totalSearches = await SavedSearch.countDocuments({
             userId: userId,
@@ -502,7 +733,7 @@ export const getUserYearInReview = async (req, res, next) => {
         const totalInteractions = viewsCount + bookingsCount + wishlistCount + watchlistCount +
             reviewsCount + rentalsCount + favoriteCount + serviceCount +
             moversCount + forumPostsCount + forumEngagementCount + blogCommentsCount + calculationsCount + referralsCount +
-            loansCount + rentalRatingsCount + totalMessages + totalSearches + (coinsEarned > 0 ? 1 : 0) + routesSaved;
+            loansManagedInYear + rentalRatingsCount + totalMessages + totalSearches + (coinsEarned > 0 ? 1 : 0) + routesSaved + remindersTotal;
 
         // ... (Property Mogul code follows)
 
@@ -610,8 +841,15 @@ export const getUserYearInReview = async (req, res, next) => {
             calculations: calculationsCount,
             referrals: referralsCount,
             loans: loansCount,
+            loansManagedInYear,
+            totalLoansAllTime,
+            remindersTotal,
+            remindersCompleted,
+            remindersActive,
+            remindersCancelled,
             rentalRatings: rentalRatingsCount,
             aiMessages: totalMessages,
+            aiQuestions: aiQuestionsCount || totalMessages,
             savedSearches: totalSearches,
             notifications: totalNotifs,
             peakMonth,
@@ -789,6 +1027,13 @@ export const getAdminYearInReview = async (req, res, next) => {
             createdAt: { $gte: startDate, $lte: endDate }
         });
 
+        const platformReminders = await Reminder.countDocuments({
+            $or: [
+                { scheduledTime: { $gte: startDate, $lte: endDate } },
+                { createdAt: { $gte: startDate, $lte: endDate } }
+            ]
+        });
+
         const hasActivity = verifications > 0 || totalBookings > 0 || usersCount > 0 || blogPostsTotal > 0;
 
         const adminStats = {
@@ -810,7 +1055,8 @@ export const getAdminYearInReview = async (req, res, next) => {
             rentalRatings: rentalRatingsTotal,
             aiMessages: platformMessages,
             savedSearches: platformSearches,
-            notifications: platformNotifs
+            notifications: platformNotifs,
+            reminders: platformReminders
         };
 
         const personality = getAdminPersonality(adminStats);

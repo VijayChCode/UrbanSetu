@@ -2,13 +2,13 @@ import express from 'express';
 import crypto from 'crypto';
 import Listing from '../models/listing.model.js';
 import PropertyView from '../models/propertyView.model.js';
-import { verifyToken } from '../utils/verify.js';
+import { optionalAuth } from '../utils/verify.js';
 
 const router = express.Router();
 
 // POST /api/properties/:id/view
 // Count one view per user (or anonId) per window (6h). Skip admins and owners.
-router.post('/:id/view', async (req, res) => {
+router.post('/:id/view', optionalAuth, async (req, res) => {
   try {
     const { id: propertyId } = req.params;
 

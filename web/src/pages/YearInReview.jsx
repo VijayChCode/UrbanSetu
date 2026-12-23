@@ -374,7 +374,7 @@ const YearInReview = ({ isAdmin = false }) => {
         engagement: {
             title: "Digital Ecosystem",
             content: `${data?.stats?.aiMessages || 0} AI assistant queries and ${data?.stats?.savedSearches || 0} tailored searches.`,
-            subtitle: `Platform heartbeat: ${data?.stats?.notifications || 0} notifications delivered.`,
+            subtitle: `Heartbeat: ${data?.stats?.notifications || 0} notifications • ${data?.stats?.reminders || 0} AI reminders scheduled.`,
             icon: <FaRobot className="text-8xl text-violet-400 mb-6" />,
             color: "from-gray-900 via-violet-950 to-gray-900",
         },
@@ -382,6 +382,7 @@ const YearInReview = ({ isAdmin = false }) => {
             title: `Your ${year} Identity`,
             content: data?.personality?.type || "The Urban Architect",
             subtitle: data?.personality?.desc || "Building the foundations of future city living.",
+            tags: Array.isArray(data?.personality?.tags) ? data.personality.tags : [],
             icon: <FaRocket className="text-8xl text-emerald-400 mb-6" />,
             color: "from-gray-900 via-emerald-950 to-gray-900",
             highlight: true
@@ -495,15 +496,32 @@ const YearInReview = ({ isAdmin = false }) => {
             icon: <FaTools className="text-8xl text-amber-400 mb-6" />,
             color: "from-amber-950 via-[#1a0a00] to-amber-950",
         },
-        trust: {
-            title: "Trusted Member",
-            content: data?.stats?.rentalRatings > 0 ? `You participated in ${data.stats.rentalRatings} verified rating exchanges.` : "You didn't participate in verified rating exchanges this year.",
-            subtitle: data?.stats?.verificationsEarned > 0
-                ? `And earned ${data?.stats?.verificationsEarned} Verified Property Badges! 🛡️`
-                : "Building a reputation that opens doors.",
-            icon: <FaShieldAlt className="text-8xl text-blue-500 mb-6" />,
-            color: "from-blue-950 via-[#000a1a] to-blue-950",
-        },
+        trust: (() => {
+            const ratings = data?.stats?.rentalRatings || 0;
+            const badges = data?.stats?.verificationsEarned || 0;
+            let content;
+            let subtitle;
+            if (badges > 0 && ratings > 0) {
+                content = `You earned ${badges} Verified Property Badge${badges === 1 ? '' : 's'}! 🛡️`;
+                subtitle = `Plus ${ratings} verified rental rating exchange${ratings === 1 ? '' : 's'}.`;
+            } else if (badges > 0) {
+                content = `You earned ${badges} Verified Property Badge${badges === 1 ? '' : 's'}! 🛡️`;
+                subtitle = "Building a reputation that opens doors.";
+            } else if (ratings > 0) {
+                content = `You participated in ${ratings} verified rating exchange${ratings === 1 ? '' : 's'}.`;
+                subtitle = "Building a reputation that opens doors.";
+            } else {
+                content = "No verified badges or rating exchanges logged this year.";
+                subtitle = "Get your listings verified to stand out with trust.";
+            }
+            return {
+                title: "Trusted Member",
+                content,
+                subtitle,
+                icon: <FaShieldAlt className="text-8xl text-blue-500 mb-6" />,
+                color: "from-blue-950 via-[#000a1a] to-blue-950",
+            };
+        })(),
         communication: {
             title: "Communication Hub",
             content: data?.stats?.totalCalls > 0 ? `You connected via ${data.stats.totalCalls} calls for ${data.stats.callDuration} minutes.` : "You didn't make or receive any calls on the platform this year.",
@@ -529,13 +547,57 @@ const YearInReview = ({ isAdmin = false }) => {
             icon: <FaCalculator className="text-8xl text-teal-400 mb-6" />,
             color: "from-teal-950 via-[#001a1a] to-teal-950",
         },
-        loans: {
-            title: "Smart Finance",
-            content: data?.stats?.loans > 0 ? `You secured ${data.stats.loans} rental loans to manage your cash flow.` : "You didn't apply for any rental loans this year.",
-            subtitle: "Empowering your move with financial flexibility.",
-            icon: <FaCoins className="text-8xl text-green-500 mb-6" />,
-            color: "from-green-950 via-[#051a00] to-green-950",
-        },
+        loans: (() => {
+            const applied = data?.stats?.loans || 0;
+            const managed = data?.stats?.loansManagedInYear || 0;
+            let content;
+            let subtitle;
+            if (applied > 0) {
+                content = `You applied for ${applied} rental loan${applied === 1 ? '' : 's'} this year to manage your cash flow.`;
+                subtitle = managed > applied
+                    ? `Managing ${managed} total rental loan${managed === 1 ? '' : 's'} during ${year}.`
+                    : "Empowering your move with financial flexibility.";
+            } else if (managed > 0) {
+                content = `You managed ${managed} ongoing rental loan${managed === 1 ? '' : 's'} during ${year}.`;
+                subtitle = "Carried forward from an earlier contract — stay on top of your EMIs.";
+            } else {
+                content = "You didn't apply for or manage any rental loans this year.";
+                subtitle = "Empowering your move with financial flexibility.";
+            }
+            return {
+                title: "Smart Finance",
+                content,
+                subtitle,
+                icon: <FaCoins className="text-8xl text-green-500 mb-6" />,
+                color: "from-green-950 via-[#051a00] to-green-950",
+            };
+        })(),
+        reminders: (() => {
+            const total = data?.stats?.remindersTotal || 0;
+            const completed = data?.stats?.remindersCompleted || 0;
+            const active = data?.stats?.remindersActive || 0;
+            const cancelled = data?.stats?.remindersCancelled || 0;
+            let content;
+            let subtitle;
+            if (total > 0) {
+                content = `You scheduled ${total} SetuAI task reminder${total === 1 ? '' : 's'} (${completed} completed / sent)!`;
+                subtitle = active > 0
+                    ? `${active} active alert${active === 1 ? '' : 's'} queued${cancelled > 0 ? ` • ${cancelled} cancelled` : ''}.`
+                    : cancelled > 0
+                        ? `${cancelled} cancelled alert${cancelled === 1 ? '' : 's'} — staying sharp on what matters.`
+                        : "Never missed a property follow-up or deadline.";
+            } else {
+                content = "You didn't schedule any SetuAI task reminders this year.";
+                subtitle = "Ask SetuAI anytime to set property follow-up alerts!";
+            }
+            return {
+                title: "Smart Planner",
+                content,
+                subtitle,
+                icon: <FaBell className="text-8xl text-amber-400 mb-6" />,
+                color: "from-amber-950 via-[#1a0f00] to-amber-950",
+            };
+        })(),
         networker: {
             title: "Community Growth",
             content: data?.stats?.referrals > 0 ? `You introduced ${data.stats.referrals} new members to UrbanSetu!` : "You didn't refer any new members this year.",
@@ -543,17 +605,33 @@ const YearInReview = ({ isAdmin = false }) => {
             icon: <FaUsers className="text-8xl text-pink-400 mb-6" />,
             color: "from-pink-950 via-[#1a000d] to-pink-950",
         },
-        digital: {
-            title: "Digital Footprint",
-            content: (data?.stats?.aiMessages > 0 || data?.stats?.savedSearches > 0) ? `You asked our AI assistant ${data?.stats?.aiMessages || 0} questions and tracked ${data?.stats?.savedSearches || 0} specific markets.` : "You didn't interact with our AI or save searches this year.",
-            subtitle: data?.stats?.notifications > 0 ? `Stayed connected with ${data.stats.notifications} smart notifications.` : "Notifications were quiet for your account.",
-            icon: <FaRobot className="text-8xl text-violet-400 mb-6" />,
-            color: "from-violet-950 via-[#0a001a] to-violet-950",
-        },
+        digital: (() => {
+            const prompts = data?.stats?.aiQuestions ?? data?.stats?.aiMessages ?? 0;
+            const searches = data?.stats?.savedSearches || 0;
+            const notifs = data?.stats?.notifications || 0;
+            let content;
+            if (prompts > 0 && searches > 0) {
+                content = `You asked our AI assistant ${prompts} question${prompts === 1 ? '' : 's'} and tracked ${searches} specific market${searches === 1 ? '' : 's'}.`;
+            } else if (prompts > 0) {
+                content = `You asked SetuAI ${prompts} question${prompts === 1 ? '' : 's'} to power your property decisions!`;
+            } else if (searches > 0) {
+                content = `You tracked ${searches} tailored market search${searches === 1 ? '' : 'es'} this year!`;
+            } else {
+                content = "You didn't interact with SetuAI or save searches this year.";
+            }
+            return {
+                title: "Digital Footprint",
+                content,
+                subtitle: notifs > 0 ? `Stayed connected with ${notifs} smart notification${notifs === 1 ? '' : 's'}.` : "Notifications were quiet for your account.",
+                icon: <FaRobot className="text-8xl text-violet-400 mb-6" />,
+                color: "from-violet-950 via-[#0a001a] to-violet-950",
+            };
+        })(),
         persona: {
             title: `Your ${year} Identity`,
             content: data?.personality?.type || "The Urban Resident",
             subtitle: data?.personality?.desc || "A visionary hunter of perfect spaces.",
+            tags: Array.isArray(data?.personality?.tags) ? data.personality.tags : [],
             icon: <FaRocket className="text-8xl text-green-400 mb-6" />,
             color: "from-green-950 via-[#001a0a] to-green-950",
             highlight: true
@@ -979,6 +1057,24 @@ const YearInReview = ({ isAdmin = false }) => {
                         <p className="text-xl md:text-3xl font-medium text-indigo-100/80 max-w-xl mx-auto leading-relaxed">
                             {currentData.content}
                         </p>
+
+                        {Array.isArray(currentData.tags) && currentData.tags.length > 0 && (
+                            <motion.div
+                                initial={{ opacity: 0, y: 12 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{ delay: 0.45 }}
+                                className="mt-6 flex flex-wrap items-center justify-center gap-2"
+                            >
+                                {currentData.tags.map((tag) => (
+                                    <span
+                                        key={tag}
+                                        className="px-3.5 py-1.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-white/10 border border-white/20 text-indigo-100 backdrop-blur-md"
+                                    >
+                                        {tag}
+                                    </span>
+                                ))}
+                            </motion.div>
+                        )}
 
                         {currentData.outro && (
                             <motion.div
