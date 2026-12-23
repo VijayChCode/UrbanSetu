@@ -138,14 +138,24 @@ export const useCall = () => {
     setReconnectReason(null);
   }, []);
 
-  // Helper to start a guaranteed reconnect countdown that ends the call on BOTH sides if unrecovered
-  const startReconnectCountdown = useCallback((seconds, reason) => {
+  // Helper to start or refresh a reconnect countdown that ends the call on BOTH sides if unrecovered
+  const startReconnectCountdown = useCallback((seconds, reason, options = {}) => {
+    const { reset = false } = options;
     if (!activeCallRef.current?.callId || callStateRef.current !== 'active') return;
     setIsReconnecting(true);
     setReconnectReason(reason);
 
-    // Don't reset an already running shorter/equal countdown for the same reason
-    if (reconnectTimeoutRef.current) return;
+    // Avoid resetting an already running countdown unless explicitly requested (e.g., peer rejoined)
+    if (reconnectTimeoutRef.current && !reset) return;
+
+    if (reconnectTimeoutRef.current) {
+      clearTimeout(reconnectTimeoutRef.current);
+      reconnectTimeoutRef.current = null;
+    }
+    if (reconnectCountdownIntervalRef.current) {
+      clearInterval(reconnectCountdownIntervalRef.current);
+      reconnectCountdownIntervalRef.current = null;
+    }
 
     const deadline = Date.now() + seconds * 1000;
     setReconnectSecondsLeft(seconds);
@@ -230,7 +240,13 @@ export const useCall = () => {
 
     // Always emit a new MediaStream wrapper so React effects reliably re-attach to <video>
     setRemoteStream(new MediaStream(stream.getTracks()));
-  }, []);
+
+    // Clear stale reconnecting UI once a live remote track is flowing on a connected peer
+    const pc = peerRef.current?._pc;
+    if (pc && (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed' || pc.connectionState === 'connected')) {
+      clearReconnectCountdown();
+    }
+  }, [clearReconnectCountdown]);
 
   // Helper to handle simple-peer 'stream' event safely without losing tracks
   const handleIncomingRemoteStream = useCallback((stream) => {
@@ -1155,8 +1171,10 @@ export const useCall = () => {
     const handlePeerResumed = ({ callId, role }) => {
       if ((activeCallRef.current && activeCallRef.current.callId === callId) ||
         (incomingCallRef.current && incomingCallRef.current.callId === callId)) {
-        // Don't clear isReconnecting here — it will be cleared when ICE connects
-        console.log(`[Call] Peer ${role} has resumed for call ${callId}`);
+        // The other party IS back — switch reason from "Waiting..." to "restoring media"
+        // and give WebRTC ICE/SDP renegotiation a fresh 25s window instead of timing out at 3s
+        console.log(`[Call] Peer ${role} has resumed for call ${callId} — resetting negotiation window`);
+        startReconnectCountdown(25, 'restoring-media', { reset: true });
       }
     };
 
@@ -1643,21 +1661,67 @@ export const useCall = () => {
     }
   }, [currentCameraId]);
 
-  // Switch camera (video-only request so mobile browsers never drop active audio!)
+  // Switch camera (mobile-safe: releases old camera hardware first on single-camera-HAL phones
+  // and cascades through deviceId -> facingMode -> default constraints to prevent NotReadableError/OverconstrainedError)
   const switchCamera = useCallback(async (deviceId) => {
-    if (!localStream || !activeCall || activeCall.callType !== 'video') {
+    const activeStream = localStreamRef.current || localStream;
+    if (!activeStream || !activeCallRef.current || activeCallRef.current.callType !== 'video') {
       return;
     }
 
-    try {
-      const newStream = await navigator.mediaDevices.getUserMedia({
-        video: { deviceId: { exact: deviceId } },
-        audio: false
-      });
+    const oldVideoTrack = activeStream.getVideoTracks()[0] || null;
+    const oldSettings = oldVideoTrack?.getSettings?.() || {};
+    const targetFacingMode = oldSettings.facingMode === 'environment' ? 'user' : 'environment';
+    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || '');
 
-      const videoTrack = newStream.getVideoTracks()[0];
-      if (!videoTrack) throw new Error('No video track returned');
-      videoTrack.enabled = isVideoEnabled;
+    const acquireCameraTrack = async () => {
+      const constraintAttempts = [
+        ...(deviceId ? [{ video: { deviceId: { exact: deviceId } }, audio: false }] : []),
+        { video: { facingMode: { exact: targetFacingMode } }, audio: false },
+        { video: { facingMode: targetFacingMode }, audio: false },
+        { video: true, audio: false }
+      ];
+
+      let lastErr = null;
+      for (const constraints of constraintAttempts) {
+        try {
+          const s = await navigator.mediaDevices.getUserMedia(constraints);
+          const track = s.getVideoTracks()[0];
+          if (track) return { stream: s, track };
+        } catch (err) {
+          lastErr = err;
+          if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+            throw err;
+          }
+        }
+      }
+      throw lastErr || new Error('Unable to access target camera');
+    };
+
+    try {
+      // On mobile devices, release the currently open camera FIRST so Android/iOS camera HAL
+      // does not reject opening the opposite lens with NotReadableError!
+      let stoppedOldEarly = false;
+      if (isMobile && oldVideoTrack) {
+        oldVideoTrack.stop();
+        stoppedOldEarly = true;
+      }
+
+      let result;
+      try {
+        result = await acquireCameraTrack();
+      } catch (firstErr) {
+        if (!stoppedOldEarly && oldVideoTrack && (firstErr?.name === 'NotReadableError' || firstErr?.name === 'AbortError' || firstErr?.name === 'OverconstrainedError')) {
+          oldVideoTrack.stop();
+          stoppedOldEarly = true;
+          result = await acquireCameraTrack();
+        } else {
+          throw firstErr;
+        }
+      }
+
+      const videoTrack = result.track;
+      videoTrack.enabled = isVideoEnabledRef.current;
 
       const sender = peerRef.current?._pc?.getSenders()?.find(s =>
         s.track && s.track.kind === 'video'
@@ -1667,24 +1731,37 @@ export const useCall = () => {
         await sender.replaceTrack(videoTrack);
       }
 
-      const oldVideoTrack = localStream.getVideoTracks()[0];
       if (oldVideoTrack) {
-        oldVideoTrack.stop();
-        localStream.removeTrack(oldVideoTrack);
+        if (!stoppedOldEarly) oldVideoTrack.stop();
+        activeStream.removeTrack(oldVideoTrack);
       }
-      localStream.addTrack(videoTrack);
+      activeStream.addTrack(videoTrack);
 
+      // Update ref & state with a fresh wrapper so preview & speaking indicators stay synced
+      const updatedStream = new MediaStream(activeStream.getTracks());
+      localStreamRef.current = updatedStream;
+      setLocalStream(updatedStream);
       if (localVideoRef.current) {
-        localVideoRef.current.srcObject = localStream;
+        localVideoRef.current.srcObject = updatedStream;
+        localVideoRef.current.play().catch(() => {});
       }
 
-      setCurrentCameraId(deviceId);
+      const resolvedId = videoTrack.getSettings?.()?.deviceId || deviceId;
+      if (resolvedId) setCurrentCameraId(resolvedId);
       toast.success('Camera switched');
     } catch (error) {
       console.error('Error switching camera:', error);
-      toast.error('Failed to switch camera');
+      if (error?.name === 'NotAllowedError' || error?.name === 'PermissionDeniedError') {
+        toast.error('Camera permission denied by browser settings.');
+      } else if (error?.name === 'NotReadableError') {
+        toast.error('Camera is busy or locked by another app/browser.');
+      } else if (error?.name === 'OverconstrainedError') {
+        toast.error('Selected camera is unavailable on this device.');
+      } else {
+        toast.error('Failed to switch camera');
+      }
     }
-  }, [localStream, activeCall, isVideoEnabled]);
+  }, [localStream]);
 
   // Initialize call
   const initiateCall = async (appointmentId, receiverId, callType) => {
@@ -2942,7 +3019,7 @@ export const useCall = () => {
               }
             }, 50);
           }
-        } else if (localStream && callType === 'video' && currentCameraId) {
+        } else if (localStream && activeCall?.callType === 'video' && currentCameraId) {
           // Fallback: recreate camera stream if original not stored
           const cameraStream = await navigator.mediaDevices.getUserMedia({
             video: { deviceId: { exact: currentCameraId } },
@@ -3062,40 +3139,55 @@ export const useCall = () => {
     }
   };
 
-  // Switch microphone
+  // Switch microphone (audio-only request so we never touch undefined callType or disrupt camera)
   const switchMicrophone = async (deviceId) => {
     try {
-      if (!localStream) return;
+      const currentStream = localStreamRef.current || localStream;
+      if (!currentStream) return;
 
       const newStream = await navigator.mediaDevices.getUserMedia({
         audio: { deviceId: { exact: deviceId } },
-        video: callType === 'video' ? (currentCameraId ? { deviceId: { exact: currentCameraId } } : true) : false
+        video: false
       });
 
-      // Replace audio tracks
       const audioTrack = newStream.getAudioTracks()[0];
+      if (!audioTrack) throw new Error('No audio track returned');
+
+      // Preserve current mute state
+      audioTrack.enabled = !isMutedRef.current;
+
+      // Replace audio track on active WebRTC peer connection
       const sender = peerRef.current?._pc?.getSenders()?.find(s =>
         s.track && s.track.kind === 'audio'
       );
-
       if (sender && peerRef.current) {
         await sender.replaceTrack(audioTrack);
       }
 
-      // Update local stream
-      localStream.getAudioTracks().forEach(track => track.stop());
-      localStream.addTrack(audioTrack);
+      // Stop and remove old audio tracks, then attach the new audio track
+      currentStream.getAudioTracks().forEach(track => {
+        track.stop();
+        currentStream.removeTrack(track);
+      });
+      currentStream.addTrack(audioTrack);
 
-      // Stop video track from new stream (we only needed audio)
-      if (callType === 'video') {
-        newStream.getVideoTracks().forEach(track => track.stop());
-      }
+      // Emit a fresh MediaStream wrapper so mic-level & speaking indicators re-bind
+      const updatedStream = new MediaStream(currentStream.getTracks());
+      localStreamRef.current = updatedStream;
+      setLocalStream(updatedStream);
 
-      setCurrentMicrophoneId(deviceId);
+      const resolvedId = audioTrack.getSettings?.()?.deviceId || deviceId;
+      setCurrentMicrophoneId(resolvedId);
       toast.success('Microphone switched');
     } catch (error) {
       console.error('Error switching microphone:', error);
-      toast.error('Failed to switch microphone');
+      if (error?.name === 'NotAllowedError' || error?.name === 'PermissionDeniedError') {
+        toast.error('Microphone permission denied');
+      } else if (error?.name === 'NotReadableError') {
+        toast.error('Selected microphone is busy or unavailable');
+      } else {
+        toast.error('Failed to switch microphone');
+      }
     }
   };
 
@@ -3175,11 +3267,14 @@ export const useCall = () => {
 
         setConnectionQuality(quality);
         
-        // Safety net: if we have confirmed good connection quality, clear any stale Reconnecting overlay
-        if (quality !== 'poor' && quality !== 'connecting' && isReconnecting) {
-          console.log(`[Call Quality] Auto-clearing Reconnecting state (Quality: ${quality})`);
-          setIsReconnecting(false);
-          setReconnectReason(null);
+        // Safety net: if the peer is actually connected with flowing packets, clear any stale Reconnecting banner
+        const pc = peerRef.current?._pc;
+        const isPeerHealthy = pc && (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed' || pc.connectionState === 'connected');
+        if ((quality !== 'poor' && quality !== 'connecting') || isPeerHealthy) {
+          if (reconnectTimeoutRef.current || isReconnecting) {
+            console.log(`[Call Quality] Auto-clearing Reconnecting state (Quality: ${quality}, ICE: ${pc?.iceConnectionState})`);
+            clearReconnectCountdown();
+          }
         }
       } catch (error) {
         // Silently ignore errors during teardown

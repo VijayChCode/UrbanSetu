@@ -53,12 +53,13 @@ export default function CallRoom() {
   const [isLeaving, setIsLeaving] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
   const localVideoRef = useRef(null);
-  const notifiedParticipantInLobbyRef = useRef(false);
-  const notifiedHostReadyRef = useRef(false);
   const localStreamRef = useRef(null);
   const callStateRef = useRef(null);
+  const callerInRoomRef = useRef(false);
   const prevCallStateRef = useRef(null);
   const linkCountdownRef = useRef(null);
+  const notifiedParticipantInLobbyRef = useRef(false);
+  const notifiedHostReadyRef = useRef(false);
 
   useEffect(() => {
     localStreamRef.current = localStream;
@@ -67,6 +68,10 @@ export default function CallRoom() {
   useEffect(() => {
     callStateRef.current = callState;
   }, [callState]);
+
+  useEffect(() => {
+    callerInRoomRef.current = callerInRoom;
+  }, [callerInRoom]);
 
   // Dynamic page title
   const isVideoCall = (callData?.callType || routeCallType) === 'video';
@@ -218,11 +223,15 @@ export default function CallRoom() {
 
     const handleCallerWaiting = (data) => {
       if (data?.callId === callData?.callId || data?.token === token) {
-        console.log('[CallRoom] Caller waiting event:', data);
+        if (callStateRef.current === 'active') return;
         if (!callData.isCaller) {
-          setCallerInRoom(true);
-          // Re-announce joiner presence so host always immediately sees us in lobby
-          socket.emit('call-link-presence', { callId: callData.callId, token, isCaller: false });
+          const wasInRoom = callerInRoomRef.current;
+          if (!wasInRoom) {
+            console.log('[CallRoom] Caller waiting event:', data);
+            setCallerInRoom(true);
+            // Re-announce presence ONCE when host transitions into the room (breaks ping-pong loop!)
+            socket.emit('call-link-presence', { callId: callData.callId, token, isCaller: false });
+          }
           if (!notifiedHostReadyRef.current) {
             notifiedHostReadyRef.current = true;
             toast.info(`${data?.callerName || callData.callerName || 'Host'} is ready in the room. You can join now.`);

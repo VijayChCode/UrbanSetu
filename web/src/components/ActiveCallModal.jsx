@@ -751,6 +751,8 @@ const ActiveCallModal = ({
                  <span className="text-slate-300 text-[11px] leading-tight truncate">
                     {reconnectReason === 'local-offline' 
                       ? "Network lost. Trying to restore..."
+                      : reconnectReason === 'restoring-media'
+                      ? `${otherPartyName || 'Participant'} rejoined — restoring audio & video...`
                       : reconnectReason === 'remote-disconnected'
                       ? `Waiting for ${otherPartyName || 'Participant'} to return...`
                       : "Restoring connection..."}

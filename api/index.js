@@ -1798,11 +1798,11 @@ io.on('connection', (socket) => {
     });
 
     // TIMING FIX: If the joiner just announced presence, check if the host
-    // is ALREADY in activeCalls (host entered before joiner opened CallRoom).
-    // If so, immediately notify the joiner that the caller is waiting.
+    // is ALREADY waiting in activeCalls (host entered before joiner opened CallRoom).
+    // Only emit when status is strictly 'waiting' so active calls never ping-pong waiting events!
     if (!isCaller) {
       const activeCall = activeCalls.get(callId);
-      if (activeCall && activeCall.callerSocketId && (activeCall.status === 'waiting' || activeCall.status === 'active')) {
+      if (activeCall && activeCall.callerSocketId && activeCall.status === 'waiting') {
         const callerLive = io.sockets.sockets.get(activeCall.callerSocketId);
         if (callerLive && callerLive.connected) {
           console.log(`[Link Call] Host already waiting for call ${callId}, notifying joiner immediately`);
