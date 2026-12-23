@@ -189,75 +189,84 @@ export default function RoutePlanner() {
   };
 
   // Unified helper to place pulsing user location marker with geocoded details popup
-  const placeUserLocationMarker = async (coordinates, mapObj = null) => {
+  const placeUserLocationMarker = async (coordinates, mapObj = null, options = {}) => {
     const activeMap = mapObj || map;
     if (!activeMap) return;
 
+    const { openPopup = true, preResolvedAddress = null, forceAddedBadge = false } = options;
     const [longitude, latitude] = coordinates;
 
-    // Create premium loading spinner popup on the map for user location geocoding
-    const loadingPopup = new mapboxgl.Popup({ 
-      offset: 10,
-      closeButton: false,
-      closeOnClick: true
-    })
-      .setLngLat(coordinates)
-      .setHTML(`
-        <div class="flex flex-col items-center justify-center p-4 min-w-[210px] bg-white dark:bg-gray-800 rounded-lg shadow-xl text-center border border-gray-100 dark:border-gray-700">
-          <div class="premium-spinner mb-3"></div>
-          <span class="text-xs font-bold text-gray-700 dark:text-gray-200 mb-2">Analyzing Coordinates...</span>
-          <div class="flex flex-col gap-1.5 w-full items-center justify-center" id="loading-popup-steps">
-            <span id="active-step-tag" class="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-semibold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 rounded-md border border-blue-100 dark:border-blue-800/50 justify-center animate-pulse">
-              <span class="animate-pulse">📍</span> Fetching Location...
-            </span>
+    // Close any previous map popups so the live location modal stands out cleanly
+    document.querySelectorAll('.mapboxgl-popup').forEach(p => p.remove());
+
+    let loadingPopup = null;
+    let loadingToast = null;
+    let address = preResolvedAddress || 'Current Location';
+
+    if (!preResolvedAddress) {
+      // Create premium loading spinner popup on the map for user location geocoding
+      loadingPopup = new mapboxgl.Popup({ 
+        offset: 10,
+        closeButton: false,
+        closeOnClick: true
+      })
+        .setLngLat(coordinates)
+        .setHTML(`
+          <div class="flex flex-col items-center justify-center p-4 min-w-[210px] bg-white dark:bg-gray-800 rounded-lg shadow-xl text-center border border-gray-100 dark:border-gray-700">
+            <div class="premium-spinner mb-3"></div>
+            <span class="text-xs font-bold text-gray-700 dark:text-gray-200 mb-2">Analyzing Coordinates...</span>
+            <div class="flex flex-col gap-1.5 w-full items-center justify-center" id="loading-popup-steps">
+              <span id="active-step-tag" class="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-semibold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 rounded-md border border-blue-100 dark:border-blue-800/50 justify-center animate-pulse">
+                <span class="animate-pulse">📍</span> Fetching Location...
+              </span>
+            </div>
           </div>
-        </div>
-      `)
-      .addTo(activeMap);
+        `)
+        .addTo(activeMap);
 
-    // Sequential animative step loading (similar to PremiumLoader) - shows one active tag at a time
-    let currentStep = 1;
-    const stepInterval = setInterval(() => {
-      const activeTag = document.getElementById('active-step-tag');
-      if (!activeTag) {
-        clearInterval(stepInterval);
-        return;
-      }
+      // Sequential animative step loading (similar to PremiumLoader) - shows one active tag at a time
+      let currentStep = 1;
+      const stepInterval = setInterval(() => {
+        const activeTag = document.getElementById('active-step-tag');
+        if (!activeTag) {
+          clearInterval(stepInterval);
+          return;
+        }
 
-      if (currentStep === 1) {
-        // Change to step 2 (vanish previous and show next)
-        activeTag.className = "flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/30 rounded-md border border-indigo-100 dark:border-indigo-800/50 justify-center animate-pulse transition-all duration-300";
-        activeTag.innerHTML = "🔍 Resolving Address details...";
-        currentStep = 2;
-      } else if (currentStep === 2) {
-        // Change to step 3 (vanish previous and show next)
-        activeTag.className = "flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-semibold text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-900/30 rounded-md border border-purple-100 dark:border-purple-800/50 justify-center animate-pulse transition-all duration-300";
-        activeTag.innerHTML = "🛰️ Verifying Accuracy...";
-        clearInterval(stepInterval);
-      }
-    }, 800);
+        if (currentStep === 1) {
+          activeTag.className = "flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/30 rounded-md border border-indigo-100 dark:border-indigo-800/50 justify-center animate-pulse transition-all duration-300";
+          activeTag.innerHTML = "🔍 Resolving Address details...";
+          currentStep = 2;
+        } else if (currentStep === 2) {
+          activeTag.className = "flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-semibold text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-900/30 rounded-md border border-purple-100 dark:border-purple-800/50 justify-center animate-pulse transition-all duration-300";
+          activeTag.innerHTML = "🛰️ Verifying Accuracy...";
+          clearInterval(stepInterval);
+        }
+      }, 800);
 
-    const loadingToast = toast.loading('Resolving live location details...');
+      loadingToast = toast.loading('Resolving live location details...');
+    }
 
     try {
-      // Get reverse geocoded address for current location
-      let address = 'Current Location';
-      try {
-        const response = await fetch(
-          `https://api.mapbox.com/geocoding/v5/mapbox.places/${longitude},${latitude}.json?access_token=${MAPBOX_ACCESS_TOKEN}&types=address,poi`
-        );
-        if (response.ok) {
-          const data = await response.json();
-          if (data.features && data.features.length > 0) {
-            address = data.features[0].place_name;
+      // Get reverse geocoded address for current location (if not already resolved)
+      if (!preResolvedAddress) {
+        try {
+          const response = await fetch(
+            `https://api.mapbox.com/geocoding/v5/mapbox.places/${longitude},${latitude}.json?access_token=${MAPBOX_ACCESS_TOKEN}&types=address,poi`
+          );
+          if (response.ok) {
+            const data = await response.json();
+            if (data.features && data.features.length > 0) {
+              address = data.features[0].place_name;
+            }
           }
+        } catch (geocodingError) {
+          console.warn('Reverse geocoding failed:', geocodingError);
         }
-      } catch (geocodingError) {
-        console.warn('Reverse geocoding failed:', geocodingError);
       }
 
       // Remove loading popup
-      loadingPopup.remove();
+      if (loadingPopup) loadingPopup.remove();
 
       // Center map on user location
       activeMap.flyTo({
@@ -287,7 +296,7 @@ export default function RoutePlanner() {
       // Check if start stop (index 0) has coordinates already set
       const currentStops = stopsRef.current;
       const isStartSet = currentStops.length > 0 && currentStops[0].coordinates !== null;
-      const isAlreadyAdded = isLocationAlreadyInStops(coordinates);
+      const isAlreadyAdded = forceAddedBadge || isLocationAlreadyInStops(coordinates);
       const isLimitReached = currentStops.length >= 10;
 
       // Build popup HTML conditionally based on stops state
@@ -346,35 +355,39 @@ export default function RoutePlanner() {
           </div>
         `);
 
-      // Dynamic Hover Trigger with Smooth Delay for Actions
+      // Dynamic popup state: stay pinned when explicitly opened, hover-toggle otherwise
+      let isPinnedOpen = openPopup;
       let closeTimeout = null;
       el.style.cursor = 'pointer';
 
       el.addEventListener('mouseenter', () => {
         if (closeTimeout) clearTimeout(closeTimeout);
-        
-        popup.once('open', () => {
-          // Keep popup open when hovering over the popup container itself
-          const popupEl = popup.getElement();
-          if (popupEl) {
-            popupEl.addEventListener('mouseenter', () => {
-              if (closeTimeout) clearTimeout(closeTimeout);
-            });
-            popupEl.addEventListener('mouseleave', () => {
-              closeTimeout = setTimeout(() => {
-                popup.remove();
-              }, 300);
-            });
-          }
-        });
-
-        popup.addTo(activeMap);
+        if (!popup.isOpen()) {
+          popup.once('open', () => {
+            const popupEl = popup.getElement();
+            if (popupEl) {
+              popupEl.addEventListener('mouseenter', () => {
+                if (closeTimeout) clearTimeout(closeTimeout);
+              });
+              popupEl.addEventListener('mouseleave', () => {
+                if (!isPinnedOpen) {
+                  closeTimeout = setTimeout(() => {
+                    popup.remove();
+                  }, 300);
+                }
+              });
+            }
+          });
+          popup.addTo(activeMap);
+        }
       });
 
       el.addEventListener('mouseleave', () => {
-        closeTimeout = setTimeout(() => {
-          popup.remove();
-        }, 300);
+        if (!isPinnedOpen) {
+          closeTimeout = setTimeout(() => {
+            popup.remove();
+          }, 300);
+        }
       });
 
       // Click to keep open or toggle popup
@@ -382,8 +395,10 @@ export default function RoutePlanner() {
         e.stopPropagation();
         if (closeTimeout) clearTimeout(closeTimeout);
         if (popup.isOpen()) {
+          isPinnedOpen = false;
           popup.remove();
         } else {
+          isPinnedOpen = true;
           popup.addTo(activeMap);
         }
       });
@@ -396,16 +411,23 @@ export default function RoutePlanner() {
 
       currentLocationMarkerRef.current = newMarker;
 
-      toast.update(loadingToast, {
-        render: 'Found your location!',
-        type: 'success',
-        isLoading: false,
-        autoClose: 2000
-      });
+      // Immediately show the live location dark modal popup on the map
+      if (openPopup) {
+        popup.addTo(activeMap);
+      }
+
+      if (loadingToast) {
+        toast.update(loadingToast, {
+          render: 'Found your location!',
+          type: 'success',
+          isLoading: false,
+          autoClose: 2000
+        });
+      }
     } catch (error) {
       console.error('Error placing user location marker:', error);
-      toast.dismiss(loadingToast);
-      openLocationModal('fetch_failed', { action: 'map' });
+      if (loadingToast) toast.dismiss(loadingToast);
+      if (!preResolvedAddress) openLocationModal('fetch_failed', { action: 'map' });
     }
   };
 
@@ -1631,10 +1653,21 @@ export default function RoutePlanner() {
       }
 
       updateStop(index, address, coordinates);
+      // Show live location pulsing pin AND immediately open its details modal on the map
+      placeUserLocationMarker(coordinates, map, {
+        openPopup: true,
+        preResolvedAddress: address,
+        forceAddedBadge: true
+      });
       toast.success('Current location added successfully!', { autoClose: 3000 });
     } catch (geocodingError) {
       console.warn('Reverse geocoding failed:', geocodingError);
       updateStop(index, 'Current Location', coordinates);
+      placeUserLocationMarker(coordinates, map, {
+        openPopup: true,
+        preResolvedAddress: 'Current Location',
+        forceAddedBadge: true
+      });
       toast.success('Current location added!', { autoClose: 3000 });
     }
   };

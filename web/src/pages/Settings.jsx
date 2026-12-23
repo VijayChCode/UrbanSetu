@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useSelector, useDispatch } from "react-redux";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate, useLocation, Link } from "react-router-dom";
 import {
   FaKey, FaTrash, FaSignOutAlt, FaUser, FaTools, FaCloudUploadAlt, FaClipboardList,
   FaMobileAlt, FaCrown, FaTimes, FaCheck, FaBell, FaLock, FaGlobe, FaPalette,
@@ -77,7 +77,28 @@ const SettingSection = ({ id, title, subtitle, icon: Icon, iconBg = 'bg-blue-50 
       )}
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
-          <h2 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white leading-tight">{title}</h2>
+          <h2 className="group text-base sm:text-lg font-bold text-gray-900 dark:text-white leading-tight flex items-center gap-1.5">
+            <span>{title}</span>
+            {id && (
+              <a
+                href={`#${id}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  const nextHash = `#${id}`;
+                  if (window.location.hash !== nextHash) {
+                    window.history.replaceState(null, '', nextHash);
+                  }
+                  const el = document.getElementById(id);
+                  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+                title={`Copy link to ${title}`}
+                aria-label={`Link to ${title}`}
+                className="text-blue-400 dark:text-blue-500 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity text-sm font-normal no-underline hover:text-blue-600 dark:hover:text-blue-300"
+              >
+                #
+              </a>
+            )}
+          </h2>
           {onInfoClick && (
             <button
               type="button"
@@ -1329,8 +1350,11 @@ export default function Settings() {
     document.documentElement.style.fontSize = fontSize === 'small' ? '14px' : fontSize === 'large' ? '18px' : '16px';
   }, [fontSize]);
 
-  // Active section navigation state (desktop sidebar + mobile pill strip)
+  // Active section navigation state (desktop sidebar + mobile pill strip) with URL #hash sync
+  const { hash } = useLocation();
   const [activeSection, setActiveSection] = useState('security');
+  const isManualScrollingRef = useRef(false);
+  const manualScrollTimeoutRef = useRef(null);
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'rootadmin';
   const isRootAdmin = currentUser?.role === 'rootadmin';
 
@@ -1352,24 +1376,62 @@ export default function Settings() {
     return list;
   }, [isAdmin, currentUser?.isDefaultAdmin]);
 
-  const scrollToSection = (sectionId) => {
+  const scrollToSection = (sectionId, updateHash = true) => {
     setActiveSection(sectionId);
+    if (updateHash) {
+      const nextHash = `#${sectionId}`;
+      if (window.location.hash !== nextHash) {
+        window.history.replaceState(null, '', nextHash);
+      }
+    }
+    // Temporarily lock IntersectionObserver so smooth scroll doesn't overwrite active hash/tab
+    isManualScrollingRef.current = true;
+    if (manualScrollTimeoutRef.current) clearTimeout(manualScrollTimeoutRef.current);
+    manualScrollTimeoutRef.current = setTimeout(() => {
+      isManualScrollingRef.current = false;
+    }, 900);
+
     const el = document.getElementById(sectionId);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   };
 
+  // Sync URL #hash → active section & smooth scroll (matches CommunityGuidelines.jsx / Terms.jsx)
+  useEffect(() => {
+    if (!currentUser) return;
+    const rawHash = (hash || window.location.hash || '').replace(/^#/, '');
+    if (!rawHash) return;
+
+    const decoded = decodeURIComponent(rawHash).trim().toLowerCase();
+    const matched = navSections.find(
+      (sec) => sec.id.toLowerCase() === decoded || sec.label.toLowerCase().replace(/[^a-z0-9]+/g, '-') === decoded
+    );
+    if (!matched) return;
+
+    const runScroll = () => scrollToSection(matched.id, false);
+    const timer = setTimeout(runScroll, 120);
+    return () => clearTimeout(timer);
+  }, [hash, currentUser, navSections]);
+
+  useEffect(() => {
+    return () => {
+      if (manualScrollTimeoutRef.current) clearTimeout(manualScrollTimeoutRef.current);
+    };
+  }, []);
+
   useEffect(() => {
     if (!currentUser) return;
     const ids = navSections.map(s => s.id);
     const observer = new IntersectionObserver(
       (entries) => {
+        if (isManualScrollingRef.current) return;
         const visible = entries
           .filter(e => e.isIntersecting)
           .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
         if (visible[0]?.target?.id) {
-          setActiveSection(visible[0].target.id);
+          const nextId = visible[0].target.id;
+          setActiveSection(nextId);
         }
       },
       { rootMargin: '-90px 0px -65% 0px', threshold: 0.05 }

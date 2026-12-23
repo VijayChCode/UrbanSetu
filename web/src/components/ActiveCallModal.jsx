@@ -391,7 +391,7 @@ const ActiveCallModal = ({
   }, [callState, callType, localStream, localVideoRef, videoSwapped, isScreenSharing, remoteIsScreenSharing, isVideoEnabled]);
 
   // Reliably attach remote stream whenever the remote <video> element mounts, swaps, or updates
-  // Includes muted autoplay fallback so remote video renders even if browser blocks unmuted autoplay.
+  // Includes muted autoplay fallback and live track monitoring so reconnects never leave blank frames.
   useEffect(() => {
     if (callType !== 'video') return;
     const remoteStreamObj = remoteStream || streamsRef.current.remote;
@@ -401,21 +401,36 @@ const ActiveCallModal = ({
       return;
     }
 
+    const liveVideoTracks = remoteStreamObj.getVideoTracks().filter(t => t.readyState === 'live');
+    if (liveVideoTracks.length === 0) {
+      setHasRemoteVideoFrame(false);
+    }
+
     if (el.srcObject !== remoteStreamObj) {
       el.srcObject = remoteStreamObj;
+      // Reset until the new stream actually produces a decoded video frame
+      if (el.videoWidth === 0 || el.readyState < 2) {
+        setHasRemoteVideoFrame(false);
+      }
     }
 
     const markFrameReady = () => {
-      if (el.videoWidth > 0 && el.videoHeight > 0) {
+      if (el.videoWidth > 0 && el.videoHeight > 0 && el.readyState >= 2) {
         setHasRemoteVideoFrame(true);
       }
     };
 
-    const handlePlaying = () => markFrameReady();
-    const handleResize = () => markFrameReady();
+    const handleEmptied = () => setHasRemoteVideoFrame(false);
+    const handleTrackEnded = () => {
+      const stillLive = remoteStreamObj.getVideoTracks().some(t => t.readyState === 'live');
+      if (!stillLive) setHasRemoteVideoFrame(false);
+    };
+
     el.addEventListener('loadeddata', markFrameReady);
-    el.addEventListener('playing', handlePlaying);
-    el.addEventListener('resize', handleResize);
+    el.addEventListener('playing', markFrameReady);
+    el.addEventListener('resize', markFrameReady);
+    el.addEventListener('emptied', handleEmptied);
+    remoteStreamObj.getVideoTracks().forEach(t => t.addEventListener('ended', handleTrackEnded));
     markFrameReady();
 
     el.muted = isRemoteAudioLocallyMuted;
@@ -442,8 +457,10 @@ const ActiveCallModal = ({
 
     return () => {
       el.removeEventListener('loadeddata', markFrameReady);
-      el.removeEventListener('playing', handlePlaying);
-      el.removeEventListener('resize', handleResize);
+      el.removeEventListener('playing', markFrameReady);
+      el.removeEventListener('resize', markFrameReady);
+      el.removeEventListener('emptied', handleEmptied);
+      remoteStreamObj.getVideoTracks().forEach(t => t.removeEventListener('ended', handleTrackEnded));
     };
   }, [callState, callType, remoteStream, remoteVideoRef, videoSwapped, isScreenSharing, remoteIsScreenSharing, remoteVideoEnabled, isRemoteAudioLocallyMuted]);
 
@@ -779,18 +796,30 @@ const ActiveCallModal = ({
                       }}
                     />
                   ) : (
-                    <video
-                      key="screenshare-large-remote"
-                      ref={remoteVideoRef}
-                      autoPlay
-                      playsInline
-                      muted={isRemoteAudioLocallyMuted}
-                      className="w-full h-full object-contain max-w-full max-h-full"
-                      onLoadedMetadata={(e) => {
-                        e.target.muted = isRemoteAudioLocallyMuted;
-                        e.target.play().catch(err => { if (err.name !== 'AbortError') console.error('Error playing remote screen share:', err); });
-                      }}
-                    />
+                    <>
+                      <video
+                        key="screenshare-large-remote"
+                        ref={remoteVideoRef}
+                        autoPlay
+                        playsInline
+                        muted={isRemoteAudioLocallyMuted}
+                        className="w-full h-full object-contain max-w-full max-h-full"
+                        onLoadedMetadata={(e) => {
+                          e.target.muted = isRemoteAudioLocallyMuted;
+                          e.target.play().catch(err => { if (err.name !== 'AbortError') console.error('Error playing remote screen share:', err); });
+                        }}
+                      />
+                      {!hasRemoteVideoFrame && (
+                        <div className="absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 flex flex-col items-center justify-center z-10 pointer-events-none px-4 text-center">
+                          <FaDesktop className="text-4xl text-purple-400 mb-3 animate-pulse" />
+                          <p className="text-white text-base sm:text-lg font-semibold mb-1">{otherPartyName || 'Participant'}&apos;s Presentation</p>
+                          <p className="text-slate-400 text-xs sm:text-sm flex items-center gap-2">
+                            <UrbanSetuSpinner size="sm" />
+                            <span>{remoteStream ? 'Restoring presentation...' : 'Establishing connection...'}</span>
+                          </p>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
                 {/* Screen share label - Responsive "Name - Presenting" */}
@@ -1036,12 +1065,23 @@ const ActiveCallModal = ({
                       e.target.play().catch(err => { if (err.name !== 'AbortError') console.error('Error playing remote video:', err); });
                     }}
                   />
+                  {remoteVideoEnabled && !hasRemoteVideoFrame && (
+                    <div className="absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 flex flex-col items-center justify-center z-10 px-2 text-center">
+                      <div className="w-10 h-10 rounded-full bg-slate-800 border border-teal-500/40 flex items-center justify-center text-sm font-bold text-teal-400 mb-1.5">
+                        {(otherPartyName || 'U')[0]?.toUpperCase()}
+                      </div>
+                      <div className="flex items-center gap-1.5 text-[10px] text-slate-300 font-medium">
+                        <UrbanSetuSpinner size="sm" />
+                        <span>Connecting...</span>
+                      </div>
+                    </div>
+                  )}
                   {!remoteVideoEnabled && (
                     <div className="absolute inset-0 bg-black bg-opacity-50 flex items-center justify-center">
                       <FaVideoSlash className="text-white text-xl" />
                     </div>
                   )}
-                  <div className="absolute bottom-2 left-2 bg-black bg-opacity-70 rounded-full px-2.5 py-1 flex items-center gap-1 max-w-[calc(100%-1rem)]">
+                  <div className="absolute bottom-2 left-2 z-20 bg-black bg-opacity-70 rounded-full px-2.5 py-1 flex items-center gap-1 max-w-[calc(100%-1rem)]">
                     <p className="text-white text-xs font-medium truncate" title={otherPartyName || 'Participant'}>{otherPartyName || 'Participant'}</p>
                     {isRemoteSpeaking && !remoteIsMuted && (
                       <div className="bg-green-500 rounded-full p-0.5 animate-pulse flex-shrink-0">
@@ -1097,12 +1137,23 @@ const ActiveCallModal = ({
                     e.target.play().catch(err => { if (err.name !== 'AbortError') console.error('Error playing remote video:', err); });
                   }}
                 />
+                {remoteVideoEnabled && !hasRemoteVideoFrame && (
+                  <div className="absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 flex flex-col items-center justify-center z-10 px-2 text-center">
+                    <div className="w-10 h-10 rounded-full bg-slate-800 border border-teal-500/40 flex items-center justify-center text-sm font-bold text-teal-400 mb-1.5">
+                      {(otherPartyName || 'U')[0]?.toUpperCase()}
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[10px] text-slate-300 font-medium">
+                      <UrbanSetuSpinner size="sm" />
+                      <span>Establishing connection...</span>
+                    </div>
+                  </div>
+                )}
                 {!remoteVideoEnabled && (
                   <div className="absolute inset-0 bg-black bg-opacity-50 flex items-center justify-center">
                     <FaVideoSlash className="text-white text-xl" />
                   </div>
                 )}
-                <div className="absolute bottom-2 left-2 bg-black bg-opacity-70 rounded-full px-2.5 py-1 flex items-center gap-1 max-w-[calc(100%-1rem)]">
+                <div className="absolute bottom-2 left-2 z-20 bg-black bg-opacity-70 rounded-full px-2.5 py-1 flex items-center gap-1 max-w-[calc(100%-1rem)]">
                   <p className="text-white text-xs font-medium truncate" title={otherPartyName || 'Participant'}>{otherPartyName || 'Participant'}</p>
                   {isRemoteSpeaking && !remoteIsMuted && (
                     <div className="bg-green-500 rounded-full p-0.5 animate-pulse flex-shrink-0">

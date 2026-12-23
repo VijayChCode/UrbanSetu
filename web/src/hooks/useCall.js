@@ -95,6 +95,9 @@ export const useCall = () => {
   const localStreamRef = useRef(null); // Ref for localStream to access in monitor peer handlers
   const remoteStreamRef = useRef(null); // Ref for accumulating remote audio/video tracks reliably
   const remoteIsScreenSharingRef = useRef(false); // Ref for remote screen sharing status to detect transitions
+  const isMutedRef = useRef(false);
+  const isVideoEnabledRef = useRef(true);
+  const isScreenSharingRef = useRef(false);
   const preCallMutedRef = useRef(false); // Ref for preCallMuted to access in handleCallAccepted
   const preCallVideoOffRef = useRef(false); // Ref for preCallVideoOff to access in handleCallAccepted
 
@@ -166,6 +169,36 @@ export const useCall = () => {
       }
     }, seconds * 1000);
   }, []);
+  // Build the exact outbound MediaStream for WebRTC reconnects/reoffers,
+  // preserving active camera/mic mute states AND any active screen share presentation track.
+  const getOutboundStreamForReconnect = useCallback(() => {
+    const baseStream = localStreamRef.current;
+    if (!baseStream) return null;
+
+    const audioTrack = baseStream.getAudioTracks().find(t => t.readyState === 'live') || baseStream.getAudioTracks()[0] || null;
+    const screenVideoTrack = (isScreenSharingRef.current && screenShareStreamRef.current)
+      ? screenShareStreamRef.current.getVideoTracks().find(t => t.readyState === 'live')
+      : null;
+    const screenAudioTrack = (isScreenSharingRef.current && screenShareStreamRef.current)
+      ? screenShareStreamRef.current.getAudioTracks().find(t => t.readyState === 'live')
+      : null;
+    const camVideoTrack = baseStream.getVideoTracks().find(t => t.readyState === 'live') || baseStream.getVideoTracks()[0] || null;
+
+    // Ensure local track enabled flags match current UI state
+    if (audioTrack) audioTrack.enabled = !isMutedRef.current;
+    if (camVideoTrack) camVideoTrack.enabled = isVideoEnabledRef.current;
+
+    // Choose screen share video track if presenting, otherwise camera video track
+    const outboundTracks = [];
+    const chosenVideoTrack = screenVideoTrack || camVideoTrack;
+    if (chosenVideoTrack) outboundTracks.push(chosenVideoTrack);
+    const chosenAudioTrack = screenAudioTrack && !isMutedRef.current ? screenAudioTrack : audioTrack;
+    if (chosenAudioTrack) outboundTracks.push(chosenAudioTrack);
+
+    return outboundTracks.length > 0 ? new MediaStream(outboundTracks) : baseStream;
+  }, []);
+
+  // Helper to reliably attach incoming WebRTC tracks into a fresh MediaStream reference
   // so <video> renders even if event.streams is empty or audio/video tracks arrive separately.
   const handleIncomingRemoteTrack = useCallback((event) => {
     const incomingStream = event?.streams && event.streams[0];
@@ -363,9 +396,12 @@ export const useCall = () => {
     callStateRef.current = callState;
     localStreamRef.current = localStream;
     remoteIsScreenSharingRef.current = remoteIsScreenSharing;
+    isMutedRef.current = isMuted;
+    isVideoEnabledRef.current = isVideoEnabled;
+    isScreenSharingRef.current = isScreenSharing;
     preCallMutedRef.current = preCallMuted;
     preCallVideoOffRef.current = preCallVideoOff;
-  }, [incomingCall, activeCall, callState, localStream, remoteIsScreenSharing, preCallMuted, preCallVideoOff]);
+  }, [incomingCall, activeCall, callState, localStream, remoteIsScreenSharing, isMuted, isVideoEnabled, isScreenSharing, preCallMuted, preCallVideoOff]);
 
   // Connection monitoring (Window level)
   useEffect(() => {
@@ -497,36 +533,37 @@ export const useCall = () => {
 
         console.log('[Call] Socket reconnected, resuming call:', activeCallRef.current.callId);
         const callId = activeCallRef.current.callId;
-        const currentStream = localStreamRef.current;
+        const outboundStream = getOutboundStreamForReconnect();
 
         // Destroy old (likely dead) peer and create a fresh non-initiator peer
-        // so we're ready to accept the reoffer from the other side
-        if (currentStream) {
+        // so we're ready to accept the reoffer from the other side with LIVE camera/screen/audio tracks
+        if (outboundStream) {
           if (peerRef.current) {
-            peerRef.current.destroy();
+            try { peerRef.current.destroy(); } catch (_) {}
             peerRef.current = null;
           }
 
-          // Clear stale remote stream so React re-renders when new stream arrives
+          // Clear stale remote stream ref & buffered candidates so dead tracks never block new footage
+          remoteStreamRef.current = null;
+          pendingCandidatesRef.current = [];
           setRemoteStream(null);
           if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
           if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
 
           try {
             const iceServers = await fetchIceServers();
+            if (activeCallRef.current?.callId !== callId || isEndingCallRef.current) return;
+
+            const latestStream = getOutboundStreamForReconnect() || outboundStream;
             const peer = new SimplePeer({
               initiator: false,
               trickle: true,
-              stream: currentStream,
+              stream: latestStream,
               config: { iceServers }
             });
 
             if (peer._pc) {
-              peer._pc.addEventListener('track', (event) => {
-                if (event.streams && event.streams[0]) {
-                  setRemoteStream(event.streams[0]);
-                }
-              });
+              peer._pc.addEventListener('track', handleIncomingRemoteTrack);
             }
 
             peer.on('signal', (data) => {
@@ -537,29 +574,51 @@ export const useCall = () => {
               }
             });
 
-            peer.on('stream', (remoteStr) => {
-              setRemoteStream(remoteStr);
-            });
+            peer.on('stream', handleIncomingRemoteStream);
 
             peer.on('connect', () => {
               console.log('[Call Reconnect] Peer connected!');
-              setIsReconnecting(false);
-              setReconnectReason(null);
+              clearReconnectCountdown();
+              // Re-sync current mute, camera, and screen-sharing state immediately
+              socket.emit('call-status-update', {
+                callId,
+                isMuted: isMutedRef.current,
+                isVideoEnabled: isVideoEnabledRef.current,
+                isScreenSharing: isScreenSharingRef.current
+              });
             });
 
             peer.on('error', (err) => {
-              if (isEndingCallRef.current || (err.message && (err.message.includes('Abort') || err.message.includes('Close called')))) return;
+              const msg = err?.message || '';
+              if (isEndingCallRef.current || msg.includes('Abort') || msg.includes('Close called')) return;
+              if (err?.name === 'InvalidStateError' || msg.includes('wrong state')) {
+                console.warn('[Call Reconnect] Non-fatal signaling state warning:', msg);
+                return;
+              }
               console.error('[Call Reconnect] Peer error:', err);
             });
 
+            peerRef.current = peer;
+            setupPeerConnectionMonitoring(peer);
+
             // If there's a pending offer that arrived before peer was created, signal it now
             if (pendingOfferRef.current && pendingOfferRef.current.callId === callId) {
-              peer.signal(pendingOfferRef.current.offer);
+              try { peer.signal(pendingOfferRef.current.offer); } catch (_) {}
               pendingOfferRef.current = null;
             }
 
-            peerRef.current = peer;
-            setupPeerConnectionMonitoring(peer);
+            // Flush any buffered ICE candidates for this call
+            if (pendingCandidatesRef.current.length > 0) {
+              const remaining = [];
+              pendingCandidatesRef.current.forEach((item) => {
+                if (item.callId === callId) {
+                  try { peer.signal(item.candidate); } catch (_) {}
+                } else {
+                  remaining.push(item);
+                }
+              });
+              pendingCandidatesRef.current = remaining;
+            }
           } catch (err) {
             console.error('[Call Reconnect] Error creating peer:', err);
           }
@@ -1102,33 +1161,40 @@ export const useCall = () => {
     };
 
     // Handle request-reoffer: the OTHER user (who didn't refresh) must create a new offer
+    // Preserves active camera/mic AND any active screen share presentation track!
     const handleRequestReoffer = async ({ callId }) => {
       if (!activeCallRef.current || activeCallRef.current.callId !== callId) return;
       console.log('[Call Recovery] Other user rejoined, creating new offer...');
 
       try {
-        const currentStream = localStreamRef.current;
-        if (!currentStream) {
+        const outboundStream = getOutboundStreamForReconnect();
+        if (!outboundStream) {
           console.warn('[Call Recovery] No local stream available for reoffer');
           return;
         }
 
         // Destroy old peer if exists
         if (peerRef.current) {
-          peerRef.current.destroy();
+          try { peerRef.current.destroy(); } catch (_) {}
           peerRef.current = null;
         }
 
-        // Clear stale remote stream so React re-renders when new stream arrives
+        // Clear stale remote stream ref & buffered signaling so fresh footage renders cleanly
+        remoteStreamRef.current = null;
+        pendingOfferRef.current = null;
+        pendingCandidatesRef.current = [];
         setRemoteStream(null);
         if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
         if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
 
         const iceServers = await fetchIceServers();
+        if (activeCallRef.current?.callId !== callId || isEndingCallRef.current) return;
+
+        const latestStream = getOutboundStreamForReconnect() || outboundStream;
         const peer = new SimplePeer({
           initiator: true,
           trickle: true,
-          stream: currentStream,
+          stream: latestStream,
           config: { iceServers }
         });
 
@@ -1148,17 +1214,41 @@ export const useCall = () => {
 
         peer.on('connect', () => {
           console.log('[Call Recovery] Reoffer peer connected!');
-          setIsReconnecting(false);
-          setReconnectReason(null);
+          clearReconnectCountdown();
+          // Re-sync current mute, camera, and screen-sharing state immediately
+          socket.emit('call-status-update', {
+            callId,
+            isMuted: isMutedRef.current,
+            isVideoEnabled: isVideoEnabledRef.current,
+            isScreenSharing: isScreenSharingRef.current
+          });
         });
 
         peer.on('error', (err) => {
-          if (isEndingCallRef.current || (err.message && (err.message.includes('Abort') || err.message.includes('Close called')))) return;
+          const msg = err?.message || '';
+          if (isEndingCallRef.current || msg.includes('Abort') || msg.includes('Close called')) return;
+          if (err?.name === 'InvalidStateError' || msg.includes('wrong state')) {
+            console.warn('[Call Recovery] Non-fatal signaling state warning:', msg);
+            return;
+          }
           console.error('[Call Recovery] Reoffer peer error:', err);
         });
 
         peerRef.current = peer;
         setupPeerConnectionMonitoring(peer);
+
+        // Flush any buffered ICE candidates for this call
+        if (pendingCandidatesRef.current.length > 0) {
+          const remaining = [];
+          pendingCandidatesRef.current.forEach((item) => {
+            if (item.callId === callId) {
+              try { peer.signal(item.candidate); } catch (_) {}
+            } else {
+              remaining.push(item);
+            }
+          });
+          pendingCandidatesRef.current = remaining;
+        }
       } catch (err) {
         console.error('[Call Recovery] Error creating reoffer:', err);
       }

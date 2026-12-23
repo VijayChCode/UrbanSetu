@@ -2092,17 +2092,27 @@ io.on('connection', (socket) => {
             activeCall.terminationTimeout = null;
           }
 
+          // Clear stale signaling artifacts before renegotiation
+          delete activeCall.pendingOffer;
+          activeCall.pendingCandidates = [];
+
+          // Ensure reconnected socket joins the call room for fallback status & end events
+          socket.join(`call_${callId}`);
           activeCalls.set(callId, activeCall);
 
           console.log(`Call ${callId} resumed by ${role} with new socket ${socket.id}`);
 
-          // Notify other party that peer is back
+          // Notify other party that peer is back (only if their socket is live)
           const otherSocketId = role === 'caller' ? activeCall.receiverSocketId : activeCall.callerSocketId;
-          if (otherSocketId) {
+          const otherSocket = otherSocketId ? io.sockets.sockets.get(otherSocketId) : null;
+          if (otherSocket && otherSocket.connected) {
             io.to(otherSocketId).emit('peer-resumed', { callId, role });
             // CRITICAL: Tell the other user to destroy their old peer and create a new offer
-            // This is what actually re-establishes the WebRTC connection
+            // This is what actually re-establishes audio, video, and active presentation
             io.to(otherSocketId).emit('request-reoffer', { callId });
+          } else {
+            // Other peer is still offline — let this resuming peer know so reconnect UI stays accurate
+            socket.emit('peer-reconnecting', { callId, role: role === 'caller' ? 'receiver' : 'caller' });
           }
         }
       }
