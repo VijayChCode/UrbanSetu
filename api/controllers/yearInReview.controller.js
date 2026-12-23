@@ -271,7 +271,7 @@ const getAdminPersonality = (stats) => {
 const FLASHBACK_WINDOW_START_DAY_DEC = 20;
 const FLASHBACK_WINDOW_END_DAY_JAN = 15;
 
-const getFlashbackAvailabilityWindow = (now = new Date()) => {
+const getISTDateParts = (now = new Date()) => {
     const parts = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Asia/Kolkata',
         year: 'numeric',
@@ -279,9 +279,23 @@ const getFlashbackAvailabilityWindow = (now = new Date()) => {
         day: '2-digit'
     }).formatToParts(now);
 
-    const year = parseInt(parts.find(p => p.type === 'year')?.value || now.getFullYear(), 10);
-    const month = parseInt(parts.find(p => p.type === 'month')?.value || (now.getMonth() + 1), 10);
-    const day = parseInt(parts.find(p => p.type === 'day')?.value || now.getDate(), 10);
+    return {
+        year: parseInt(parts.find(p => p.type === 'year')?.value || now.getFullYear(), 10),
+        month: parseInt(parts.find(p => p.type === 'month')?.value || (now.getMonth() + 1), 10),
+        day: parseInt(parts.find(p => p.type === 'day')?.value || now.getDate(), 10)
+    };
+};
+
+// True ONLY on January 1st (IST) of the year immediately following the flashback year (e.g., Jan 1, 2027 for 2026 review)
+const isNewYearDayForReview = (reviewYear, now = new Date()) => {
+    const parsedYear = parseInt(reviewYear, 10);
+    if (!Number.isFinite(parsedYear)) return false;
+    const { year: istYear, month: istMonth, day: istDay } = getISTDateParts(now);
+    return istYear === parsedYear + 1 && istMonth === 1 && istDay === 1;
+};
+
+const getFlashbackAvailabilityWindow = (now = new Date()) => {
+    const { year, month, day } = getISTDateParts(now);
 
     if (month === 12 && day >= FLASHBACK_WINDOW_START_DAY_DEC) {
         return {
@@ -906,6 +920,7 @@ export const getUserYearInReview = async (req, res, next) => {
             topCities: explorationAgg[0]?.topCities.map(c => c._id).filter(Boolean),
             personality,
             isCurrentYear: parseInt(year) === currentYear,
+            isNewYearDay: isNewYearDayForReview(year),
             existingShares,
             reviewToken,
             reviewRoute: buildYearInReviewRoute(year, reviewToken, false)
@@ -1302,6 +1317,7 @@ export const getAdminYearInReview = async (req, res, next) => {
             personality,
             hasActivity,
             isCurrentYear: parseInt(year) === currentYear,
+            isNewYearDay: isNewYearDayForReview(year),
             existingShares,
             reviewToken,
             reviewRoute: buildYearInReviewRoute(year, reviewToken, true)

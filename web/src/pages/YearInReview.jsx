@@ -9,7 +9,7 @@ import {
     FaFire, FaStamp, FaHandshake, FaTimes, FaCloud,
     FaComments, FaTools, FaCalculator, FaPenNib, FaTruck,
     FaRobot, FaSearchPlus, FaBell, FaMapMarkerAlt, FaPhone,
-    FaVolumeUp, FaVolumeMute, FaRedo, FaGavel, FaBalanceScale
+    FaVolumeUp, FaVolumeMute, FaRedo, FaGavel, FaBalanceScale, FaGlassCheers
 } from 'react-icons/fa';
 import { toast } from 'react-toastify';
 import SocialSharePanel from '../components/SocialSharePanel';
@@ -21,6 +21,39 @@ import { renderYearInReviewSlideToCanvas } from '../utils/yearInReviewCanvas';
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 // Place your Year in Review melody file at: web/public/assets/sounds/year-in-review-melody.mp3
 const YEAR_REVIEW_AUDIO_SRC = '/assets/sounds/year-in-review-melody.mp3';
+
+// Strictly true only on January 1st (IST) of (reviewYear + 1), e.g., Jan 1, 2027 for 2026 review
+const isNewYearDayForReview = (reviewYear, now = new Date()) => {
+    const parsedYear = parseInt(reviewYear, 10);
+    if (!Number.isFinite(parsedYear)) return false;
+    try {
+        const parts = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Kolkata',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+        }).formatToParts(now);
+        const istYear = parseInt(parts.find(p => p.type === 'year')?.value || String(now.getFullYear()), 10);
+        const istMonth = parseInt(parts.find(p => p.type === 'month')?.value || String(now.getMonth() + 1), 10);
+        const istDay = parseInt(parts.find(p => p.type === 'day')?.value || String(now.getDate()), 10);
+        return istYear === parsedYear + 1 && istMonth === 1 && istDay === 1;
+    } catch {
+        return now.getFullYear() === parsedYear + 1 && now.getMonth() === 0 && now.getDate() === 1;
+    }
+};
+
+const NEW_YEAR_SPARKLES = [
+    { left: '12%', top: '18%', size: 6, delay: 0, duration: 2.8, color: 'bg-yellow-300' },
+    { left: '24%', top: '72%', size: 5, delay: 0.4, duration: 3.1, color: 'bg-amber-300' },
+    { left: '34%', top: '26%', size: 7, delay: 0.8, duration: 2.6, color: 'bg-pink-300' },
+    { left: '48%', top: '14%', size: 5, delay: 0.2, duration: 3.3, color: 'bg-white' },
+    { left: '64%', top: '22%', size: 6, delay: 1.0, duration: 2.9, color: 'bg-yellow-200' },
+    { left: '78%', top: '30%', size: 8, delay: 0.5, duration: 3.2, color: 'bg-amber-400' },
+    { left: '86%', top: '66%', size: 5, delay: 0.7, duration: 2.7, color: 'bg-rose-300' },
+    { left: '72%', top: '78%', size: 6, delay: 1.2, duration: 3.0, color: 'bg-yellow-300' },
+    { left: '18%', top: '48%', size: 4, delay: 0.9, duration: 2.5, color: 'bg-white' },
+    { left: '88%', top: '44%', size: 6, delay: 0.3, duration: 3.4, color: 'bg-amber-200' },
+];
 
 const computeSlideContentHash = (slide, username = '', year = '') => {
     if (!slide) return '';
@@ -311,6 +344,28 @@ const YearInReview = ({ isAdmin = false }) => {
     }, [isReviewAvailable, requestReviewFullscreen]);
 
     const isPersonalAdmin = isAdmin && data?.scope === 'personal';
+    const nextYear = (parseInt(year, 10) || new Date().getFullYear()) + 1;
+    // Prefer authoritative server IST flag; fall back to client IST check if older API build
+    const showNewYearSlide = Boolean(
+        typeof data?.isNewYearDay === 'boolean' ? data.isNewYearDay : isNewYearDayForReview(year)
+    );
+
+    const newYearSlide = showNewYearSlide ? {
+        newYear: {
+            title: `Happy New Year ${nextYear}!`,
+            subtitle: `January 1, ${nextYear} • Special Edition`,
+            content: isAdmin
+                ? (isPersonalAdmin
+                    ? `Wishing you a brilliant ${nextYear}, ${currentUser?.username || 'Admin'}! Thank you for keeping UrbanSetu strong and trusted.`
+                    : `Wishing the entire UrbanSetu leadership a landmark ${nextYear}! Here is to bold growth, trust, and innovation ahead.`)
+                : `Wishing you joy, prosperity, and your dream spaces in ${nextYear}${currentUser?.username ? `, ${currentUser.username}` : ''}! Thank you for being part of UrbanSetu.`,
+            tags: [`Cheers to ${nextYear}`, 'New Year Exclusive', 'Jan 1 Only'],
+            icon: <FaGlassCheers className="text-8xl text-amber-300 mb-6 drop-shadow-[0_0_24px_rgba(252,211,77,0.55)]" />,
+            color: "from-[#1e1033] via-[#3b1d0a] to-[#1a0a2e]",
+            highlight: true,
+            isNewYear: true,
+        }
+    } : {};
 
     const slideContent = isAdmin ? {
         intro: {
@@ -425,8 +480,9 @@ const YearInReview = ({ isAdmin = false }) => {
             color: "from-gray-900 via-emerald-950 to-gray-900",
             highlight: true
         },
+        ...newYearSlide,
         outro: {
-            title: `Forward to ${parseInt(year) + 1}`,
+            title: `Forward to ${nextYear}`,
             content: isPersonalAdmin
                 ? "Thank you for strengthening UrbanSetu this year."
                 : "Successfully steering the platform into the future.",
@@ -712,8 +768,9 @@ const YearInReview = ({ isAdmin = false }) => {
             color: "from-green-950 via-[#001a0a] to-green-950",
             highlight: true
         },
+        ...newYearSlide,
         outro: {
-            title: `Next Stop: ${parseInt(year) + 1}`,
+            title: `Next Stop: ${nextYear}`,
             content: `Thanks for building ${year} with UrbanSetu.`,
             icon: <FaFlag className="text-8xl text-white mb-6" />,
             color: "from-[#0f172a] via-[#1e293b] to-[#0f172a]",
@@ -1040,6 +1097,20 @@ const YearInReview = ({ isAdmin = false }) => {
                     transition={{ duration: 25, repeat: Infinity, ease: "linear" }}
                     className="absolute top-[30%] left-[30%] w-[40%] h-[40%] bg-purple-500/10 rounded-full blur-[90px]"
                 />
+                {currentData.isNewYear && (
+                    <div data-html2canvas-ignore="true" className="absolute inset-0 overflow-hidden pointer-events-none">
+                        {NEW_YEAR_SPARKLES.map((sp, i) => (
+                            <motion.span
+                                key={i}
+                                initial={{ opacity: 0, scale: 0.4, y: 0 }}
+                                animate={{ opacity: [0, 1, 0.25, 1, 0], scale: [0.4, 1.25, 0.8, 1.15, 0.4], y: [0, -24, -48] }}
+                                transition={{ duration: sp.duration, delay: sp.delay, repeat: Infinity, ease: "easeInOut" }}
+                                className={`absolute rounded-full ${sp.color} shadow-[0_0_12px_rgba(253,224,71,0.75)]`}
+                                style={{ left: sp.left, top: sp.top, width: sp.size, height: sp.size }}
+                            />
+                        ))}
+                    </div>
+                )}
             </div>
 
             {/* Slide Progress */}
