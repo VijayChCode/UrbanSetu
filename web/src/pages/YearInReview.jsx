@@ -9,7 +9,7 @@ import {
     FaFire, FaStamp, FaHandshake, FaTimes, FaCloud,
     FaComments, FaTools, FaCalculator, FaPenNib, FaTruck,
     FaRobot, FaSearchPlus, FaBell, FaMapMarkerAlt, FaPhone,
-    FaVolumeUp, FaVolumeMute, FaRedo
+    FaVolumeUp, FaVolumeMute, FaRedo, FaGavel, FaBalanceScale
 } from 'react-icons/fa';
 import { toast } from 'react-toastify';
 import SocialSharePanel from '../components/SocialSharePanel';
@@ -333,15 +333,38 @@ const YearInReview = ({ isAdmin = false }) => {
             icon: <FaChartLine className="text-8xl text-emerald-400 mb-6" />,
             color: "from-gray-900 via-emerald-950 to-gray-900",
         },
-        moderation: {
-            title: "Safety First",
-            content: `You resolved ${data?.stats?.resolvedDisputes || 0} disputes this year.`,
-            subtitle: isPersonalAdmin
-                ? `${data?.stats?.activeReports || 0} open platform reports currently queued.`
-                : `Currently monitoring ${data?.stats?.activeReports || 0} active reports.`,
-            icon: <FaHandshake className="text-8xl text-blue-400 mb-6" />,
-            color: "from-gray-900 via-blue-950 to-gray-900",
-        },
+        moderation: (() => {
+            const resolved = data?.stats?.resolvedDisputes || 0;
+            const rentalResolved = data?.stats?.rentalDisputesResolved || 0;
+            const salesResolved = data?.stats?.salesDisputesResolved || 0;
+            const underReview = data?.stats?.underReviewDisputes || 0;
+            const escalated = data?.stats?.escalatedDisputes || 0;
+            const active = data?.stats?.activeReports || 0;
+
+            const splitParts = [];
+            if (rentalResolved > 0) splitParts.push(`${rentalResolved} rental`);
+            if (salesResolved > 0) splitParts.push(`${salesResolved} sales`);
+            const splitText = splitParts.length > 0 ? ` (${splitParts.join(' • ')})` : '';
+
+            const queueParts = [];
+            if (underReview > 0) queueParts.push(`${underReview} under review`);
+            if (escalated > 0) queueParts.push(`${escalated} escalated`);
+            const subtitle = queueParts.length > 0
+                ? `Queue: ${queueParts.join(' • ')} • ${active} open.`
+                : isPersonalAdmin
+                    ? `${active} open platform dispute${active === 1 ? '' : 's'} currently queued.`
+                    : `Currently monitoring ${active} open platform dispute${active === 1 ? '' : 's'}.`;
+
+            return {
+                title: "Dispute Resolution",
+                content: resolved > 0
+                    ? `${isPersonalAdmin ? 'You personally resolved' : 'Platform resolved'} ${resolved} dispute${resolved === 1 ? '' : 's'}${splitText} in ${year}.`
+                    : `${isPersonalAdmin ? 'No disputes required your resolution' : 'No disputes were resolved'} in ${year}.`,
+                subtitle,
+                icon: <FaGavel className="text-8xl text-blue-400 mb-6" />,
+                color: "from-gray-900 via-blue-950 to-gray-900",
+            };
+        })(),
         verification: {
             title: "Trust Builder",
             content: isPersonalAdmin
@@ -539,6 +562,40 @@ const YearInReview = ({ isAdmin = false }) => {
                 subtitle,
                 icon: <FaShieldAlt className="text-8xl text-blue-500 mb-6" />,
                 color: "from-blue-950 via-[#000a1a] to-blue-950",
+            };
+        })(),
+        peace: (() => {
+            const total = data?.stats?.disputesTotal || 0;
+            const raised = data?.stats?.disputesRaisedByMe || 0;
+            const against = data?.stats?.disputesAgainstMe || 0;
+            const resolved = data?.stats?.disputesResolved || 0;
+            const active = data?.stats?.disputesActive || 0;
+            const rental = data?.stats?.disputesRental || 0;
+            const sales = data?.stats?.disputesSales || 0;
+
+            if (total === 0) {
+                return {
+                    title: "A Peaceful Year",
+                    content: `Zero disputes raised by you or against you in ${year}. Smooth stays and trusted connections all year long!`,
+                    subtitle: "Congratulations on a harmonious, hassle-free journey on UrbanSetu. 🕊️",
+                    icon: <FaHandshake className="text-8xl text-teal-400 mb-6" />,
+                    color: "from-teal-950 via-[#001a16] to-emerald-950",
+                };
+            }
+
+            const typeParts = [];
+            if (rental > 0) typeParts.push(`${rental} rental`);
+            if (sales > 0) typeParts.push(`${sales} sales`);
+            const typeText = typeParts.length > 0 ? ` (${typeParts.join(' • ')})` : '';
+
+            return {
+                title: "Fair Resolution",
+                content: `You navigated ${total} dispute${total === 1 ? '' : 's'}${typeText} — ${raised} raised by you and ${against} raised against you.`,
+                subtitle: active > 0
+                    ? `${resolved} resolved • ${active} still in progress.`
+                    : `All ${resolved} dispute${resolved === 1 ? '' : 's'} resolved cleanly!`,
+                icon: <FaBalanceScale className="text-8xl text-amber-400 mb-6" />,
+                color: "from-slate-900 via-[#1a1305] to-slate-900",
             };
         })(),
         communication: {

@@ -579,6 +579,27 @@ export const getUserYearInReview = async (req, res, next) => {
 
         const totalLoansAllTime = await RentalLoan.countDocuments({ userId: userId });
 
+        // User disputes summary (raised by user or raised against user in target year)
+        const userDisputesList = await Dispute.find({
+            $or: [{ raisedBy: userObjectId }, { raisedAgainst: userObjectId }],
+            $and: [
+                {
+                    $or: [
+                        { createdAt: { $gte: startDate, $lte: endDate } },
+                        { 'resolution.resolutionDate': { $gte: startDate, $lte: endDate } }
+                    ]
+                }
+            ]
+        }).select('raisedBy raisedAgainst status contractId bookingId').lean();
+
+        const disputesTotal = userDisputesList.length;
+        const disputesRaisedByMe = userDisputesList.filter(d => String(d.raisedBy) === String(userObjectId)).length;
+        const disputesAgainstMe = userDisputesList.filter(d => String(d.raisedAgainst) === String(userObjectId)).length;
+        const disputesResolved = userDisputesList.filter(d => d.status === 'resolved' || d.status === 'closed').length;
+        const disputesActive = userDisputesList.filter(d => ['open', 'under_review', 'escalated'].includes(d.status)).length;
+        const disputesRental = userDisputesList.filter(d => Boolean(d.contractId)).length;
+        const disputesSales = userDisputesList.filter(d => Boolean(d.bookingId)).length;
+
         // Reminders stats (from RemindersPage & SetuAI scheduling)
         const reminderAgg = await Reminder.aggregate([
             {
@@ -848,6 +869,13 @@ export const getUserYearInReview = async (req, res, next) => {
             remindersCompleted,
             remindersActive,
             remindersCancelled,
+            disputesTotal,
+            disputesRaisedByMe,
+            disputesAgainstMe,
+            disputesResolved,
+            disputesActive,
+            disputesRental,
+            disputesSales,
             rentalRatings: rentalRatingsCount,
             aiMessages: totalMessages,
             aiQuestions: aiQuestionsCount || totalMessages,
@@ -960,8 +988,17 @@ export const getAdminYearInReview = async (req, res, next) => {
                     { $group: { _id: null, count: { $sum: 1 }, totalRevenue: { $sum: "$amount" } } }
                 ]),
                 User.countDocuments({ createdAt: { $gte: startDate, $lte: endDate } }),
-                Dispute.countDocuments({ status: 'resolved', updatedAt: { $gte: startDate, $lte: endDate } }),
-                Dispute.countDocuments({ status: { $in: ['open', 'under_review', 'pending'] }, createdAt: { $gte: startDate, $lte: endDate } }),
+                Dispute.countDocuments({
+                    status: 'resolved',
+                    $or: [
+                        { 'resolution.resolutionDate': { $gte: startDate, $lte: endDate } },
+                        { updatedAt: { $gte: startDate, $lte: endDate } }
+                    ]
+                }),
+                Dispute.countDocuments({
+                    status: { $in: ['open', 'under_review', 'escalated', 'pending'] },
+                    createdAt: { $gte: startDate, $lte: endDate }
+                }),
                 ForumPost.countDocuments({ createdAt: { $gte: startDate, $lte: endDate } }),
                 Blog.countDocuments({ published: true, publishedAt: { $gte: startDate, $lte: endDate } }),
                 ServiceRequest.countDocuments({ status: 'completed', updatedAt: { $gte: startDate, $lte: endDate } }),
@@ -993,6 +1030,29 @@ export const getAdminYearInReview = async (req, res, next) => {
             const totalRevenue = bookingsAgg.length > 0 ? bookingsAgg[0].totalRevenue : 0;
             const totalBookings = bookingsAgg.length > 0 ? bookingsAgg[0].count : 0;
 
+            // Detailed Dispute Resolution breakdown matching AdminDisputeResolution.jsx
+            const [rentalDisputesResolved, salesDisputesResolved, underReviewDisputes, escalatedDisputes, closedDisputes] = await Promise.all([
+                Dispute.countDocuments({
+                    status: { $in: ['resolved', 'closed'] },
+                    contractId: { $ne: null },
+                    $or: [
+                        { 'resolution.resolutionDate': { $gte: startDate, $lte: endDate } },
+                        { updatedAt: { $gte: startDate, $lte: endDate } }
+                    ]
+                }),
+                Dispute.countDocuments({
+                    status: { $in: ['resolved', 'closed'] },
+                    bookingId: { $ne: null },
+                    $or: [
+                        { 'resolution.resolutionDate': { $gte: startDate, $lte: endDate } },
+                        { updatedAt: { $gte: startDate, $lte: endDate } }
+                    ]
+                }),
+                Dispute.countDocuments({ status: 'under_review' }),
+                Dispute.countDocuments({ status: 'escalated' }),
+                Dispute.countDocuments({ status: 'closed', updatedAt: { $gte: startDate, $lte: endDate } })
+            ]);
+
             hasActivity = verifications > 0 || totalBookings > 0 || usersCount > 0 || blogPostsTotal > 0 || adminActionsCount > 0;
 
             adminStats = {
@@ -1003,6 +1063,11 @@ export const getAdminYearInReview = async (req, res, next) => {
                 revenue: totalRevenue,
                 topCity: cityAgg.length > 0 ? cityAgg[0]._id : null,
                 resolvedDisputes,
+                closedDisputes,
+                rentalDisputesResolved,
+                salesDisputesResolved,
+                underReviewDisputes,
+                escalatedDisputes,
                 activeReports,
                 blogs: blogPostsTotal,
                 forumPosts: forumPostsTotal,
@@ -1057,10 +1122,14 @@ export const getAdminYearInReview = async (req, res, next) => {
                 }),
                 Dispute.countDocuments({
                     'resolution.decidedBy': adminObjectId,
-                    updatedAt: { $gte: startDate, $lte: endDate }
+                    status: { $in: ['resolved', 'closed'] },
+                    $or: [
+                        { 'resolution.resolutionDate': { $gte: startDate, $lte: endDate } },
+                        { updatedAt: { $gte: startDate, $lte: endDate } }
+                    ]
                 }),
                 Dispute.countDocuments({
-                    status: { $in: ['open', 'under_review', 'pending'] },
+                    status: { $in: ['open', 'under_review', 'escalated', 'pending'] },
                     createdAt: { $gte: startDate, $lte: endDate }
                 }),
                 ForumPost.countDocuments({
@@ -1154,6 +1223,30 @@ export const getAdminYearInReview = async (req, res, next) => {
             const myRevenue = myBookingsAgg[0]?.totalRevenue || 0;
             const myAiMessages = myChatQuestionsAgg[0]?.total || myChatFallbackAgg[0]?.total || 0;
 
+            // Detailed Dispute Resolution breakdown for THIS admin (matching AdminDisputeResolution.jsx)
+            const [myRentalDisputesResolved, mySalesDisputesResolved, underReviewDisputes, escalatedDisputes] = await Promise.all([
+                Dispute.countDocuments({
+                    'resolution.decidedBy': adminObjectId,
+                    status: { $in: ['resolved', 'closed'] },
+                    contractId: { $ne: null },
+                    $or: [
+                        { 'resolution.resolutionDate': { $gte: startDate, $lte: endDate } },
+                        { updatedAt: { $gte: startDate, $lte: endDate } }
+                    ]
+                }),
+                Dispute.countDocuments({
+                    'resolution.decidedBy': adminObjectId,
+                    status: { $in: ['resolved', 'closed'] },
+                    bookingId: { $ne: null },
+                    $or: [
+                        { 'resolution.resolutionDate': { $gte: startDate, $lte: endDate } },
+                        { updatedAt: { $gte: startDate, $lte: endDate } }
+                    ]
+                }),
+                Dispute.countDocuments({ status: 'under_review' }),
+                Dispute.countDocuments({ status: 'escalated' })
+            ]);
+
             adminStats = {
                 listings: myListingsCount,
                 verifications: myVerifications,
@@ -1162,6 +1255,10 @@ export const getAdminYearInReview = async (req, res, next) => {
                 revenue: myRevenue,
                 topCity: myCityAgg.length > 0 ? myCityAgg[0]._id : null,
                 resolvedDisputes: myResolvedDisputes,
+                rentalDisputesResolved: myRentalDisputesResolved,
+                salesDisputesResolved: mySalesDisputesResolved,
+                underReviewDisputes,
+                escalatedDisputes,
                 activeReports: myActiveDisputes,
                 blogs: myBlogs,
                 forumPosts: myForumPosts,
