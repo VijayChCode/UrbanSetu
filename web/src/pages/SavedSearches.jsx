@@ -64,8 +64,9 @@ export default function SavedSearches() {
   const [previewMatches, setPreviewMatches] = useState([]);
   const [loadingMatches, setLoadingMatches] = useState(false);
 
-  // Delete confirmation modal
+  // Delete & Pause confirmation modals
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [pauseTarget, setPauseTarget] = useState(null);
 
   const fetchSavedSearches = async () => {
     if (!currentUser?._id) return;
@@ -90,21 +91,28 @@ export default function SavedSearches() {
   }, [currentUser?._id]);
 
   const handleToggleAlert = async (item) => {
+    const nextIsActive = !item.isActive;
+    const previousIsActive = item.isActive;
+
+    setSavedSearches(prev => prev.map(s => s._id === item._id ? { ...s, isActive: nextIsActive } : s));
+    toast.success(nextIsActive ? 'Search alerts enabled' : 'Search alerts paused');
     setUpdatingId(item._id);
+
     try {
       const res = await authenticatedFetch(`${API_BASE_URL}/api/saved-searches/${item._id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isActive: !item.isActive })
+        body: JSON.stringify({ isActive: nextIsActive })
       });
       const data = await res.json();
       if (res.ok && data.success) {
         setSavedSearches(prev => prev.map(s => s._id === item._id ? data.savedSearch : s));
-        toast.success(data.savedSearch.isActive ? 'Search alerts enabled' : 'Search alerts paused');
       } else {
+        setSavedSearches(prev => prev.map(s => s._id === item._id ? { ...s, isActive: previousIsActive } : s));
         toast.error(data.message || 'Failed to update alert status');
       }
     } catch {
+      setSavedSearches(prev => prev.map(s => s._id === item._id ? { ...s, isActive: previousIsActive } : s));
       toast.error('Failed to update alert status');
     } finally {
       setUpdatingId(null);
@@ -139,7 +147,20 @@ export default function SavedSearches() {
       toast.error('Search name cannot be empty');
       return;
     }
+
+    const previousName = item.name || 'Saved Search';
+    if (trimmed === (item.name || '').trim()) {
+      setEditingId(null);
+      setEditingName('');
+      return;
+    }
+
+    // Close edit input immediately and apply optimistic name update while saving in background
+    setEditingId(null);
+    setEditingName('');
+    setSavedSearches(prev => prev.map(s => s._id === item._id ? { ...s, name: trimmed } : s));
     setUpdatingId(item._id);
+
     try {
       const res = await authenticatedFetch(`${API_BASE_URL}/api/saved-searches/${item._id}`, {
         method: 'PATCH',
@@ -149,13 +170,13 @@ export default function SavedSearches() {
       const data = await res.json();
       if (res.ok && data.success) {
         setSavedSearches(prev => prev.map(s => s._id === item._id ? data.savedSearch : s));
-        setEditingId(null);
-        setEditingName('');
         toast.success('Saved search renamed');
       } else {
+        setSavedSearches(prev => prev.map(s => s._id === item._id ? { ...s, name: previousName } : s));
         toast.error(data.message || 'Failed to rename search');
       }
     } catch {
+      setSavedSearches(prev => prev.map(s => s._id === item._id ? { ...s, name: previousName } : s));
       toast.error('Failed to rename search');
     } finally {
       setUpdatingId(null);
@@ -395,16 +416,20 @@ export default function SavedSearches() {
                               <h3 className="text-lg font-bold text-gray-900 dark:text-white truncate">
                                 {item.name || 'Saved Search'}
                               </h3>
-                              <button
-                                onClick={() => {
-                                  setEditingId(item._id);
-                                  setEditingName(item.name || '');
-                                }}
-                                className="text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 p-1 rounded"
-                                title="Rename search"
-                              >
+                              {isBusy ? (
+                                <UrbanSetuSpinner size="xs" />
+                              ) : (
+                                <button
+                                  onClick={() => {
+                                    setEditingId(item._id);
+                                    setEditingName(item.name || '');
+                                  }}
+                                  className="text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 p-1 rounded"
+                                  title="Rename search"
+                                >
                                 <FaEdit className="text-xs" />
                               </button>
+                              )}
                             </div>
                           )}
                           <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
@@ -418,7 +443,13 @@ export default function SavedSearches() {
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => handleToggleAlert(item)}
+                          onClick={() => {
+                            if (item.isActive) {
+                              setPauseTarget(item);
+                            } else {
+                              handleToggleAlert(item);
+                            }
+                          }}
                           className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors shrink-0 ${
                             item.isActive
                               ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200 dark:hover:bg-emerald-900/60'
@@ -601,6 +632,23 @@ export default function SavedSearches() {
         confirmText="Delete Search"
         cancelText="Cancel"
         isDestructive={true}
+      />
+
+      <ConfirmationModal
+        isOpen={Boolean(pauseTarget)}
+        onClose={() => setPauseTarget(null)}
+        onConfirm={() => {
+          if (pauseTarget) {
+            handleToggleAlert(pauseTarget);
+            setPauseTarget(null);
+          }
+        }}
+        title="Pause Search Alerts"
+        message={`Pause automated email alerts for "${pauseTarget?.name || 'this saved search'}"? You can resume alerts anytime.`}
+        confirmText="Pause Alerts"
+        cancelText="Keep Alerts On"
+        confirmButtonColor="bg-amber-600 hover:bg-amber-700"
+        headerIcon={FaBellSlash}
       />
 
       <ContactSupportWrapper />
