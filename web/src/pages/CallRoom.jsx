@@ -4,7 +4,7 @@ import { useSelector } from 'react-redux';
 import { useCallContext } from '../contexts/CallContext';
 import { authenticatedFetch } from '../utils/auth';
 import { API_BASE_URL } from '../config/api';
-import { FaPhone, FaVideo, FaMicrophone, FaMicrophoneSlash, FaVideoSlash, FaArrowLeft, FaExclamationTriangle, FaClock, FaCheckCircle, FaExpand, FaBan, FaCopy, FaCheck, FaChevronDown, FaSync, FaSignOutAlt } from 'react-icons/fa';
+import { FaPhone, FaVideo, FaMicrophone, FaMicrophoneSlash, FaVideoSlash, FaArrowLeft, FaExclamationTriangle, FaClock, FaCheckCircle, FaExpand, FaBan, FaCopy, FaCheck, FaChevronDown, FaChevronUp, FaSync, FaSignOutAlt, FaInfoCircle, FaShieldAlt, FaUserCheck, FaDesktop, FaComments } from 'react-icons/fa';
 import UrbanSetuSpinner from '../components/UrbanSetuSpinner';
 import { toast } from 'react-toastify';
 import { usePageTitle } from '../hooks/usePageTitle';
@@ -66,6 +66,10 @@ export default function CallRoom() {
   const [showPreCallAudioMenu, setShowPreCallAudioMenu] = useState(false);
   const [showPreCallCameraMenu, setShowPreCallCameraMenu] = useState(false);
   const [isSwitchingPreviewCam, setIsSwitchingPreviewCam] = useState(false);
+  const [showCallInfoModal, setShowCallInfoModal] = useState(false);
+  const [showInlineCallInfo, setShowInlineCallInfo] = useState(false);
+  const [infoRoleTab, setInfoRoleTab] = useState('mine'); // 'mine' | 'other'
+  const [roomWaitSeconds, setRoomWaitSeconds] = useState(0);
   const localVideoRef = useRef(null);
   const supportsSetSinkId = typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
   const localStreamRef = useRef(null);
@@ -185,6 +189,25 @@ export default function CallRoom() {
       }
     };
   }, [callData?.expiresAt]);
+
+  // Track how long the current user has been waiting inside the room (pre-call)
+  useEffect(() => {
+    if (!callData || callState === 'active' || linkExpired) return;
+    const waitInterval = setInterval(() => {
+      setRoomWaitSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(waitInterval);
+  }, [callData, callState, linkExpired]);
+
+  // Close Call Info modal on Escape
+  useEffect(() => {
+    if (!showCallInfoModal) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setShowCallInfoModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showCallInfoModal]);
 
   // Listen for link expired + multi-device error socket events
   useEffect(() => {
@@ -762,6 +785,252 @@ export default function CallRoom() {
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   };
 
+  const formatDateTime = (value) => {
+    if (!value) return 'Not available';
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return 'Not available';
+    return d.toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit'
+    });
+  };
+
+  const formatScheduledDate = (dateVal, timeVal) => {
+    if (!dateVal && !timeVal) return null;
+    if (!dateVal) return timeVal;
+    const d = new Date(dateVal);
+    if (Number.isNaN(d.getTime())) return timeVal || null;
+    const datePart = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    return timeVal ? `${datePart} at ${timeVal}` : datePart;
+  };
+
+  const scheduledLabel = formatScheduledDate(callData?.appointmentDate, callData?.appointmentTime);
+  const appointmentChatUrl = callData?.appointmentId
+    ? `/user/my-appointments/chat/${callData.appointmentId}?chatopen=true`
+    : '/user/my-appointments';
+
+  const renderCallInfoModal = () => {
+    if (!showCallInfoModal || !callData) return null;
+
+    const viewingHostGuide = infoRoleTab === 'mine' ? isCaller : !isCaller;
+    const roleLabel = isCaller ? 'Host (Caller)' : 'Joiner (Participant)';
+    const hostName = isCaller ? (currentUser?.username || callData.callerName) : callData.callerName;
+    const joinerName = isCaller ? callData.receiverName : (currentUser?.username || callData.receiverName);
+
+    return (
+      <div
+        className="fixed inset-0 z-[10040] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-[fadeIn_0.2s_ease-out]"
+        onClick={() => setShowCallInfoModal(false)}
+      >
+        <div
+          className="bg-slate-900 border border-slate-700/80 rounded-2xl w-full max-w-lg max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden text-left"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Modal Header */}
+          <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-3 bg-slate-900/95">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-teal-500/15 border border-teal-500/30 text-teal-400 flex items-center justify-center flex-shrink-0">
+                <FaInfoCircle className="text-lg" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-slate-100 truncate">Call Info & Waiting Guide</h3>
+                <p className="text-[11px] text-slate-400 truncate">
+                  Your role: <span className="text-teal-300 font-semibold">{roleLabel}</span>
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowCallInfoModal(false)}
+              className="p-2 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors"
+              aria-label="Close call info"
+            >
+              <span className="text-lg leading-none">×</span>
+            </button>
+          </div>
+
+          {/* Scrollable Content */}
+          <div className="p-5 overflow-y-auto space-y-4 text-xs sm:text-sm">
+            {/* Call Summary Grid */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+                <p className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold mb-0.5">Call Type</p>
+                <p className="text-slate-100 font-semibold flex items-center gap-1.5">
+                  {callData.callType === 'video' ? <FaVideo className="text-teal-400 text-xs" /> : <FaPhone className="text-teal-400 text-xs" />}
+                  {callData.callType === 'video' ? 'Video Call' : 'Audio Call'}
+                </p>
+              </div>
+              <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+                <p className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold mb-0.5">
+                  {isCallActive ? 'Active Duration' : 'Time Waiting'}
+                </p>
+                <p className="text-slate-100 font-semibold tabular-nums flex items-center gap-1.5">
+                  <FaClock className={isCallActive ? 'text-emerald-400 text-xs' : 'text-amber-400 text-xs'} />
+                  {isCallActive ? formatCountdown(callDuration) : formatCountdown(roomWaitSeconds)}
+                </p>
+              </div>
+              <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+                <p className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold mb-0.5">Link Valid For</p>
+                <p className={`font-semibold tabular-nums ${
+                  linkTimeLeft !== null && linkTimeLeft <= 300 ? 'text-red-400' : 'text-blue-300'
+                }`}>
+                  {linkTimeLeft !== null ? `${formatCountdown(linkTimeLeft)} left` : '24 hours'}
+                </p>
+              </div>
+              <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+                <p className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold mb-0.5">Expires At</p>
+                <p className="text-slate-200 font-medium text-xs">{formatDateTime(callData.expiresAt)}</p>
+              </div>
+            </div>
+
+            {/* Participants & Property */}
+            <div className="bg-slate-800/50 border border-slate-700/60 rounded-xl p-3.5 space-y-2 text-xs">
+              {callData.propertyName && (
+                <div className="flex items-start justify-between gap-3">
+                  <span className="text-slate-400">Property</span>
+                  <span className="text-slate-100 font-semibold text-right">{callData.propertyName}</span>
+                </div>
+              )}
+              {scheduledLabel && (
+                <div className="flex items-start justify-between gap-3">
+                  <span className="text-slate-400">Scheduled</span>
+                  <span className="text-slate-100 font-medium text-right">{scheduledLabel}</span>
+                </div>
+              )}
+              <div className="flex items-start justify-between gap-3">
+                <span className="text-slate-400">Host</span>
+                <span className="text-slate-100 font-medium text-right">
+                  {hostName} {isCaller && <span className="text-teal-400">(You)</span>}
+                </span>
+              </div>
+              <div className="flex items-start justify-between gap-3">
+                <span className="text-slate-400">Joiner</span>
+                <span className="text-slate-100 font-medium text-right">
+                  {joinerName} {!isCaller && <span className="text-teal-400">(You)</span>}
+                </span>
+              </div>
+              {callData.createdAt && (
+                <div className="flex items-start justify-between gap-3">
+                  <span className="text-slate-400">Link Created</span>
+                  <span className="text-slate-300 text-right">{formatDateTime(callData.createdAt)}</span>
+                </div>
+              )}
+              <div className="flex items-start justify-between gap-3">
+                <span className="text-slate-400">Call ID</span>
+                <span className="text-slate-400 font-mono text-[10px] text-right break-all">{callData.callId}</span>
+              </div>
+            </div>
+
+            {/* Wait Time Policy Banner */}
+            <div className="bg-amber-500/10 border border-amber-500/25 rounded-xl p-3.5 text-xs leading-relaxed">
+              <p className="font-bold text-amber-300 flex items-center gap-1.5 mb-1">
+                <FaClock className="text-xs" /> How Long Should You Wait?
+              </p>
+              <p className="text-slate-200/90">
+                There is <strong>no automatic waiting-room kick timer</strong> — this link stays valid for <strong>24 hours</strong> from creation
+                {linkTimeLeft !== null ? ` (${formatCountdown(linkTimeLeft)} remaining)` : ''}.
+                If the other party hasn&apos;t joined after <strong>5–10 minutes</strong>, send a quick message in Appointment Chat or copy and re-share the invite link.
+              </p>
+            </div>
+
+            {/* Role Toggle Tabs */}
+            <div className="flex bg-slate-950/80 p-1 rounded-xl border border-slate-800 gap-1">
+              <button
+                type="button"
+                onClick={() => setInfoRoleTab('mine')}
+                className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
+                  infoRoleTab === 'mine'
+                    ? 'bg-teal-600 text-white shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <FaUserCheck className="text-[11px]" /> {isCaller ? 'Your Host Guide' : 'Your Joiner Guide'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setInfoRoleTab('other')}
+                className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
+                  infoRoleTab === 'other'
+                    ? 'bg-slate-700 text-white shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {isCaller ? 'Joiner Side Info' : 'Host Side Info'}
+              </button>
+            </div>
+
+            {/* Role-Specific Instructions */}
+            {viewingHostGuide ? (
+              <div className="bg-slate-800/40 border border-slate-700/60 rounded-xl p-3.5 space-y-2 text-xs text-slate-300 leading-relaxed">
+                <p className="font-bold text-teal-300">Host (Caller) Instructions</p>
+                <ul className="space-y-1.5 list-disc list-inside text-slate-300">
+                  <li><strong>Keep this tab open</strong> while waiting — your connection unlocks the <em>Join Call Now</em> button for {joinerName || 'the joiner'}.</li>
+                  <li>You will receive an instant status update &amp; toast as soon as they enter the waiting room and when they connect.</li>
+                  <li>If you leave before they join, <strong>waiting stops immediately</strong>, but the link remains valid until {formatDateTime(callData.expiresAt)} so you can re-enter anytime.</li>
+                  <li>If a call ends early before expiry, the same link automatically resets and can be reused.</li>
+                  <li>Share the invite link again via the <strong>Copy Call Invite Link</strong> button if they haven&apos;t seen the email.</li>
+                </ul>
+              </div>
+            ) : (
+              <div className="bg-slate-800/40 border border-slate-700/60 rounded-xl p-3.5 space-y-2 text-xs text-slate-300 leading-relaxed">
+                <p className="font-bold text-blue-300">Joiner (Participant) Instructions</p>
+                <ul className="space-y-1.5 list-disc list-inside text-slate-300">
+                  <li>Wait in this room until {hostName || 'the host'} enters — <strong>no need to refresh</strong>; the <em>Join Call Now</em> button enables automatically in real time.</li>
+                  <li>Use the preview above to check your microphone{callData.callType === 'video' ? ', camera,' : ''} and speaker before joining.</li>
+                  <li>If the host leaves while you&apos;re waiting, you can stay here or return anytime before {formatDateTime(callData.expiresAt)}.</li>
+                  <li>Your presence alerts the host immediately once you open the room so they know you&apos;re ready.</li>
+                  <li>Message {hostName || 'the host'} in Appointment Chat if they haven&apos;t entered within 5–10 minutes.</li>
+                </ul>
+              </div>
+            )}
+
+            {/* Controls, Security & Rules */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+              <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-1.5">
+                <p className="font-semibold text-slate-200 flex items-center gap-1.5">
+                  <FaDesktop className="text-teal-400 text-[11px]" /> Controls &amp; Devices
+                </p>
+                <p className="text-slate-400 leading-relaxed">
+                  Mute/unmute mic, switch mic/speaker{callData.callType === 'video' ? ', switch camera, toggle video, and share screen' : ''} during the call. Only <strong>one active tab/device</strong> per user is allowed.
+                </p>
+              </div>
+              <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-1.5">
+                <p className="font-semibold text-slate-200 flex items-center gap-1.5">
+                  <FaShieldAlt className="text-emerald-400 text-[11px]" /> Access &amp; Privacy
+                </p>
+                <p className="text-slate-400 leading-relaxed">
+                  Private to the <strong>2 appointment participants only</strong>. Media streams directly peer-to-peer (WebRTC). Call status &amp; duration are logged to your appointment history.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Modal Footer */}
+          <div className="px-5 py-3.5 border-t border-slate-800 bg-slate-900/95 flex items-center justify-between gap-2.5 flex-wrap">
+            <a
+              href={appointmentChatUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 rounded-xl text-xs font-semibold transition-all"
+              title="Opens in a new tab so you don't disconnect"
+            >
+              <FaComments className="text-teal-400" /> Open Chat (New Tab)
+            </a>
+            <button
+              type="button"
+              onClick={() => setShowCallInfoModal(false)}
+              className="px-4 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded-xl text-xs font-semibold transition-all shadow-sm"
+            >
+              Got It
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   // =============================================
   // MULTI-DEVICE ERROR VIEW
   // =============================================
@@ -798,12 +1067,20 @@ export default function CallRoom() {
 
         <div className="w-full max-w-md flex flex-col items-center relative z-10">
           {/* Top Bar */}
-          <div className="w-full flex items-center justify-between mb-4 px-1">
+          <div className="w-full flex items-center justify-between mb-4 px-1 gap-2">
             <button
               onClick={handleBackToAppointments}
               className="py-2 px-3 bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700/60 rounded-xl text-slate-300 transition-all flex items-center gap-2 text-xs font-medium shadow-md active:scale-95"
             >
               <FaArrowLeft /> Back to Appointments
+            </button>
+            <button
+              type="button"
+              onClick={() => { setInfoRoleTab('mine'); setShowCallInfoModal(true); }}
+              className="py-2 px-3 bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700/60 rounded-xl text-teal-300 transition-all flex items-center gap-1.5 text-xs font-medium shadow-md active:scale-95"
+              title="Call details & guide"
+            >
+              <FaInfoCircle /> <span>Call Info</span>
             </button>
           </div>
 
@@ -860,6 +1137,7 @@ export default function CallRoom() {
           </div>
         </div>
         {renderLeaveConfirmModal()}
+        {renderCallInfoModal()}
       </div>
     );
   }
@@ -896,12 +1174,20 @@ export default function CallRoom() {
       {/* Outer Container with Top Header */}
       <div className="w-full max-w-lg flex flex-col items-center relative z-10 my-auto">
         {/* Top Header Bar */}
-        <div className="w-full flex items-center justify-between mb-3 sm:mb-4 px-1">
+        <div className="w-full flex items-center justify-between mb-3 sm:mb-4 px-1 gap-2">
           <button
             onClick={handleBackToAppointments}
             className="py-2 px-3 sm:py-2.5 sm:px-4 bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700/60 rounded-xl text-slate-300 transition-all flex items-center gap-2 text-xs sm:text-sm font-medium shadow-md active:scale-95"
           >
             <FaArrowLeft /> <span>Back to Appointments</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => { setInfoRoleTab('mine'); setShowCallInfoModal(true); }}
+            className="py-2 px-3 sm:py-2.5 sm:px-4 bg-slate-800/90 hover:bg-slate-700/90 border border-teal-500/30 rounded-xl text-teal-300 transition-all flex items-center gap-1.5 text-xs sm:text-sm font-medium shadow-md active:scale-95"
+            title="View full call guide & waiting times"
+          >
+            <FaInfoCircle /> <span>Call Info</span>
           </button>
         </div>
 
@@ -1309,6 +1595,73 @@ export default function CallRoom() {
               </button>
             </div>
           )}
+
+          {/* Compact Role-Aware Call Guide & Wait Info */}
+          <div className="w-full mt-4 sm:mt-5 pt-4 border-t border-slate-800/80 text-left">
+            <button
+              type="button"
+              onClick={() => setShowInlineCallInfo((prev) => !prev)}
+              className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 bg-slate-950/60 hover:bg-slate-950/90 border border-slate-800 rounded-xl text-xs transition-all"
+            >
+              <span className="flex items-center gap-2 min-w-0 text-slate-300 font-medium">
+                <FaInfoCircle className="text-teal-400 flex-shrink-0" />
+                <span className="truncate">
+                  {isCaller ? 'Host Guide' : 'Joiner Guide'}
+                  {roomWaitSeconds > 0 ? ` • Waiting ${formatCountdown(roomWaitSeconds)}` : ''}
+                  {linkTimeLeft !== null && linkTimeLeft > 0 ? ` • Link valid ${formatCountdown(linkTimeLeft)}` : ''}
+                </span>
+              </span>
+              {showInlineCallInfo ? (
+                <FaChevronUp className="text-slate-400 text-[10px] flex-shrink-0" />
+              ) : (
+                <FaChevronDown className="text-slate-400 text-[10px] flex-shrink-0" />
+              )}
+            </button>
+
+            {showInlineCallInfo && (
+              <div className="mt-2.5 px-3.5 py-3 bg-slate-950/60 border border-slate-800/90 rounded-xl space-y-2.5 text-[11px] sm:text-xs text-slate-300 leading-relaxed">
+                {scheduledLabel && (
+                  <p className="text-slate-400">
+                    Scheduled: <span className="text-slate-100 font-semibold">{scheduledLabel}</span>
+                  </p>
+                )}
+
+                {isCaller ? (
+                  <ul className="space-y-1 list-disc list-inside text-slate-300/95">
+                    <li>Keep this tab open so <strong>{callData?.receiverName || 'the participant'}</strong> can click <em>Join Call Now</em>.</li>
+                    <li>No auto-kick timer — link stays active for <strong>24h</strong> (expires {formatDateTime(callData?.expiresAt)}).</li>
+                    <li>If they haven&apos;t joined after <strong>5–10 min</strong>, ping them in Appointment Chat or re-share the link.</li>
+                    <li>Leaving pauses waiting but keeps the link reusable before expiry (1 active tab/device only).</li>
+                  </ul>
+                ) : (
+                  <ul className="space-y-1 list-disc list-inside text-slate-300/95">
+                    <li>No need to refresh — <em>Join Call Now</em> unlocks live once <strong>{callData?.callerName || 'the host'}</strong> enters.</li>
+                    <li>No auto-kick timer — link stays valid for <strong>24h</strong> (expires {formatDateTime(callData?.expiresAt)}).</li>
+                    <li>If the host hasn&apos;t entered after <strong>5–10 min</strong>, message them in Appointment Chat.</li>
+                    <li>One active tab/device at a time; private peer-to-peer WebRTC call for the 2 appointment parties only.</li>
+                  </ul>
+                )}
+
+                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80 flex-wrap">
+                  <a
+                    href={appointmentChatUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-teal-400 hover:text-teal-300 font-semibold"
+                  >
+                    <FaComments className="text-[11px]" /> Open Chat (New Tab)
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => { setInfoRoleTab('mine'); setShowCallInfoModal(true); }}
+                    className="text-slate-300 hover:text-white underline underline-offset-2 font-medium"
+                  >
+                    Full Call Guide
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -1322,6 +1675,9 @@ export default function CallRoom() {
 
       {/* Leave / End Confirmation Modal */}
       {renderLeaveConfirmModal()}
+
+      {/* Full Call Info & Guide Modal */}
+      {renderCallInfoModal()}
     </div>
   );
 }

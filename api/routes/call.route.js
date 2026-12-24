@@ -179,7 +179,11 @@ router.get("/link/:token", verifyToken, async (req, res) => {
       propertyName: call.appointmentId?.propertyName,
       callerId: (call.callerId?._id || call.callerId)?.toString(),
       receiverId: receiverIdStr,
-      expiresAt: call.expiresAt
+      createdAt: call.createdAt,
+      expiresAt: call.expiresAt,
+      appointmentDate: appointment.date || null,
+      appointmentTime: appointment.time || null,
+      appointmentPurpose: appointment.purpose || null
     });
   } catch (err) {
     console.error("Error validating call link:", err);
