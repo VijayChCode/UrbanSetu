@@ -73,13 +73,16 @@ const getDomain = (urlStr) => {
 };
 
 const getInternalAppPreview = (fetchUrl) => {
-  const isVideoCall = fetchUrl.includes('/call/video/') || fetchUrl.includes('/call/');
+  const isCallLink = /\/call\/(?:audio|video)?/i.test(fetchUrl);
+  const isAudioCall = /\/call\/audio\//i.test(fetchUrl);
   const domain = getDomain(fetchUrl);
 
-  if (isVideoCall) {
+  if (isCallLink) {
     return {
-      title: "UrbanSetu Video Call Link",
-      description: "Click to join the video consultation room",
+      title: isAudioCall ? "UrbanSetu Audio Call Link" : "UrbanSetu Video Call Link",
+      description: isAudioCall
+        ? "Click to join the audio consultation room"
+        : "Click to join the video consultation room",
       image: null,
       siteName: domain || "urbansetu.vercel.app",
       url: fetchUrl,

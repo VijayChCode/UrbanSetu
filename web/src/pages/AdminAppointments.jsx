@@ -9040,43 +9040,110 @@ function AdminAppointmentRow({
                                           </div>
                                         );
                                       })()}
-                                      {/* Link Preview in Message */}
+                                      {/* Call Link Card (hide duplicate LinkPreview & raw URL when message is only a call link) */}
                                       {(() => {
-                                        // Only show preview if it wasn't dismissed before sending
-                                        if (c && c.previewDismissed) return null;
+                                        const rawMsg = ((c && c.message) || '').trim();
+                                        const callLinkRegexGlobal = /https?:\/\/[^\s]*\/call\/(?:(?:audio|video)\/)?[a-zA-Z0-9-]+|\/call\/(?:(?:audio|video)\/)?[a-zA-Z0-9-]+/gi;
+                                        const callMatches = rawMsg.match(callLinkRegexGlobal);
+                                        const isCallLinkMsg = Boolean((c && c.type === 'call_link') || (callMatches && callMatches.length > 0));
+                                        const firstCallUrl = (callMatches && callMatches[0]) || rawMsg;
+                                        const remainingText = isCallLinkMsg
+                                          ? rawMsg.replace(callLinkRegexGlobal, '').replace(/\n+$/, '').trim()
+                                          : rawMsg.replace(/\n+$/, '');
+                                        const isOnlyCallLink = isCallLinkMsg && !remainingText;
+                                        const isVideoCall = (c && c.callType === 'video') || /\/call\/video\//i.test(firstCallUrl);
 
-                                        const urlRegex = /(https?:\/\/[^\s]+|www\.[^\s]+\.[^\s]{2,}(?:\/[^\s]*)?|[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.[a-zA-Z]{2,}(?:\/[^\s]*)?)/gi;
-                                        const urls = ((c && c.message) || '').match(urlRegex);
-                                        if (urls && urls.length > 0) {
-                                          return (
-                                            <div className="mb-2 max-h-40 overflow-hidden">
-                                              <LinkPreview
-                                                url={urls[0]}
-                                                className="max-w-xs"
-                                                showRemoveButton={false}
-                                                clickable={true}
-                                                isSentMessage={isMe}
-                                              />
-                                            </div>
-                                          );
-                                        }
-                                        return null;
+                                        return (
+                                          <>
+                                            {isCallLinkMsg && (
+                                              <div className="bg-slate-900/95 text-white rounded-2xl p-4 my-1 border border-slate-700/80 shadow-xl max-w-xs backdrop-blur-md">
+                                                <div className="flex items-center gap-3 mb-2">
+                                                  <div className={`p-3 rounded-full ${isVideoCall ? 'bg-teal-500/20 text-teal-400 border border-teal-500/30' : 'bg-blue-500/20 text-blue-400 border border-blue-500/30'}`}>
+                                                    {isVideoCall ? <FaVideo className="text-lg" /> : <FaPhone className="text-lg" />}
+                                                  </div>
+                                                  <div className="flex-1 min-w-0 text-left">
+                                                    <h4 className="font-bold text-xs text-slate-100 uppercase tracking-wider">
+                                                      {isVideoCall ? 'Video Call Link' : 'Audio Call Link'}
+                                                    </h4>
+                                                    <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                                                      Click Join Call to open the room
+                                                    </p>
+                                                  </div>
+                                                </div>
+
+                                                <div className="flex items-center gap-2 mt-3">
+                                                  <button
+                                                    onClick={() => {
+                                                      const tokenMatch = firstCallUrl.match(/\/call\/(?:(audio|video)\/)?([a-zA-Z0-9-]+)/);
+                                                      if (tokenMatch) {
+                                                        const typeParam = tokenMatch[1];
+                                                        const tokenParam = tokenMatch[2];
+                                                        if (typeParam && tokenParam) {
+                                                          navigate(`/call/${typeParam}/${tokenParam}`);
+                                                        } else if (tokenParam || typeParam) {
+                                                          navigate(`/call/${isVideoCall ? 'video' : 'audio'}/${tokenParam || typeParam}`);
+                                                        } else {
+                                                          window.open(firstCallUrl, '_blank');
+                                                        }
+                                                      } else {
+                                                        window.open(firstCallUrl, '_blank');
+                                                      }
+                                                    }}
+                                                    className="flex-1 py-2.5 px-3 bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold rounded-xl transition-all shadow-md hover:shadow-teal-500/20 flex items-center justify-center gap-1.5"
+                                                  >
+                                                    <FaPhone className="text-xs" /> Join Call
+                                                  </button>
+                                                  <button
+                                                    onClick={() => {
+                                                      navigator.clipboard.writeText(firstCallUrl || '');
+                                                      toast.success('Call link copied to clipboard!');
+                                                    }}
+                                                    className="p-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs transition-all border border-slate-700 flex items-center justify-center gap-1"
+                                                    title="Copy Link"
+                                                  >
+                                                    <FaCopy />
+                                                  </button>
+                                                </div>
+                                              </div>
+                                            )}
+
+                                            {/* Link Preview in Message (skip for call links since the Call Link Card replaces it) */}
+                                            {!isCallLinkMsg && c && !c.previewDismissed && (() => {
+                                              const urlRegex = /(https?:\/\/[^\s]+|www\.[^\s]+\.[^\s]{2,}(?:\/[^\s]*)?|[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.[a-zA-Z]{2,}(?:\/[^\s]*)?)/gi;
+                                              const urls = ((c && c.message) || '').match(urlRegex);
+                                              if (urls && urls.length > 0 && !/\/call\//i.test(urls[0])) {
+                                                return (
+                                                  <div className="mb-2 max-h-40 overflow-hidden">
+                                                    <LinkPreview
+                                                      url={urls[0]}
+                                                      className="max-w-xs"
+                                                      showRemoveButton={false}
+                                                      clickable={true}
+                                                      isSentMessage={isMe}
+                                                    />
+                                                  </div>
+                                                );
+                                              }
+                                              return null;
+                                            })()}
+
+                                            {/* Only show message text for non-audio messages and when message isn't solely a call link */}
+                                            {c && !c.audioUrl && !isOnlyCallLink && (
+                                              <div className="inline">
+                                                <FormattedTextWithReadMore
+                                                  text={remainingText}
+                                                  isSentMessage={isMe}
+                                                  className="whitespace-pre-wrap break-words"
+                                                  searchQuery={searchQuery}
+                                                />
+                                                {c && c.edited && (
+                                                  <span className="ml-2 text-[10px] italic text-gray-300 whitespace-nowrap">(Edited)</span>
+                                                )}
+                                              </div>
+                                            )}
+                                          </>
+                                        );
                                       })()}
-
-                                      {/* Only show message text for non-audio messages (audio messages handle their caption internally) */}
-                                      {c && !c.audioUrl && (
-                                        <div className="inline">
-                                          <FormattedTextWithReadMore
-                                            text={(c && c.message || '').replace(/\n+$/, '')}
-                                            isSentMessage={isMe}
-                                            className="whitespace-pre-wrap break-words"
-                                            searchQuery={searchQuery}
-                                          />
-                                          {c && c.edited && (
-                                            <span className="ml-2 text-[10px] italic text-gray-300 whitespace-nowrap">(Edited)</span>
-                                          )}
-                                        </div>
-                                      )}
                                     </>
                                   )}
                                 </div>
