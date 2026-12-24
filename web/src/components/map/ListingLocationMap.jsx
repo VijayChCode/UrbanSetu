@@ -171,11 +171,11 @@ export default function ListingLocationMap({
         true
       );
 
-      const popup = new mapboxgl.Popup({ offset: 20, maxWidth: '260px' }).setHTML(`
-        <div class="font-sans p-1">
-          <div class="font-bold text-sm mb-0.5">${escapeHtml(listing.name)}</div>
-          <div class="text-xs opacity-80 mb-1">📍 ${escapeHtml(addressText)}</div>
-          <div class="text-xs font-extrabold text-blue-600 dark:text-blue-400">${escapeHtml(formatPricePin(listing))}</div>
+      const popup = new mapboxgl.Popup({ offset: 20, maxWidth: '280px' }).setHTML(`
+        <div class="font-sans p-2.5 pr-6 text-gray-900 dark:text-gray-100">
+          <div class="font-bold text-sm leading-snug mb-1 text-gray-900 dark:text-white">${escapeHtml(listing.name)}</div>
+          <div class="text-xs text-gray-600 dark:text-gray-300 leading-relaxed mb-1.5">📍 ${escapeHtml(addressText)}</div>
+          <div class="text-xs font-extrabold text-blue-600 dark:text-blue-400 pt-1 border-t border-gray-100 dark:border-gray-700">${escapeHtml(formatPricePin(listing))}</div>
         </div>
       `);
 
@@ -273,10 +273,10 @@ export default function ListingLocationMap({
           el.className = 'w-6 h-6 rounded-full text-white border-2 border-white shadow-md flex items-center justify-center text-[10px] font-bold cursor-pointer';
           el.textContent = category.label[0];
 
-          const popup = new mapboxgl.Popup({ offset: 12, maxWidth: '220px' }).setHTML(`
-            <div class="font-sans text-xs p-1">
-              <div class="font-bold">${escapeHtml(poi.name)}</div>
-              <div class="opacity-75 mt-0.5">${escapeHtml(poi.distanceKm.toFixed(1))} km away</div>
+          const popup = new mapboxgl.Popup({ offset: 12, maxWidth: '230px' }).setHTML(`
+            <div class="font-sans text-xs p-2 pr-5 text-gray-900 dark:text-gray-100">
+              <div class="font-bold text-gray-900 dark:text-white leading-snug">${escapeHtml(poi.name)}</div>
+              <div class="text-gray-600 dark:text-gray-300 mt-0.5 font-medium">${escapeHtml(poi.distanceKm.toFixed(1))} km away</div>
             </div>
           `);
 
@@ -314,6 +314,37 @@ export default function ListingLocationMap({
 
   return (
     <div className="bg-white dark:bg-gray-800 rounded-xl shadow-md border border-gray-100 dark:border-gray-700 overflow-hidden mb-6 transition-colors">
+      <style>{`
+        .mapboxgl-popup-content {
+          background: #ffffff !important;
+          color: #111827 !important;
+          border-radius: 14px !important;
+          padding: 4px !important;
+          box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.25) !important;
+          border: 1px solid #e5e7eb !important;
+        }
+        .mapboxgl-popup-close-button {
+          color: #4b5563 !important;
+          font-size: 16px !important;
+          padding: 4px 8px !important;
+        }
+        .mapboxgl-popup-tip {
+          border-top-color: #ffffff !important;
+          border-bottom-color: #ffffff !important;
+        }
+        .dark .mapboxgl-popup-content {
+          background: #1f2937 !important;
+          color: #f9fafb !important;
+          border: 1px solid #374151 !important;
+        }
+        .dark .mapboxgl-popup-close-button {
+          color: #d1d5db !important;
+        }
+        .dark .mapboxgl-popup-tip {
+          border-top-color: #1f2937 !important;
+          border-bottom-color: #1f2937 !important;
+        }
+      `}</style>
       <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h4 className="text-lg font-bold text-gray-800 dark:text-white flex items-center gap-2">

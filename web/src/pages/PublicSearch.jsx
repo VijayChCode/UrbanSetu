@@ -640,6 +640,8 @@ export default function PublicSearch() {
                                             hoveredListingId={hoveredListingId}
                                             onHoverListing={setHoveredListingId}
                                             onSpatialFilterChange={handleSpatialFilterChange}
+                                            guestUsageLimit={{ maxSeconds: 30, maxActions: 6 }}
+                                            onRequestGridView={() => setViewMode('grid')}
                                             heightClass="h-[460px] lg:h-[680px]"
                                         />
                                     </div>
@@ -655,6 +657,8 @@ export default function PublicSearch() {
                                         hoveredListingId={hoveredListingId}
                                         onHoverListing={setHoveredListingId}
                                         onSpatialFilterChange={handleSpatialFilterChange}
+                                        guestUsageLimit={{ maxSeconds: 30, maxActions: 6 }}
+                                        onRequestGridView={() => setViewMode('grid')}
                                         heightClass="h-[520px] sm:h-[640px]"
                                     />
                                     {(spatialMeta.bounds || spatialMeta.radiusKm > 0 || spatialMeta.polygon) && (

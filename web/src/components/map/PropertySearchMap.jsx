@@ -33,6 +33,38 @@ const escapeHtml = (str = '') =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
+const GUEST_USAGE_STORAGE_KEY = 'urbansetu_public_map_preview_v1';
+const GUEST_USAGE_RESET_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+const readGuestMapUsage = () => {
+  try {
+    const raw = localStorage.getItem(GUEST_USAGE_STORAGE_KEY);
+    if (!raw) return { elapsedSeconds: 0, actionsUsed: 0, updatedAt: Date.now() };
+    const parsed = JSON.parse(raw);
+    if (!parsed || Date.now() - (parsed.updatedAt || 0) > GUEST_USAGE_RESET_MS) {
+      return { elapsedSeconds: 0, actionsUsed: 0, updatedAt: Date.now() };
+    }
+    return {
+      elapsedSeconds: Number(parsed.elapsedSeconds) || 0,
+      actionsUsed: Number(parsed.actionsUsed) || 0,
+      updatedAt: Number(parsed.updatedAt) || Date.now()
+    };
+  } catch {
+    return { elapsedSeconds: 0, actionsUsed: 0, updatedAt: Date.now() };
+  }
+};
+
+const writeGuestMapUsage = (elapsedSeconds, actionsUsed) => {
+  try {
+    localStorage.setItem(
+      GUEST_USAGE_STORAGE_KEY,
+      JSON.stringify({ elapsedSeconds, actionsUsed, updatedAt: Date.now() })
+    );
+  } catch {
+    // Ignore storage failures
+  }
+};
+
 export default function PropertySearchMap({
   listings = [],
   isAuthenticated = false,
@@ -41,6 +73,8 @@ export default function PropertySearchMap({
   hoveredListingId = null,
   onHoverListing = () => {},
   onSpatialFilterChange = () => {},
+  guestUsageLimit = null, // e.g. { maxSeconds: 30, maxActions: 6 } on PublicSearch
+  onRequestGridView = null,
   heightClass = 'h-[540px] lg:h-[680px]'
 }) {
   const navigate = useNavigate();
@@ -64,6 +98,30 @@ export default function PropertySearchMap({
   const [drawMode, setDrawMode] = useState(false);
   const [drawVertices, setDrawVertices] = useState([]); // Array<[lng, lat]>
   const [activePolygon, setActivePolygon] = useState(null); // Array<[lng, lat]>
+
+  // Guest preview restriction state (PublicSearch)
+  const hasGuestLimit = !isAuthenticated && Boolean(guestUsageLimit?.maxSeconds || guestUsageLimit?.maxActions);
+  const maxSeconds = guestUsageLimit?.maxSeconds || 30;
+  const maxActions = guestUsageLimit?.maxActions || 6;
+  const [guestUsage, setGuestUsage] = useState(() =>
+    hasGuestLimit ? readGuestMapUsage() : { elapsedSeconds: 0, actionsUsed: 0 }
+  );
+  const isGuestLocked = hasGuestLimit && (
+    guestUsage.elapsedSeconds >= maxSeconds || guestUsage.actionsUsed >= maxActions
+  );
+  const isGuestLockedRef = useRef(isGuestLocked);
+  useEffect(() => {
+    isGuestLockedRef.current = isGuestLocked;
+  }, [isGuestLocked]);
+
+  const recordGuestAction = useCallback(() => {
+    if (!hasGuestLimit || isGuestLockedRef.current) return;
+    setGuestUsage((prev) => {
+      const nextActions = prev.actionsUsed + 1;
+      writeGuestMapUsage(prev.elapsedSeconds, nextActions);
+      return { ...prev, actionsUsed: nextActions };
+    });
+  }, [hasGuestLimit]);
 
   // Keep refs of interaction modes for map click handlers without rebinding
   const modeRef = useRef({ pickingRadiusCenter: false, drawMode: false, radiusKm: 0 });
@@ -584,14 +642,17 @@ export default function PropertySearchMap({
     // Cluster click & hover (supports clicking both circle & number text)
     ['urbansetu-clusters', 'urbansetu-cluster-count'].forEach((layerId) => {
       instance.on('click', layerId, (e) => {
-        if (modeRef.current.drawMode || modeRef.current.pickingRadiusCenter) return;
+        if (isGuestLockedRef.current || modeRef.current.drawMode || modeRef.current.pickingRadiusCenter) return;
         const features = instance.queryRenderedFeatures(e.point, { layers: ['urbansetu-clusters'] });
-        if (features.length) showClusterPopup(features[0], true);
+        if (features.length) {
+          recordGuestAction();
+          showClusterPopup(features[0], true);
+        }
       });
 
       instance.on('mouseenter', layerId, (e) => {
         instance.getCanvas().style.cursor = 'pointer';
-        if (modeRef.current.drawMode || modeRef.current.pickingRadiusCenter) return;
+        if (isGuestLockedRef.current || modeRef.current.drawMode || modeRef.current.pickingRadiusCenter) return;
         const features = instance.queryRenderedFeatures(e.point, { layers: ['urbansetu-clusters'] });
         if (features.length) showClusterPopup(features[0], false);
       });
@@ -608,9 +669,12 @@ export default function PropertySearchMap({
     // Unclustered property pin & label click + hover
     ['urbansetu-unclustered-pin', 'urbansetu-unclustered-label'].forEach((layerId) => {
       instance.on('click', layerId, (e) => {
-        if (modeRef.current.drawMode || modeRef.current.pickingRadiusCenter) return;
+        if (isGuestLockedRef.current || modeRef.current.drawMode || modeRef.current.pickingRadiusCenter) return;
         const features = instance.queryRenderedFeatures(e.point, { layers: ['urbansetu-unclustered-pin', 'urbansetu-unclustered-label'] });
-        if (features.length) showPropertyPopup(features[0], true);
+        if (features.length) {
+          recordGuestAction();
+          showPropertyPopup(features[0], true);
+        }
       });
 
       instance.on('mouseenter', layerId, (e) => {
@@ -667,18 +731,67 @@ export default function PropertySearchMap({
     };
   }, []);
 
-  // Re-evaluate bounds filter when map viewport changes
+  // Re-evaluate bounds filter & track guest pan/zoom usage
+  const skipInitialMoveRef = useRef(true);
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const handleMove = () => {
+    const handleMove = (e) => {
       if (filterByBounds) recomputeSpatialFilter();
+      if (e?.originalEvent && hasGuestLimit && !isGuestLockedRef.current) {
+        if (skipInitialMoveRef.current) {
+          skipInitialMoveRef.current = false;
+        } else {
+          recordGuestAction();
+        }
+      }
     };
     map.on('moveend', handleMove);
     return () => {
       map.off('moveend', handleMove);
     };
-  }, [filterByBounds, recomputeSpatialFilter]);
+  }, [filterByBounds, recomputeSpatialFilter, hasGuestLimit, recordGuestAction]);
+
+  // Countdown active preview seconds for unauthenticated public users
+  useEffect(() => {
+    if (!hasGuestLimit || isGuestLocked) return;
+    const interval = setInterval(() => {
+      if (document.hidden) return;
+      setGuestUsage((prev) => {
+        const nextSeconds = prev.elapsedSeconds + 1;
+        writeGuestMapUsage(nextSeconds, prev.actionsUsed);
+        return { ...prev, elapsedSeconds: nextSeconds };
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [hasGuestLimit, isGuestLocked]);
+
+  // Disable map interaction & dismiss popups immediately when guest preview limit is reached
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (isGuestLocked) {
+      if (popupRef.current) popupRef.current.remove();
+      if (hoverPopupRef.current) hoverPopupRef.current.remove();
+      setDrawMode(false);
+      setPickingRadiusCenter(false);
+      map.scrollZoom?.disable();
+      map.boxZoom?.disable();
+      map.dragRotate?.disable();
+      map.dragPan?.disable();
+      map.keyboard?.disable();
+      map.doubleClickZoom?.disable();
+      map.touchZoomRotate?.disable();
+    } else {
+      map.scrollZoom?.enable();
+      map.boxZoom?.enable();
+      map.dragRotate?.enable();
+      map.dragPan?.enable();
+      map.keyboard?.enable();
+      map.doubleClickZoom?.enable();
+      map.touchZoomRotate?.enable();
+    }
+  }, [isGuestLocked, mapLoaded]);
 
   // Switch map style smoothly
   useEffect(() => {
@@ -868,15 +981,24 @@ export default function PropertySearchMap({
         }
       `}</style>
 
-      {/* Map Canvas */}
-      <div ref={mapContainerRef} className="w-full h-full" />
+      {/* Map Canvas (blurred + non-interactive when guest limit reached) */}
+      <div
+        ref={mapContainerRef}
+        className={`w-full h-full transition-all duration-500 ${
+          isGuestLocked ? 'blur-md scale-[1.02] pointer-events-none select-none opacity-80' : ''
+        }`}
+      />
 
       {/* Top Interactive Map Controls Bar */}
-      <div className="absolute top-3 left-3 right-14 z-10 flex flex-wrap items-center gap-2 pointer-events-none">
+      <div className={`absolute top-3 left-3 right-14 z-10 flex flex-wrap items-center gap-2 pointer-events-none ${isGuestLocked ? 'opacity-20 blur-sm' : ''}`}>
         {/* Map Bounds Filter Toggle */}
         <button
           type="button"
-          onClick={() => setFilterByBounds((v) => !v)}
+          disabled={isGuestLocked}
+          onClick={() => {
+            recordGuestAction();
+            setFilterByBounds((v) => !v);
+          }}
           className={`pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold shadow-md backdrop-blur-md border transition-all ${
             filterByBounds
               ? 'bg-blue-600 text-white border-blue-500'
@@ -893,7 +1015,10 @@ export default function PropertySearchMap({
           <Crosshair className={`w-3.5 h-3.5 ${radiusKm > 0 ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400'}`} />
           <select
             value={radiusKm}
-            onChange={(e) => handleUseMapCenterForRadius(Number(e.target.value))}
+            onChange={(e) => {
+              recordGuestAction();
+              handleUseMapCenterForRadius(Number(e.target.value));
+            }}
             aria-label="Radius filter distance"
             className="bg-transparent text-xs font-bold text-gray-700 dark:text-gray-200 focus:outline-none cursor-pointer"
           >
@@ -906,6 +1031,7 @@ export default function PropertySearchMap({
           <button
             type="button"
             onClick={() => {
+              recordGuestAction();
               setDrawMode(false);
               setPickingRadiusCenter((v) => !v);
             }}
@@ -925,6 +1051,7 @@ export default function PropertySearchMap({
           <button
             type="button"
             onClick={() => {
+              recordGuestAction();
               setPickingRadiusCenter(false);
               setDrawVertices([]);
               setDrawMode(true);
@@ -997,10 +1124,13 @@ export default function PropertySearchMap({
       </div>
 
       {/* Bottom Right Style Switcher & Fit Button */}
-      <div className="absolute bottom-3 right-3 z-10 flex items-center gap-2">
+      <div className={`absolute bottom-3 right-3 z-10 flex items-center gap-2 ${isGuestLocked ? 'opacity-20 blur-sm pointer-events-none' : ''}`}>
         <button
           type="button"
-          onClick={handleFitAll}
+          onClick={() => {
+            recordGuestAction();
+            handleFitAll();
+          }}
           className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white/95 dark:bg-gray-900/90 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 shadow-md backdrop-blur-md hover:bg-white"
           title="Zoom map to fit visible results"
         >
@@ -1017,7 +1147,10 @@ export default function PropertySearchMap({
             <button
               key={s.id}
               type="button"
-              onClick={() => setMapStyleKey(s.id)}
+              onClick={() => {
+                recordGuestAction();
+                setMapStyleKey(s.id);
+              }}
               className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
                 mapStyleKey === s.id
                   ? 'bg-blue-600 text-white'
@@ -1031,7 +1164,7 @@ export default function PropertySearchMap({
       </div>
 
       {/* Bottom Center Status / Legend Pill */}
-      <div className="absolute bottom-3 left-28 sm:left-32 z-10 pointer-events-none hidden sm:flex items-center gap-3 px-3 py-1.5 rounded-xl bg-white/90 dark:bg-gray-900/85 backdrop-blur-md border border-gray-200 dark:border-gray-700 shadow text-[11px] font-semibold text-gray-700 dark:text-gray-300">
+      <div className={`absolute bottom-3 left-28 sm:left-32 z-10 pointer-events-none hidden sm:flex items-center gap-3 px-3 py-1.5 rounded-xl bg-white/90 dark:bg-gray-900/85 backdrop-blur-md border border-gray-200 dark:border-gray-700 shadow text-[11px] font-semibold text-gray-700 dark:text-gray-300 ${isGuestLocked ? 'opacity-0' : ''}`}>
         {resolvingCoords ? (
           <span>Locating {listings.length} properties on map...</span>
         ) : (
@@ -1049,9 +1182,63 @@ export default function PropertySearchMap({
                 <Lock className="w-3 h-3" /> Approx. region
               </span>
             )}
+            {hasGuestLimit && !isGuestLocked && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 font-bold">
+                Preview: {Math.max(0, maxSeconds - guestUsage.elapsedSeconds)}s · {Math.max(0, maxActions - guestUsage.actionsUsed)} moves
+              </span>
+            )}
           </>
         )}
       </div>
+
+      {/* Mobile Guest Preview Timer Pill */}
+      {hasGuestLimit && !isGuestLocked && (
+        <div className="sm:hidden absolute bottom-12 left-3 z-10 pointer-events-none px-2.5 py-1 rounded-full bg-white/95 dark:bg-gray-900/90 border border-blue-200 dark:border-blue-800 shadow text-[10px] font-bold text-blue-600 dark:text-blue-300">
+          Preview: {Math.max(0, maxSeconds - guestUsage.elapsedSeconds)}s · {Math.max(0, maxActions - guestUsage.actionsUsed)} moves
+        </div>
+      )}
+
+      {/* Guest Map Preview Blur Gate Overlay */}
+      {isGuestLocked && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-md animate-fade-in">
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl p-6 text-center">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center mx-auto mb-4 shadow-lg">
+              <Lock className="w-5 h-5" />
+            </div>
+            <h3 className="text-lg font-extrabold text-gray-900 dark:text-white mb-1.5">
+              Sign In to Continue Exploring the Map
+            </h3>
+            <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 leading-relaxed mb-5">
+              Your free guest map preview limit has ended. Sign in to unlock unlimited interactive map exploration, exact property pins, draw-area search, and radius filters.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <button
+                type="button"
+                onClick={() => navigateRef.current('/sign-in?redirect=/user/search')}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-sm font-bold shadow-md transition-all"
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateRef.current('/sign-up')}
+                className="flex-1 py-2.5 px-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-200 text-sm font-bold transition-all"
+              >
+                Create Account
+              </button>
+            </div>
+            {typeof onRequestGridView === 'function' && (
+              <button
+                type="button"
+                onClick={onRequestGridView}
+                className="mt-3 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+              >
+                Continue browsing in Grid View
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
