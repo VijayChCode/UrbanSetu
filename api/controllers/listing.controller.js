@@ -16,6 +16,7 @@ import crypto from 'crypto'
 import PropertyVerification from "../models/propertyVerification.model.js";
 import { vectorSearchListings, generateEmbedding, createListingDescription } from "../services/vectorSearchService.js";
 import SentinelSecurityService from "../services/SentinelSecurityService.js";
+import { triggerInstantSearchAlertsForListing } from "../services/engagementService.js";
 
 
 export const createListing = async (req, res, next) => {
@@ -713,8 +714,16 @@ export const updateListing = async (req, res, next) => {
       const newRegular = updatedListing.regularPrice;
       const newDiscount = updatedListing.discountPrice;
       const newEffective = (updatedListing.offer && newDiscount) ? newDiscount : newRegular;
-      if (oldEffective && newEffective && newEffective < oldEffective) {
+      const isPriceDrop = Boolean(oldEffective && newEffective && newEffective < oldEffective);
+      if (isPriceDrop) {
         await notifyWatchersOnChange(req.app, { listing: updatedListing, changeType: 'price_drop', oldPrice: oldEffective, newPrice: newEffective });
+      }
+      if (updatedListing.isVerified && (!updatedListing.visibility || updatedListing.visibility === 'public') && (!updatedListing.availabilityStatus || updatedListing.availabilityStatus === 'available')) {
+        triggerInstantSearchAlertsForListing(updatedListing, {
+          app: req.app,
+          isPriceDrop,
+          reason: isPriceDrop ? 'price_drop' : 'listing_updated'
+        }).catch((err) => console.error('Instant search alert dispatch error:', err));
       }
     } catch (e) {
       console.error('Failed to notify watchers on price change:', e);
@@ -1513,6 +1522,12 @@ export const republishListing = async (req, res, next) => {
     };
 
     const updatedListing = await listing.save();
+    if (updatedListing.isVerified && (!updatedListing.visibility || updatedListing.visibility === 'public')) {
+      triggerInstantSearchAlertsForListing(updatedListing, {
+        app: req.app,
+        reason: 'republished'
+      }).catch((err) => console.error('Instant search alert dispatch error:', err));
+    }
     res.status(200).json(updatedListing);
   } catch (error) {
     next(error);
@@ -1587,6 +1602,11 @@ export const rootAdminBypassVerification = async (req, res, next) => {
     listing.availabilityStatus = 'available';
 
     await listing.save();
+
+    triggerInstantSearchAlertsForListing(listing, {
+      app: req.app,
+      reason: 'root_verified'
+    }).catch((err) => console.error('Instant search alert dispatch error:', err));
 
     // 4. Send Email & Notifications
     const owner = await User.findById(listing.userRef || listing.sellerId);

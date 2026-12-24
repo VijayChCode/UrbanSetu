@@ -21,6 +21,7 @@ import {
 } from "../utils/rentPredictionEngine.js";
 import realTimeDataService from "../services/realTimeDataService.js";
 import { sendRentalNotification } from "../utils/rentalNotificationService.js";
+import { triggerInstantSearchAlertsForListing } from "../services/engagementService.js";
 import {
   sendContractSignedEmail,
   sendDisputeRaisedEmail,
@@ -2724,6 +2725,10 @@ export const approveVerification = async (req, res, next) => {
           listing.verificationId = verification._id;
           listing.visibility = 'public'; // Make listing public/published
           await listing.save();
+          triggerInstantSearchAlertsForListing(listing, {
+            app: req.app,
+            reason: 'verification_approved'
+          }).catch((err) => console.error('Instant search alert dispatch error:', err));
         }
       }
     } else if (verification.status === 'pending') {

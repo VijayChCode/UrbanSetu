@@ -15035,64 +15035,119 @@ export const sendCommunityReportAcknowledgementEmail = async (email, username, i
 };
 
 // Send Search Alert Email (New Property Matches)
-export const sendSearchAlertEmail = async (email, username, searchCriteria = {}, newProperties = []) => {
+export const sendSearchAlertEmail = async (email, username, searchCriteria = {}, newProperties = [], options = {}) => {
   const clientBaseUrl = process.env.CLIENT_URL || 'https://urbansetu.vercel.app';
+  const {
+    searchName = '',
+    frequency = 'daily',
+    totalMatches = newProperties.length,
+    triggerType = frequency,
+    savedSearchId = ''
+  } = options || {};
+
   const locationLabel = searchCriteria.city || searchCriteria.location || searchCriteria.state || searchCriteria.searchTerm || 'your selected area';
   const typeLabel = searchCriteria.type && searchCriteria.type !== 'all' ? `${searchCriteria.type} properties` : 'properties';
+
+  const triggerLabels = {
+    instant: { badge: '⚡ INSTANT MATCH', heading: 'Just Verified & Live', color: '#7c3aed', bg: '#f5f3ff' },
+    daily: { badge: '📬 DAILY DIGEST', heading: 'Daily Property Matches', color: '#2563eb', bg: '#eff6ff' },
+    weekly: { badge: '📅 WEEKLY ROUNDUP', heading: 'Weekly Property Roundup', color: '#059669', bg: '#ecfdf5' },
+    manual: { badge: '🔍 ON-DEMAND CHECK', heading: 'Fresh Property Matches', color: '#0284c7', bg: '#f0f9ff' }
+  };
+  const badgeMeta = triggerLabels[triggerType] || triggerLabels.daily;
 
   const searchQueryParams = new URLSearchParams();
   if (searchCriteria.searchTerm) searchQueryParams.set('searchTerm', searchCriteria.searchTerm);
   if (searchCriteria.city) searchQueryParams.set('city', searchCriteria.city);
-  else if (searchCriteria.location && !searchCriteria.state) searchQueryParams.set('city', searchCriteria.location);
+  else if (searchCriteria.location && searchCriteria.location !== searchCriteria.state) searchQueryParams.set('city', searchCriteria.location);
   if (searchCriteria.state) searchQueryParams.set('state', searchCriteria.state);
   if (searchCriteria.type) searchQueryParams.set('type', searchCriteria.type);
   if (searchCriteria.minPrice !== undefined) searchQueryParams.set('minPrice', searchCriteria.minPrice);
   if (searchCriteria.maxPrice !== undefined) searchQueryParams.set('maxPrice', searchCriteria.maxPrice);
   if (searchCriteria.bedrooms !== undefined) searchQueryParams.set('bedrooms', searchCriteria.bedrooms);
+  if (searchCriteria.bathrooms !== undefined) searchQueryParams.set('bathrooms', searchCriteria.bathrooms);
+  if (searchCriteria.minArea !== undefined) searchQueryParams.set('minArea', searchCriteria.minArea);
+  if (searchCriteria.parking) searchQueryParams.set('parking', 'true');
+  if (searchCriteria.furnished) searchQueryParams.set('furnished', 'true');
+  if (searchCriteria.offer) searchQueryParams.set('offer', 'true');
 
-  // Generate preview cards for up to 3 properties
-  const propertyCards = newProperties.slice(0, 3).map(prop => `
-  <div style="background-color: white; border: 1px solid #e5e7eb; border-radius: 8px; margin-bottom: 15px; overflow: hidden; display: flex;">
-      <div style="width: 120px; height: 100px; background-color: #f3f4f6; flex-shrink: 0;">
-        <img src="${prop.image || 'https://via.placeholder.com/120x100?text=Property'}" alt="${prop.title}" style="width: 100%; height: 100%; object-fit: cover;">
+  const manageUrl = savedSearchId
+    ? `${clientBaseUrl}/user/saved-searches?highlight=${encodeURIComponent(savedSearchId)}`
+    : `${clientBaseUrl}/user/saved-searches`;
+
+  const formatPropSpecs = (prop) => {
+    const specs = [];
+    if (prop.bedrooms) specs.push(`${prop.bedrooms} BHK`);
+    if (prop.bathrooms) specs.push(`${prop.bathrooms} Bath`);
+    if (prop.area) specs.push(`${Number(prop.area).toLocaleString('en-IN')} sq.ft`);
+    return specs.join(' • ');
+  };
+
+  // Generate clickable preview cards for up to 5 properties
+  const propertyCards = newProperties.slice(0, 5).map(prop => {
+    const propUrl = prop._id ? `${clientBaseUrl}/listing/${prop._id}` : `${clientBaseUrl}/user/search?${searchQueryParams.toString()}`;
+    const hasDiscount = prop.offer && prop.regularPrice && Number(prop.regularPrice) > Number(prop.price);
+    const specsLine = formatPropSpecs(prop);
+    return `
+  <a href="${propUrl}" style="display: flex; text-decoration: none; background-color: white; border: 1px solid #e5e7eb; border-radius: 10px; margin-bottom: 14px; overflow: hidden; color: inherit;">
+      <div style="width: 132px; min-height: 108px; background-color: #f3f4f6; flex-shrink: 0;">
+        <img src="${prop.image || 'https://via.placeholder.com/132x108?text=Property'}" alt="${prop.title}" style="width: 100%; height: 100%; object-fit: cover; display: block;">
       </div>
-      <div style="padding: 12px; flex: 1;">
-        <h4 style="margin: 0 0 5px; font-size: 16px; color: #1f2937;">${prop.title}</h4>
-        <p style="margin: 0 0 5px; color: #4b5563; font-size: 14px;">${prop.location}</p>
-        <p style="margin: 0; color: #059669; font-weight: 600;">₹${Number(prop.price || 0).toLocaleString('en-IN')}${prop.type === 'rent' ? '/mo' : ''}</p>
+      <div style="padding: 12px 14px; flex: 1;">
+        <div style="margin-bottom: 4px;">
+          ${prop.isVerified ? '<span style="display: inline-block; font-size: 10px; font-weight: 700; color: #047857; background-color: #d1fae5; padding: 2px 6px; border-radius: 999px; margin-right: 4px;">VERIFIED</span>' : ''}
+          ${hasDiscount ? '<span style="display: inline-block; font-size: 10px; font-weight: 700; color: #b45309; background-color: #fef3c7; padding: 2px 6px; border-radius: 999px;">SPECIAL OFFER</span>' : ''}
+        </div>
+        <h4 style="margin: 0 0 4px; font-size: 15px; color: #111827; font-weight: 700;">${prop.title}</h4>
+        <p style="margin: 0 0 4px; color: #4b5563; font-size: 13px;">📍 ${prop.location || locationLabel}</p>
+        ${specsLine ? `<p style="margin: 0 0 6px; color: #6b7280; font-size: 12px;">${specsLine}</p>` : ''}
+        <p style="margin: 0; color: #059669; font-weight: 700; font-size: 15px;">
+          ₹${Number(prop.price || 0).toLocaleString('en-IN')}${prop.type === 'rent' ? '/mo' : ''}
+          ${hasDiscount ? `<span style="color: #9ca3af; font-size: 12px; font-weight: 400; text-decoration: line-through; margin-left: 6px;">₹${Number(prop.regularPrice).toLocaleString('en-IN')}</span>` : ''}
+        </p>
       </div>
-    </div>
-  `).join('');
+    </a>
+  `;
+  }).join('');
+
+  const matchCountText = totalMatches > 1
+    ? `${totalMatches} new ${typeLabel}`
+    : `1 new property`;
+
+  const searchTitleNote = searchName
+    ? ` for saved search <strong>"${searchName}"</strong>`
+    : ` for <strong>${typeLabel}</strong> in <strong>${locationLabel}</strong>`;
 
   const mailOptions = {
     from: process.env.EMAIL_USER,
     to: email,
-    subject: `New Homes in ${locationLabel} match your search! 🏠`,
+    subject: `${triggerType === 'instant' ? '⚡ Instant Alert: ' : ''}${newProperties.length === 1 && newProperties[0]?.title ? `${newProperties[0].title} — ` : ''}New Homes in ${locationLabel} match your search! 🏠`,
     html: `
   <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #333; line-height: 1.6;">
         <div style="background-color: #f8fafc; padding: 20px; text-align: center; border-bottom: 2px solid #e2e8f0;">
-          <h2 style="color: #2563eb; margin: 0; font-size: 24px;">UrbanSetu Alerts</h2>
+          <span style="display: inline-block; padding: 4px 10px; border-radius: 999px; background-color: ${badgeMeta.bg}; color: ${badgeMeta.color}; font-size: 11px; font-weight: 700; letter-spacing: 0.5px; margin-bottom: 8px;">${badgeMeta.badge}</span>
+          <h2 style="color: #1e40af; margin: 0; font-size: 22px;">UrbanSetu — ${badgeMeta.heading}</h2>
         </div>
-        <div style="padding: 30px; border: 1px solid #e2e8f0; border-top: none; background-color: white; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px;">
+        <div style="padding: 28px; border: 1px solid #e2e8f0; border-top: none; background-color: white; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px;">
           <p style="font-size: 16px;">Hello <strong>${username}</strong>,</p>
-          <p style="color: #4b5563;">Good news! We found new properties that match your saved search for <strong>${typeLabel}</strong> in <strong>${locationLabel}</strong>.</p>
+          <p style="color: #4b5563;">Good news! We found <strong>${matchCountText}</strong>${searchTitleNote}.</p>
           
-          <div style="background-color: #f0f9ff; padding: 20px; border-radius: 8px; margin: 25px 0; border: 1px solid #bfdbfe;">
+          <div style="background-color: #f8fafc; padding: 18px; border-radius: 10px; margin: 22px 0; border: 1px solid #e2e8f0;">
             ${propertyCards}
-            <div style="text-align: center; margin-top: 15px;">
-              <a href="${clientBaseUrl}/user/search?${searchQueryParams.toString()}" style="color: #2563eb; font-weight: 600; text-decoration: none;">View All Matches &rarr;</a>
+            <div style="text-align: center; margin-top: 12px;">
+              <a href="${clientBaseUrl}/user/search?${searchQueryParams.toString()}" style="color: #2563eb; font-weight: 700; text-decoration: none; font-size: 14px;">View All Matches on UrbanSetu &rarr;</a>
             </div>
           </div>
 
-          <div style="margin-top: 25px; text-align: center;">
-            <a href="${clientBaseUrl}/user/saved-searches" style="display: inline-block; padding: 12px 30px; background-color: #2563eb; color: white; text-decoration: none; border-radius: 6px; font-weight: 600;">Manage Saved Searches</a>
+          <div style="margin-top: 22px; text-align: center;">
+            <a href="${manageUrl}" style="display: inline-block; padding: 12px 26px; background-color: #2563eb; color: white; text-decoration: none; border-radius: 8px; font-weight: 600;">Manage or Pause This Alert</a>
           </div>
 
-          <p style="margin-top: 20px; font-size: 13px; color: #6b7280; text-align: center;">
-            You can adjust your alert preferences in your <a href="${clientBaseUrl}/user/saved-searches" style="color: #6b7280; text-decoration: underline;">saved searches</a> or <a href="${clientBaseUrl}/user/settings" style="color: #6b7280; text-decoration: underline;">account settings</a>.
+          <p style="margin-top: 20px; font-size: 12px; color: #6b7280; text-align: center;">
+            You can switch between Instant, Daily Digest, or Weekly alerts anytime in <a href="${manageUrl}" style="color: #4b5563; text-decoration: underline;">Saved Searches</a> or <a href="${clientBaseUrl}/user/settings" style="color: #4b5563; text-decoration: underline;">Account Settings</a>.
           </p>
 
-          <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #f1f5f9; font-size: 12px; color: #94a3b8; text-align: center;">
+          <div style="margin-top: 26px; padding-top: 18px; border-top: 1px solid #f1f5f9; font-size: 12px; color: #94a3b8; text-align: center;">
             <p>© ${new Date().getFullYear()} UrbanSetu Real Estate</p>
           </div>
         </div>

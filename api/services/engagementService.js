@@ -1,20 +1,174 @@
 import Listing from '../models/listing.model.js';
 import RentLockContract from '../models/rentLockContract.model.js';
 import SavedSearch from '../models/savedSearch.model.js';
+import Notification from '../models/notification.model.js';
 import User from '../models/user.model.js';
-import { buildSavedSearchListingQuery } from '../controllers/savedSearch.controller.js';
+import {
+    buildSavedSearchListingQuery,
+    appendNotifiedListingIds
+} from '../controllers/savedSearch.controller.js';
 import {
     sendSearchAlertEmail,
     sendLeaseRenewalReminderEmail,
     sendIncompleteListingOnboardingEmail
 } from '../utils/emailService.js';
 
-// 1. Search Alerts Logic
-export const checkAndSendSearchAlerts = async () => {
+const getCurrentISTHour = () => {
+    const now = new Date();
+    const istOffsetMs = 5.5 * 60 * 60 * 1000;
+    const istDate = new Date(now.getTime() + istOffsetMs);
+    return istDate.getUTCHours();
+};
+
+const isWithinQuietHours = (quietHours) => {
+    if (!quietHours?.enabled) return false;
+    const start = Number.isInteger(quietHours.startHour) ? quietHours.startHour : 22;
+    const end = Number.isInteger(quietHours.endHour) ? quietHours.endHour : 8;
+    const hour = getCurrentISTHour();
+    if (start === end) return false;
+    if (start > end) {
+        // Wraps midnight (e.g., 22 -> 8)
+        return hour >= start || hour < end;
+    }
+    return hour >= start && hour < end;
+};
+
+const formatPropertyForAlert = (p) => ({
+    _id: p._id,
+    title: p.name,
+    location: `${p.city}${p.state ? `, ${p.state}` : ''}`,
+    price: p.offer && p.discountPrice > 0 ? p.discountPrice : p.regularPrice,
+    regularPrice: p.regularPrice,
+    offer: Boolean(p.offer),
+    bedrooms: p.bedrooms,
+    bathrooms: p.bathrooms,
+    area: p.area,
+    isVerified: Boolean(p.isVerified),
+    type: p.type,
+    image: p.imageUrls?.[0]
+});
+
+// 1A. Real-time Instant Search Alerts when a listing is verified/republished/price-dropped
+export const triggerInstantSearchAlertsForListing = async (listingOrId, options = {}) => {
+    const { app = null, isPriceDrop = false, reason = 'verified' } = options;
+    try {
+        const listing = typeof listingOrId === 'string' || !listingOrId?.name
+            ? await Listing.findById(listingOrId).lean()
+            : (typeof listingOrId.toObject === 'function' ? listingOrId.toObject() : listingOrId);
+
+        if (!listing) return { triggered: 0 };
+
+        const isPublic = !listing.visibility || listing.visibility === 'public';
+        const isAvailable = !listing.availabilityStatus || listing.availabilityStatus === 'available';
+        if (!listing.isVerified || !isPublic || !isAvailable) {
+            return { triggered: 0 };
+        }
+
+        const searchFilter = {
+            isActive: true,
+            frequency: 'instant'
+        };
+        if (!isPriceDrop) {
+            searchFilter.notifiedListingIds = { $ne: listing._id };
+        }
+
+        const candidateSearches = await SavedSearch.find(searchFilter);
+        if (!candidateSearches.length) return { triggered: 0 };
+
+        const io = app?.get ? app.get('io') : null;
+        let triggered = 0;
+
+        for (const search of candidateSearches) {
+            try {
+                // Prevent owner from getting an alert for their own listing
+                if (listing.userRef && search.userId && listing.userRef.toString() === search.userId.toString()) {
+                    continue;
+                }
+
+                const matchQuery = buildSavedSearchListingQuery(search.criteria || {}, {
+                    listingId: listing._id,
+                    verifiedOnly: true
+                });
+                const isMatch = await Listing.exists(matchQuery);
+                if (!isMatch) continue;
+
+                const channels = search.channels || { email: true, inApp: true };
+                const quiet = isWithinQuietHours(search.quietHours);
+                const user = await User.findById(search.userId).select('username email');
+                if (!user) continue;
+
+                let emailDispatched = false;
+                let inAppDispatched = false;
+
+                if (channels.email !== false && user.email && !quiet) {
+                    const propData = [formatPropertyForAlert(listing)];
+                    await sendSearchAlertEmail(user.email, user.username || 'User', search.criteria || {}, propData, {
+                        searchName: search.name,
+                        frequency: 'instant',
+                        totalMatches: 1,
+                        triggerType: 'instant',
+                        savedSearchId: search._id.toString()
+                    });
+                    emailDispatched = true;
+                }
+
+                if (channels.inApp !== false) {
+                    const effectivePrice = listing.offer && listing.discountPrice > 0 ? listing.discountPrice : listing.regularPrice;
+                    const priceText = `₹${Number(effectivePrice || 0).toLocaleString('en-IN')}${listing.type === 'rent' ? '/mo' : ''}`;
+                    const notification = await Notification.create({
+                        userId: search.userId,
+                        type: 'saved_search_match',
+                        title: isPriceDrop
+                            ? `Price Drop Match: ${search.name || 'Saved Search'}`
+                            : `⚡ Instant Match: ${search.name || 'Saved Search'}`,
+                        message: isPriceDrop
+                            ? `"${listing.name}" (${priceText}) in ${listing.city} dropped in price and matches your saved search.`
+                            : `"${listing.name}" (${priceText}) in ${listing.city} is now verified & live and matches your saved search.`,
+                        listingId: listing._id,
+                        meta: {
+                            savedSearchId: search._id,
+                            reason,
+                            imageUrl: listing.imageUrls?.[0] || null,
+                            category: 'property_alert',
+                            actions: [{ title: '🔍 View Property', identifier: 'view_listing' }]
+                        }
+                    });
+                    if (io) io.to(search.userId.toString()).emit('notificationCreated', notification);
+                    inAppDispatched = true;
+                }
+
+                // If email was delayed due to quiet hours, avoid marking notified yet if email is enabled
+                if (emailDispatched || (channels.email === false && inAppDispatched)) {
+                    search.notifiedListingIds = appendNotifiedListingIds(search.notifiedListingIds || [], [listing._id]);
+                    search.lastAlertSentAt = new Date();
+                    search.lastAlertMatchCount = 1;
+                    search.alertsSentCount = (search.alertsSentCount || 0) + 1;
+                    await search.save();
+                }
+
+                if (emailDispatched || inAppDispatched) {
+                    triggered++;
+                }
+            } catch (perSearchErr) {
+                console.error(`Instant alert error for savedSearch ${search._id}:`, perSearchErr);
+            }
+        }
+
+        return { triggered };
+    } catch (error) {
+        console.error('Error in triggerInstantSearchAlertsForListing:', error);
+        return { triggered: 0, error: error.message };
+    }
+};
+
+// 1B. Scheduled Search Alerts Logic (Daily 7PM IST Digest & Weekly Roundup + Quiet Hours Catch-up)
+export const checkAndSendSearchAlerts = async (app = null) => {
     console.log('🔍 Checking for new properties matching saved searches...');
     try {
         const activeSearches = await SavedSearch.find({ isActive: true });
+        const io = app?.get ? app.get('io') : null;
         let emailsSent = 0;
+        let notificationsSent = 0;
         const now = Date.now();
 
         for (const search of activeSearches) {
@@ -27,40 +181,73 @@ export const checkAndSendSearchAlerts = async () => {
                 }
             }
 
-            // Find properties created since last alert (or last 24h / 7d)
+            // Find properties created since last alert (or fallback 24h / 7d), excluding already-notified listings
             const fallbackWindowMs = frequency === 'weekly' ? 7 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
             const lastCheck = search.lastAlertSentAt || new Date(now - fallbackWindowMs);
 
             const query = buildSavedSearchListingQuery(search.criteria || {}, {
                 since: lastCheck,
-                verifiedOnly: true
+                verifiedOnly: true,
+                excludeListingIds: search.notifiedListingIds || []
             });
 
-            const newProperties = await Listing.find(query).limit(5);
+            const newProperties = await Listing.find(query).sort({ createdAt: -1 }).limit(10).lean();
+            if (newProperties.length === 0) continue;
 
-            if (newProperties.length > 0) {
-                const user = await User.findById(search.userId);
-                if (user && user.email) {
-                    // Format properties for email
-                    const propData = newProperties.map(p => ({
-                        _id: p._id,
-                        title: p.name,
-                        location: `${p.city}, ${p.state}`,
-                        price: p.offer ? p.discountPrice : p.regularPrice,
-                        type: p.type,
-                        image: p.imageUrls?.[0]
-                    }));
+            const user = await User.findById(search.userId).select('username email');
+            if (!user) continue;
 
-                    await sendSearchAlertEmail(user.email, user.username, search.criteria || {}, propData);
+            const channels = search.channels || { email: true, inApp: true };
+            let sentAny = false;
 
-                    // Update last alert time
-                    search.lastAlertSentAt = new Date();
-                    await search.save();
-                    emailsSent++;
-                }
+            if (channels.email !== false && user.email) {
+                const propData = newProperties.slice(0, 5).map(formatPropertyForAlert);
+                await sendSearchAlertEmail(user.email, user.username || 'User', search.criteria || {}, propData, {
+                    searchName: search.name,
+                    frequency,
+                    totalMatches: newProperties.length,
+                    triggerType: frequency,
+                    savedSearchId: search._id.toString()
+                });
+                emailsSent++;
+                sentAny = true;
+            }
+
+            if (channels.inApp !== false) {
+                const topProp = newProperties[0];
+                const notification = await Notification.create({
+                    userId: search.userId,
+                    type: 'saved_search_match',
+                    title: `${newProperties.length} New ${newProperties.length === 1 ? 'Match' : 'Matches'}: ${search.name || 'Saved Search'}`,
+                    message: newProperties.length === 1
+                        ? `"${topProp.name}" in ${topProp.city} matches your saved search.`
+                        : `${newProperties.length} new verified properties including "${topProp.name}" match "${search.name || 'your saved search'}".`,
+                    listingId: topProp._id,
+                    meta: {
+                        savedSearchId: search._id,
+                        frequency,
+                        imageUrl: topProp.imageUrls?.[0] || null,
+                        category: 'property_alert',
+                        actions: [{ title: '🔍 View Property', identifier: 'view_listing' }]
+                    }
+                });
+                if (io) io.to(search.userId.toString()).emit('notificationCreated', notification);
+                notificationsSent++;
+                sentAny = true;
+            }
+
+            if (sentAny) {
+                search.notifiedListingIds = appendNotifiedListingIds(
+                    search.notifiedListingIds || [],
+                    newProperties.map((p) => p._id)
+                );
+                search.lastAlertSentAt = new Date();
+                search.lastAlertMatchCount = newProperties.length;
+                search.alertsSentCount = (search.alertsSentCount || 0) + 1;
+                await search.save();
             }
         }
-        return { success: true, emailsSent };
+        return { success: true, emailsSent, notificationsSent };
     } catch (error) {
         console.error('Error sending search alerts:', error);
         return { success: false, error: error.message };

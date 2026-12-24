@@ -1,10 +1,11 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { useSelector } from 'react-redux';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import {
   FaBookmark, FaBell, FaBellSlash, FaSearch, FaTrash, FaEdit,
   FaCheck, FaTimes, FaMapMarkerAlt, FaBed, FaBath, FaRupeeSign,
-  FaPlay, FaEye, FaPlus, FaHome, FaSlidersH
+  FaPlay, FaEye, FaPlus, FaHome, FaSlidersH, FaEnvelope, FaBolt,
+  FaSyncAlt, FaMoon, FaRulerCombined, FaPauseCircle, FaPlayCircle
 } from 'react-icons/fa';
 import { toast } from 'react-toastify';
 import { usePageTitle } from '../hooks/usePageTitle';
@@ -37,6 +38,7 @@ const buildSearchUrlFromCriteria = (criteria = {}, isAdmin = false) => {
   if (criteria.maxPrice !== undefined && criteria.maxPrice !== null && criteria.maxPrice !== '') params.set('maxPrice', criteria.maxPrice);
   if (criteria.bedrooms) params.set('bedrooms', criteria.bedrooms);
   if (criteria.bathrooms) params.set('bathrooms', criteria.bathrooms);
+  if (criteria.minArea) params.set('minArea', criteria.minArea);
   if (criteria.parking) params.set('parking', 'true');
   if (criteria.furnished) params.set('furnished', 'true');
   if (criteria.offer) params.set('offer', 'true');
@@ -49,24 +51,43 @@ export default function SavedSearches() {
   usePageTitle('Saved Searches & Alerts - UrbanSetu');
   const { currentUser } = useSelector((state) => state.user);
   const navigate = useNavigate();
+  const location = useLocation();
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'rootadmin';
+
+  const highlightedId = useMemo(() => {
+    return new URLSearchParams(location.search).get('highlight') || '';
+  }, [location.search]);
+  const cardRefs = useRef({});
 
   const [savedSearches, setSavedSearches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'active' | 'paused'
+  const [sortBy, setSortBy] = useState('updated'); // 'updated' | 'matches' | 'new' | 'name'
   const [queryFilter, setQueryFilter] = useState('');
   const [editingId, setEditingId] = useState(null);
   const [editingName, setEditingName] = useState('');
   const [updatingId, setUpdatingId] = useState(null);
+  const [checkingId, setCheckingId] = useState(null);
+  const [isBulkUpdating, setIsBulkUpdating] = useState(false);
 
   // Live matches preview modal state
   const [previewSearch, setPreviewSearch] = useState(null);
   const [previewMatches, setPreviewMatches] = useState([]);
+  const [previewTotalCount, setPreviewTotalCount] = useState(0);
+  const [previewNewCount, setPreviewNewCount] = useState(0);
+  const [previewTab, setPreviewTab] = useState('all'); // 'all' | 'new'
+  const [previewSort, setPreviewSort] = useState('newest'); // 'newest' | 'price_asc' | 'price_desc'
   const [loadingMatches, setLoadingMatches] = useState(false);
+
+  // Full Edit Filters & Alert Settings Modal state
+  const [editModalItem, setEditModalItem] = useState(null);
+  const [editForm, setEditForm] = useState(null);
+  const [isSavingEditModal, setIsSavingEditModal] = useState(false);
 
   // Delete & Pause confirmation modals
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [pauseTarget, setPauseTarget] = useState(null);
+  const [bulkPauseConfirm, setBulkPauseConfirm] = useState(false);
 
   const fetchSavedSearches = async () => {
     if (!currentUser?._id) return;
@@ -89,6 +110,14 @@ export default function SavedSearches() {
   useEffect(() => {
     fetchSavedSearches();
   }, [currentUser?._id]);
+
+  useEffect(() => {
+    if (!loading && highlightedId && cardRefs.current[highlightedId]) {
+      setTimeout(() => {
+        cardRefs.current[highlightedId]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 150);
+    }
+  }, [loading, highlightedId]);
 
   const handleToggleAlert = async (item) => {
     const nextIsActive = !item.isActive;
@@ -120,6 +149,11 @@ export default function SavedSearches() {
   };
 
   const handleFrequencyChange = async (item, frequency) => {
+    const previousFrequency = item.frequency || 'daily';
+    if (previousFrequency === frequency) return;
+
+    setSavedSearches(prev => prev.map(s => s._id === item._id ? { ...s, frequency } : s));
+    toast.success(`Alert frequency set to ${frequency}`);
     setUpdatingId(item._id);
     try {
       const res = await authenticatedFetch(`${API_BASE_URL}/api/saved-searches/${item._id}`, {
@@ -130,14 +164,164 @@ export default function SavedSearches() {
       const data = await res.json();
       if (res.ok && data.success) {
         setSavedSearches(prev => prev.map(s => s._id === item._id ? data.savedSearch : s));
-        toast.success(`Alert frequency set to ${frequency}`);
       } else {
+        setSavedSearches(prev => prev.map(s => s._id === item._id ? { ...s, frequency: previousFrequency } : s));
         toast.error(data.message || 'Failed to update frequency');
       }
     } catch {
+      setSavedSearches(prev => prev.map(s => s._id === item._id ? { ...s, frequency: previousFrequency } : s));
       toast.error('Failed to update frequency');
     } finally {
       setUpdatingId(null);
+    }
+  };
+
+  const handleBulkToggle = async (nextActive) => {
+    setIsBulkUpdating(true);
+    try {
+      const res = await authenticatedFetch(`${API_BASE_URL}/api/saved-searches/bulk-toggle`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isActive: nextActive })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSavedSearches(prev => prev.map(s => ({ ...s, isActive: nextActive })));
+        toast.success(data.message || (nextActive ? 'All alerts resumed' : 'All alerts paused'));
+      } else {
+        toast.error(data.message || 'Failed to update alerts');
+      }
+    } catch {
+      toast.error('Failed to update alerts');
+    } finally {
+      setIsBulkUpdating(false);
+    }
+  };
+
+  const handleCheckNow = async (item) => {
+    setCheckingId(item._id);
+    try {
+      const res = await authenticatedFetch(`${API_BASE_URL}/api/saved-searches/${item._id}/check-now`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dispatchAlert: true })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        if (data.savedSearch) {
+          setSavedSearches(prev => prev.map(s => s._id === item._id ? data.savedSearch : s));
+        }
+        if (data.newMatchesCount > 0) {
+          const channelLabels = [];
+          if (data.sentEmail) channelLabels.push('email');
+          if (data.sentInApp) channelLabels.push('in-app notification');
+          toast.success(
+            `Found ${data.newMatchesCount} new match${data.newMatchesCount === 1 ? '' : 'es'}${channelLabels.length ? ` — sent via ${channelLabels.join(' & ')}` : ''}!`
+          );
+          setPreviewSearch(data.savedSearch || item);
+          setPreviewTab('all');
+          setPreviewSort('newest');
+          setPreviewMatches(Array.isArray(data.matches) ? data.matches : []);
+          setPreviewTotalCount(data.totalMatches ?? (Array.isArray(data.matches) ? data.matches.length : 0));
+          setPreviewNewCount(data.newMatchesCount);
+        } else {
+          toast.info(`No brand-new unalerted verified properties yet (${data.totalMatches} total match${data.totalMatches === 1 ? '' : 'es'}).`);
+        }
+      } else {
+        toast.error(data.message || 'Failed to check search');
+      }
+    } catch {
+      toast.error('Failed to check search');
+    } finally {
+      setCheckingId(null);
+    }
+  };
+
+  const openEditModal = (item) => {
+    const c = item.criteria || {};
+    const ch = item.channels || { email: true, inApp: true };
+    const qh = item.quietHours || { enabled: false, startHour: 22, endHour: 8 };
+    setEditModalItem(item);
+    setEditForm({
+      name: item.name || '',
+      frequency: item.frequency || 'daily',
+      channelEmail: ch.email !== false,
+      channelInApp: ch.inApp !== false,
+      quietEnabled: Boolean(qh.enabled),
+      searchTerm: c.searchTerm || '',
+      city: c.city || '',
+      state: c.state || '',
+      location: c.location || '',
+      type: c.type || 'all',
+      minPrice: c.minPrice ?? '',
+      maxPrice: c.maxPrice ?? '',
+      bedrooms: c.bedrooms ?? '',
+      bathrooms: c.bathrooms ?? '',
+      minArea: c.minArea ?? '',
+      propertyType: c.propertyType || '',
+      parking: Boolean(c.parking),
+      furnished: Boolean(c.furnished),
+      offer: Boolean(c.offer)
+    });
+  };
+
+  const handleSaveEditModal = async (e) => {
+    e.preventDefault();
+    if (!editModalItem || !editForm) return;
+    if (!editForm.channelEmail && !editForm.channelInApp) {
+      toast.error('Select at least one notification channel.');
+      return;
+    }
+    setIsSavingEditModal(true);
+    try {
+      const payload = {
+        name: editForm.name.trim() || editModalItem.name,
+        frequency: editForm.frequency,
+        channels: {
+          email: editForm.channelEmail,
+          inApp: editForm.channelInApp
+        },
+        quietHours: {
+          enabled: editForm.frequency === 'instant' && editForm.channelEmail && editForm.quietEnabled,
+          startHour: 22,
+          endHour: 8
+        },
+        criteria: {
+          searchTerm: editForm.searchTerm.trim(),
+          city: editForm.city.trim(),
+          state: editForm.state.trim(),
+          location: (editForm.city || editForm.state || editForm.location || '').trim(),
+          type: editForm.type,
+          minPrice: editForm.minPrice !== '' ? Number(editForm.minPrice) : undefined,
+          maxPrice: editForm.maxPrice !== '' ? Number(editForm.maxPrice) : undefined,
+          bedrooms: editForm.bedrooms !== '' ? Number(editForm.bedrooms) : undefined,
+          bathrooms: editForm.bathrooms !== '' ? Number(editForm.bathrooms) : undefined,
+          minArea: editForm.minArea !== '' ? Number(editForm.minArea) : undefined,
+          propertyType: editForm.propertyType.trim() || undefined,
+          parking: editForm.parking,
+          furnished: editForm.furnished,
+          offer: editForm.offer
+        }
+      };
+
+      const res = await authenticatedFetch(`${API_BASE_URL}/api/saved-searches/${editModalItem._id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSavedSearches(prev => prev.map(s => s._id === editModalItem._id ? data.savedSearch : s));
+        setEditModalItem(null);
+        setEditForm(null);
+        toast.success('Search filters & alert settings updated');
+      } else {
+        toast.error(data.message || 'Failed to update saved search');
+      }
+    } catch {
+      toast.error('Failed to update saved search');
+    } finally {
+      setIsSavingEditModal(false);
     }
   };
 
@@ -206,15 +390,21 @@ export default function SavedSearches() {
     }
   };
 
-  const handleOpenPreview = async (item) => {
-    setPreviewSearch(item);
-    setPreviewMatches([]);
+  const fetchPreviewMatches = async (item, tab = previewTab, sort = previewSort) => {
+    if (!item) return;
     setLoadingMatches(true);
     try {
-      const res = await authenticatedFetch(`${API_BASE_URL}/api/saved-searches/${item._id}/matches?limit=12`);
+      const params = new URLSearchParams({
+        limit: '12',
+        sort,
+        onlyNew: tab === 'new' ? 'true' : 'false'
+      });
+      const res = await authenticatedFetch(`${API_BASE_URL}/api/saved-searches/${item._id}/matches?${params.toString()}`);
       const data = await res.json();
       if (res.ok && data.success) {
         setPreviewMatches(Array.isArray(data.matches) ? data.matches : []);
+        setPreviewTotalCount(data.total ?? 0);
+        setPreviewNewCount(data.newCount ?? 0);
       } else {
         toast.error(data.message || 'Failed to load matching properties');
       }
@@ -225,19 +415,34 @@ export default function SavedSearches() {
     }
   };
 
+  const handleOpenPreview = async (item) => {
+    const initialTab = (item.newMatchCount || 0) > 0 ? 'new' : 'all';
+    setPreviewSearch(item);
+    setPreviewTab(initialTab);
+    setPreviewSort('newest');
+    setPreviewMatches([]);
+    setPreviewTotalCount(item.matchCount ?? 0);
+    setPreviewNewCount(item.newMatchCount ?? 0);
+    await fetchPreviewMatches(item, initialTab, 'newest');
+  };
+
   const stats = useMemo(() => {
     const activeCount = savedSearches.filter(s => s.isActive).length;
     const totalMatches = savedSearches.reduce((acc, s) => acc + (s.matchCount || 0), 0);
+    const totalNew = savedSearches.reduce((acc, s) => acc + (s.newMatchCount || 0), 0);
+    const totalAlertsSent = savedSearches.reduce((acc, s) => acc + (s.alertsSentCount || 0), 0);
     return {
       total: savedSearches.length,
       active: activeCount,
       paused: savedSearches.length - activeCount,
-      totalMatches
+      totalMatches,
+      totalNew,
+      totalAlertsSent
     };
   }, [savedSearches]);
 
   const filteredSearches = useMemo(() => {
-    return savedSearches.filter((item) => {
+    const filtered = savedSearches.filter((item) => {
       if (statusFilter === 'active' && !item.isActive) return false;
       if (statusFilter === 'paused' && item.isActive) return false;
       if (!queryFilter.trim()) return true;
@@ -248,10 +453,23 @@ export default function SavedSearches() {
         (c.searchTerm || '').toLowerCase().includes(q) ||
         (c.city || '').toLowerCase().includes(q) ||
         (c.location || '').toLowerCase().includes(q) ||
-        (c.state || '').toLowerCase().includes(q)
+        (c.state || '').toLowerCase().includes(q) ||
+        (c.propertyType || '').toLowerCase().includes(q)
       );
     });
-  }, [savedSearches, statusFilter, queryFilter]);
+
+    const sorted = [...filtered];
+    if (sortBy === 'matches') {
+      sorted.sort((a, b) => (b.matchCount || 0) - (a.matchCount || 0));
+    } else if (sortBy === 'new') {
+      sorted.sort((a, b) => (b.newMatchCount || 0) - (a.newMatchCount || 0));
+    } else if (sortBy === 'name') {
+      sorted.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    } else {
+      sorted.sort((a, b) => Number(Boolean(b.isActive)) - Number(Boolean(a.isActive)) || new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0));
+    }
+    return sorted;
+  }, [savedSearches, statusFilter, queryFilter, sortBy]);
 
   if (loading) {
     return <SavedSearchesSkeleton />;
@@ -293,17 +511,29 @@ export default function SavedSearches() {
             </div>
             <div className="rounded-xl p-4 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-900/50">
               <span className="text-xs font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Active Alerts</span>
-              <div className="text-2xl font-extrabold text-gray-900 dark:text-white mt-1">{stats.active} <span className="text-xs font-normal text-gray-500">({stats.paused} paused)</span></div>
+              <div className="text-2xl font-extrabold text-gray-900 dark:text-white mt-1">
+                {stats.active}{' '}
+                <span className="text-xs font-normal text-gray-500">
+                  ({stats.paused} paused{stats.totalAlertsSent > 0 ? ` · ${stats.totalAlertsSent} sent` : ''})
+                </span>
+              </div>
             </div>
             <div className="rounded-xl p-4 bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-900/50">
               <span className="text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Matching Properties</span>
-              <div className="text-2xl font-extrabold text-gray-900 dark:text-white mt-1">{stats.totalMatches}</div>
+              <div className="flex items-center gap-2 mt-1">
+                <span className="text-2xl font-extrabold text-gray-900 dark:text-white">{stats.totalMatches}</span>
+                {stats.totalNew > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-purple-100 dark:bg-purple-900/50 text-purple-700 dark:text-purple-300">
+                    +{stats.totalNew} new
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
-          {/* Search & Status Filter Toolbar */}
+          {/* Search, Sort & Status Filter Toolbar */}
           {savedSearches.length > 0 && (
-            <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between mb-6">
+            <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between mb-6">
               <div className="relative flex-1 max-w-md">
                 <FaSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm" />
                 <input
@@ -314,24 +544,64 @@ export default function SavedSearches() {
                   className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-sm text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                 />
               </div>
-              <div className="flex items-center gap-1.5 bg-gray-100 dark:bg-gray-800 p-1 rounded-xl self-start">
-                {[
-                  { id: 'all', label: `All (${stats.total})` },
-                  { id: 'active', label: `Active (${stats.active})` },
-                  { id: 'paused', label: `Paused (${stats.paused})` }
-                ].map((tab) => (
-                  <button
-                    key={tab.id}
-                    onClick={() => setStatusFilter(tab.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                      statusFilter === tab.id
-                        ? 'bg-white dark:bg-gray-700 text-blue-600 dark:text-blue-400 shadow-sm'
-                        : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex items-center gap-1.5 bg-gray-100 dark:bg-gray-800 p-1 rounded-xl">
+                  {[
+                    { id: 'all', label: `All (${stats.total})` },
+                    { id: 'active', label: `Active (${stats.active})` },
+                    { id: 'paused', label: `Paused (${stats.paused})` }
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      onClick={() => setStatusFilter(tab.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                        statusFilter === tab.id
+                          ? 'bg-white dark:bg-gray-700 text-blue-600 dark:text-blue-400 shadow-sm'
+                          : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value)}
+                  aria-label="Sort saved searches"
+                  className="px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="updated">Sort: Active &amp; Recent</option>
+                  <option value="new">Sort: New Matches First</option>
+                  <option value="matches">Sort: Most Matches</option>
+                  <option value="name">Sort: Name (A–Z)</option>
+                </select>
+
+                {savedSearches.length > 1 && (
+                  stats.active > 0 ? (
+                    <button
+                      type="button"
+                      disabled={isBulkUpdating}
+                      onClick={() => setBulkPauseConfirm(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 text-xs font-bold hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors disabled:opacity-50"
+                      title="Pause all search alerts"
+                    >
+                      <FaPauseCircle className="text-xs" />
+                      <span>Pause All</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isBulkUpdating}
+                      onClick={() => handleBulkToggle(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/70 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300 text-xs font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-colors disabled:opacity-50"
+                      title="Resume all search alerts"
+                    >
+                      <FaPlayCircle className="text-xs" />
+                      <span>Resume All</span>
+                    </button>
+                  )
+                )}
               </div>
             </div>
           )}
@@ -361,17 +631,24 @@ export default function SavedSearches() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {filteredSearches.map((item) => {
                 const c = item.criteria || {};
+                const ch = item.channels || { email: true, inApp: true };
+                const qh = item.quietHours || { enabled: false };
                 const searchUrl = buildSearchUrlFromCriteria(c, isAdmin);
                 const isEditing = editingId === item._id;
                 const isBusy = updatingId === item._id;
+                const isChecking = checkingId === item._id;
+                const isHighlighted = highlightedId && highlightedId === item._id;
 
                 return (
                   <div
                     key={item._id}
+                    ref={(el) => { if (el) cardRefs.current[item._id] = el; }}
                     className={`rounded-2xl border p-5 flex flex-col justify-between transition-all duration-200 ${
-                      item.isActive
-                        ? 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-700/80 shadow-sm hover:shadow-md'
-                        : 'bg-gray-50/70 dark:bg-gray-800/40 border-gray-200/70 dark:border-gray-800 opacity-85'
+                      isHighlighted
+                        ? 'ring-2 ring-blue-500 border-blue-400 bg-blue-50/40 dark:bg-blue-950/20 shadow-lg'
+                        : item.isActive
+                          ? 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-700/80 shadow-sm hover:shadow-md'
+                          : 'bg-gray-50/70 dark:bg-gray-800/40 border-gray-200/70 dark:border-gray-800 opacity-85'
                     }`}
                   >
                     <div>
@@ -412,10 +689,15 @@ export default function SavedSearches() {
                               </button>
                             </div>
                           ) : (
-                            <div className="flex items-center gap-2">
-                              <h3 className="text-lg font-bold text-gray-900 dark:text-white truncate">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h3 className="text-lg font-bold text-gray-900 dark:text-white truncate max-w-[260px] sm:max-w-xs">
                                 {item.name || 'Saved Search'}
                               </h3>
+                              {(item.newMatchCount || 0) > 0 && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide bg-purple-100 dark:bg-purple-900/50 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                                  {item.newMatchCount} New
+                                </span>
+                              )}
                               {isBusy ? (
                                 <UrbanSetuSpinner size="xs" />
                               ) : (
@@ -427,17 +709,37 @@ export default function SavedSearches() {
                                   className="text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 p-1 rounded"
                                   title="Rename search"
                                 >
-                                <FaEdit className="text-xs" />
-                              </button>
+                                  <FaEdit className="text-xs" />
+                                </button>
                               )}
                             </div>
                           )}
-                          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                            Created {new Date(item.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                            <span>Created {new Date(item.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</span>
                             {item.lastAlertSentAt && (
-                              <> · Last alert {new Date(item.lastAlertSentAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</>
+                              <span>· Last alert {new Date(item.lastAlertSentAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
+                            )}
+                            {(item.alertsSentCount || 0) > 0 && (
+                              <span>· {item.alertsSentCount} sent</span>
                             )}
                           </p>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                            {ch.email !== false && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-blue-50 dark:bg-blue-900/25 text-blue-700 dark:text-blue-300 border border-blue-100 dark:border-blue-800/40">
+                                <FaEnvelope className="text-[9px]" /> Email
+                              </span>
+                            )}
+                            {ch.inApp !== false && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-900/25 text-indigo-700 dark:text-indigo-300 border border-indigo-100 dark:border-indigo-800/40">
+                                <FaBell className="text-[9px]" /> In-App
+                              </span>
+                            )}
+                            {item.frequency === 'instant' && qh.enabled && ch.email !== false && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-purple-50 dark:bg-purple-900/25 text-purple-700 dark:text-purple-300 border border-purple-100 dark:border-purple-800/40" title="Overnight instant emails held 10 PM – 8 AM IST">
+                                <FaMoon className="text-[9px]" /> Quiet Hours
+                              </span>
+                            )}
+                          </div>
                         </div>
 
                         <button
@@ -495,6 +797,16 @@ export default function SavedSearches() {
                             <FaBath className="text-[10px]" /> {c.bathrooms}+ Bath
                           </span>
                         )}
+                        {c.minArea > 0 && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-teal-50 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300 border border-teal-100 dark:border-teal-800/50">
+                            <FaRulerCombined className="text-[10px]" /> {Number(c.minArea).toLocaleString('en-IN')}+ sq.ft
+                          </span>
+                        )}
+                        {c.propertyType && (
+                          <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-violet-50 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300 border border-violet-100 dark:border-violet-800/50">
+                            {c.propertyType}
+                          </span>
+                        )}
                         {c.parking && (
                           <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300">Parking</span>
                         )}
@@ -520,13 +832,23 @@ export default function SavedSearches() {
                           aria-label="Alert frequency"
                           className="text-xs font-semibold px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
                         >
-                          <option value="instant">Instant</option>
+                          <option value="instant">⚡ Instant</option>
                           <option value="daily">Daily</option>
                           <option value="weekly">Weekly</option>
                         </select>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isBusy || isChecking}
+                          onClick={() => handleCheckNow(item)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-900/30 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 text-xs font-semibold transition-colors disabled:opacity-50"
+                          title="Scan for new verified matches & send alert now"
+                        >
+                          <FaSyncAlt className={`text-[10px] ${isChecking ? 'animate-spin' : ''}`} />
+                          <span>{isChecking ? 'Checking' : 'Check Now'}</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleOpenPreview(item)}
@@ -542,6 +864,15 @@ export default function SavedSearches() {
                           title="Open in Search"
                         >
                           <FaPlay className="text-[10px]" /> Run
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => openEditModal(item)}
+                          className="p-1.5 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors"
+                          title="Edit filters & alert settings"
+                        >
+                          <FaSlidersH className="text-xs" />
                         </button>
                         <button
                           type="button"
@@ -572,16 +903,64 @@ export default function SavedSearches() {
             className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl border border-gray-100 dark:border-gray-800 w-full max-w-5xl max-h-[85vh] flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-6 py-4 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between gap-3">
+            <div className="px-6 py-4 border-b border-gray-100 dark:border-gray-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-lg font-bold text-gray-900 dark:text-white">
                   Matches for &ldquo;{previewSearch.name}&rdquo;
                 </h3>
                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Showing up to 12 newest available properties matching your saved criteria.
+                  {previewTab === 'new'
+                    ? `Showing unalerted verified properties (${previewNewCount} new)`
+                    : `Showing up to 12 available properties (${previewTotalCount} total)`}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreviewTab('all');
+                      fetchPreviewMatches(previewSearch, 'all', previewSort);
+                    }}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold transition-colors ${
+                      previewTab === 'all'
+                        ? 'bg-white dark:bg-gray-700 text-blue-600 dark:text-blue-400 shadow-sm'
+                        : 'text-gray-600 dark:text-gray-400'
+                    }`}
+                  >
+                    All ({previewTotalCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreviewTab('new');
+                      fetchPreviewMatches(previewSearch, 'new', previewSort);
+                    }}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold transition-colors ${
+                      previewTab === 'new'
+                        ? 'bg-white dark:bg-gray-700 text-purple-600 dark:text-purple-400 shadow-sm'
+                        : 'text-gray-600 dark:text-gray-400'
+                    }`}
+                  >
+                    New ({previewNewCount})
+                  </button>
+                </div>
+
+                <select
+                  value={previewSort}
+                  onChange={(e) => {
+                    const nextSort = e.target.value;
+                    setPreviewSort(nextSort);
+                    fetchPreviewMatches(previewSearch, previewTab, nextSort);
+                  }}
+                  aria-label="Sort preview matches"
+                  className="px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold text-gray-700 dark:text-gray-200 focus:outline-none"
+                >
+                  <option value="newest">Newest</option>
+                  <option value="price_asc">Price: Low to High</option>
+                  <option value="price_desc">Price: High to Low</option>
+                </select>
+
                 <button
                   onClick={() => {
                     const url = buildSearchUrlFromCriteria(previewSearch.criteria, isAdmin);
@@ -609,7 +988,9 @@ export default function SavedSearches() {
                 </div>
               ) : previewMatches.length === 0 ? (
                 <div className="text-center py-12 text-gray-500 dark:text-gray-400 text-sm">
-                  No currently available listings match this search yet. Keep alerts active to be notified as soon as one is posted!
+                  {previewTab === 'new'
+                    ? 'No unseen verified properties since your last alert. Switch to All Matches or wait for new listings!'
+                    : 'No currently available listings match this search yet. Keep alerts active to be notified as soon as one is posted!'}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -619,6 +1000,288 @@ export default function SavedSearches() {
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Full Edit Search Filters & Alert Settings Modal */}
+      {editModalItem && editForm && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => !isSavingEditModal && setEditModalItem(null)}
+        >
+          <div
+            className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl border border-gray-100 dark:border-gray-800 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                  <FaSlidersH />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-gray-900 dark:text-white">Edit Filters &amp; Alert Settings</h3>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">Refine matching criteria, frequency, and delivery channels</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isSavingEditModal}
+                onClick={() => setEditModalItem(null)}
+                className="p-2 rounded-full text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800"
+              >
+                <FaTimes />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditModal} className="p-6 overflow-y-auto space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">
+                    Search Name
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={80}
+                    required
+                    value={editForm.name}
+                    onChange={(e) => setEditForm(prev => ({ ...prev, name: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-sm text-gray-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">
+                    Alert Frequency
+                  </label>
+                  <select
+                    value={editForm.frequency}
+                    onChange={(e) => setEditForm(prev => ({ ...prev, frequency: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-sm text-gray-900 dark:text-white"
+                  >
+                    <option value="instant">⚡ Instant (Real-time)</option>
+                    <option value="daily">📬 Daily Digest (7 PM IST)</option>
+                    <option value="weekly">📅 Weekly Roundup</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">
+                    Keyword
+                  </label>
+                  <input
+                    type="text"
+                    value={editForm.searchTerm}
+                    onChange={(e) => setEditForm(prev => ({ ...prev, searchTerm: e.target.value }))}
+                    placeholder="e.g., Gated, Villa"
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-sm text-gray-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">
+                    City
+                  </label>
+                  <input
+                    type="text"
+                    value={editForm.city}
+                    onChange={(e) => setEditForm(prev => ({ ...prev, city: e.target.value }))}
+                    placeholder="e.g., Bengaluru"
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-sm text-gray-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">
+                    State
+                  </label>
+                  <input
+                    type="text"
+                    value={editForm.state}
+                    onChange={(e) => setEditForm(prev => ({ ...prev, state: e.target.value }))}
+                    placeholder="e.g., Karnataka"
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-sm text-gray-900 dark:text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">
+                    Listing Type
+                  </label>
+                  <select
+                    value={editForm.type}
+                    onChange={(e) => setEditForm(prev => ({ ...prev, type: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-sm text-gray-900 dark:text-white"
+                  >
+                    <option value="all">All (Rent &amp; Sale)</option>
+                    <option value="rent">For Rent</option>
+                    <option value="sale">For Sale</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">
+                    Min Price (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editForm.minPrice}
+                    onChange={(e) => setEditForm(prev => ({ ...prev, minPrice: e.target.value }))}
+                    placeholder="Any"
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-sm text-gray-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">
+                    Max Price (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editForm.maxPrice}
+                    onChange={(e) => setEditForm(prev => ({ ...prev, maxPrice: e.target.value }))}
+                    placeholder="Any"
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-sm text-gray-900 dark:text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">
+                    Min BHK
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="20"
+                    value={editForm.bedrooms}
+                    onChange={(e) => setEditForm(prev => ({ ...prev, bedrooms: e.target.value }))}
+                    placeholder="Any"
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-sm text-gray-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">
+                    Min Baths
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="20"
+                    value={editForm.bathrooms}
+                    onChange={(e) => setEditForm(prev => ({ ...prev, bathrooms: e.target.value }))}
+                    placeholder="Any"
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-sm text-gray-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">
+                    Min Area (sq.ft)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editForm.minArea}
+                    onChange={(e) => setEditForm(prev => ({ ...prev, minArea: e.target.value }))}
+                    placeholder="Any"
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-sm text-gray-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">
+                    Property Style
+                  </label>
+                  <input
+                    type="text"
+                    value={editForm.propertyType}
+                    onChange={(e) => setEditForm(prev => ({ ...prev, propertyType: e.target.value }))}
+                    placeholder="Apartment, Villa..."
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-sm text-gray-900 dark:text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-3 pt-1">
+                {[
+                  { key: 'parking', label: 'Parking Included' },
+                  { key: 'furnished', label: 'Furnished' },
+                  { key: 'offer', label: 'Special Offer Only' }
+                ].map((opt) => (
+                  <label key={opt.key} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold text-gray-700 dark:text-gray-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editForm[opt.key]}
+                      onChange={(e) => setEditForm(prev => ({ ...prev, [opt.key]: e.target.checked }))}
+                      className="rounded text-blue-600"
+                    />
+                    <span>{opt.label}</span>
+                  </label>
+                ))}
+              </div>
+
+              <div className="pt-2 border-t border-gray-100 dark:border-gray-800 space-y-3">
+                <span className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                  Delivery Channels &amp; Quiet Hours
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <label className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${editForm.channelEmail ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/25 text-blue-700 dark:text-blue-300' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400'}`}>
+                    <input
+                      type="checkbox"
+                      checked={editForm.channelEmail}
+                      onChange={(e) => setEditForm(prev => ({ ...prev, channelEmail: e.target.checked }))}
+                      className="rounded text-blue-600"
+                    />
+                    <FaEnvelope className="text-xs" />
+                    <span>Send Email Alerts</span>
+                  </label>
+                  <label className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${editForm.channelInApp ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-900/25 text-indigo-700 dark:text-indigo-300' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400'}`}>
+                    <input
+                      type="checkbox"
+                      checked={editForm.channelInApp}
+                      onChange={(e) => setEditForm(prev => ({ ...prev, channelInApp: e.target.checked }))}
+                      className="rounded text-indigo-600"
+                    />
+                    <FaBell className="text-xs" />
+                    <span>Send In-App &amp; Push Alerts</span>
+                  </label>
+                </div>
+
+                {editForm.frequency === 'instant' && editForm.channelEmail && (
+                  <label className="flex items-start gap-2.5 p-3 rounded-xl bg-purple-50/70 dark:bg-purple-900/20 border border-purple-100 dark:border-purple-800/50 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editForm.quietEnabled}
+                      onChange={(e) => setEditForm(prev => ({ ...prev, quietEnabled: e.target.checked }))}
+                      className="mt-0.5 rounded text-purple-600"
+                    />
+                    <span className="text-xs text-gray-700 dark:text-gray-300">
+                      <strong className="block text-purple-700 dark:text-purple-300">Night Quiet Hours (10 PM – 8 AM IST)</strong>
+                      Hold overnight instant emails until the daily cycle while still notifying silently in-app.
+                    </span>
+                  </label>
+                )}
+              </div>
+
+              <div className="flex gap-2.5 pt-3 border-t border-gray-100 dark:border-gray-800">
+                <button
+                  type="button"
+                  disabled={isSavingEditModal}
+                  onClick={() => setEditModalItem(null)}
+                  className="flex-1 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-sm font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingEditModal}
+                  className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold shadow-md disabled:opacity-60"
+                >
+                  {isSavingEditModal ? 'Saving Changes...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -644,9 +1307,24 @@ export default function SavedSearches() {
           }
         }}
         title="Pause Search Alerts"
-        message={`Pause automated email alerts for "${pauseTarget?.name || 'this saved search'}"? You can resume alerts anytime.`}
+        message={`Pause automated alerts for "${pauseTarget?.name || 'this saved search'}"? You can resume alerts anytime.`}
         confirmText="Pause Alerts"
         cancelText="Keep Alerts On"
+        confirmButtonColor="bg-amber-600 hover:bg-amber-700"
+        headerIcon={FaBellSlash}
+      />
+
+      <ConfirmationModal
+        isOpen={bulkPauseConfirm}
+        onClose={() => setBulkPauseConfirm(false)}
+        onConfirm={() => {
+          setBulkPauseConfirm(false);
+          handleBulkToggle(false);
+        }}
+        title="Pause All Search Alerts"
+        message={`Pause alerts across all ${stats.active} active saved searches? You can resume individual searches or click Resume All anytime.`}
+        confirmText="Pause All Alerts"
+        cancelText="Cancel"
         confirmButtonColor="bg-amber-600 hover:bg-amber-700"
         headerIcon={FaBellSlash}
       />

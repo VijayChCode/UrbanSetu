@@ -35,6 +35,7 @@ const notificationSchema = new mongoose.Schema(
         'watchlist_price_update',
         'watchlist_property_sold',
         'watchlist_property_removed',
+        'saved_search_match',
         // Rental-specific notifications
         'rent_payment_due',
         'rent_payment_reminder_3days',

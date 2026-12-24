@@ -24,12 +24,22 @@ const savedSearchSchema = new mongoose.Schema({
         parking: { type: Boolean, default: false },
         furnished: { type: Boolean, default: false },
         offer: { type: Boolean, default: false },
+        minArea: Number,
         propertyType: String // Apartment, Villa, etc.
     },
     frequency: {
         type: String,
         enum: ['daily', 'weekly', 'instant'],
         default: 'daily'
+    },
+    channels: {
+        email: { type: Boolean, default: true },
+        inApp: { type: Boolean, default: true }
+    },
+    quietHours: {
+        enabled: { type: Boolean, default: false },
+        startHour: { type: Number, default: 22, min: 0, max: 23 }, // 10 PM IST
+        endHour: { type: Number, default: 8, min: 0, max: 23 }     // 8 AM IST
     },
     lastAlertSentAt: {
         type: Date,
@@ -39,6 +49,18 @@ const savedSearchSchema = new mongoose.Schema({
         type: Number,
         default: 0
     },
+    lastAlertMatchCount: {
+        type: Number,
+        default: 0
+    },
+    alertsSentCount: {
+        type: Number,
+        default: 0
+    },
+    notifiedListingIds: [{
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Listing'
+    }],
     isActive: {
         type: Boolean,
         default: true

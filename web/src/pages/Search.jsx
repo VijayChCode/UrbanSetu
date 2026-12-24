@@ -61,6 +61,9 @@ export default function Search() {
     const [showSaveSearchModal, setShowSaveSearchModal] = useState(false);
     const [saveSearchName, setSaveSearchName] = useState('');
     const [saveSearchFrequency, setSaveSearchFrequency] = useState('daily');
+    const [saveChannelEmail, setSaveChannelEmail] = useState(true);
+    const [saveChannelInApp, setSaveChannelInApp] = useState(true);
+    const [saveQuietHours, setSaveQuietHours] = useState(false);
     const [isSavingSearch, setIsSavingSearch] = useState(false);
 
     useEffect(() => {
@@ -912,12 +915,19 @@ export default function Search() {
         else if (formData.searchTerm) autoParts.push(`for "${formData.searchTerm.trim().slice(0, 24)}"`);
         setSaveSearchName(autoParts.join(' '));
         setSaveSearchFrequency('daily');
+        setSaveChannelEmail(true);
+        setSaveChannelInApp(true);
+        setSaveQuietHours(false);
         setShowSaveSearchModal(true);
     };
 
     const handleConfirmSaveSearch = async (e) => {
         e.preventDefault();
         if (!currentUser) return;
+        if (!saveChannelEmail && !saveChannelInApp) {
+            toast.error('Please select at least one notification channel.');
+            return;
+        }
         setIsSavingSearch(true);
         try {
             const res = await authenticatedFetch(`${API_BASE_URL}/api/saved-searches`, {
@@ -927,6 +937,15 @@ export default function Search() {
                     name: saveSearchName.trim() || undefined,
                     frequency: saveSearchFrequency,
                     isActive: true,
+                    channels: {
+                        email: saveChannelEmail,
+                        inApp: saveChannelInApp
+                    },
+                    quietHours: {
+                        enabled: saveSearchFrequency === 'instant' && saveQuietHours,
+                        startHour: 22,
+                        endHour: 8
+                    },
                     criteria: {
                         searchTerm: formData.searchTerm,
                         city: formData.city,
@@ -1605,18 +1624,66 @@ export default function Search() {
 
                                 <div>
                                     <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">
-                                        Email Alert Frequency
+                                        Alert Frequency
                                     </label>
                                     <select
                                         value={saveSearchFrequency}
                                         onChange={(e) => setSaveSearchFrequency(e.target.value)}
                                         className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-sm text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                                     >
-                                        <option value="daily">Daily Digest</option>
-                                        <option value="weekly">Weekly Summary</option>
-                                        <option value="instant">Instant Alerts</option>
+                                        <option value="instant">⚡ Instant Alerts (Real-time on publish & price drop)</option>
+                                        <option value="daily">📬 Daily Digest (Sent daily at 7:00 PM IST)</option>
+                                        <option value="weekly">📅 Weekly Roundup (Once every 7 days)</option>
                                     </select>
+                                    <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
+                                        {saveSearchFrequency === 'instant'
+                                            ? 'Notifies you immediately when matching listings are verified, republished, or discounted.'
+                                            : saveSearchFrequency === 'daily'
+                                                ? 'Bundles new verified matches into one digest daily at 7:00 PM IST.'
+                                                : 'Sends a curated roundup of new verified matches every 7 days.'}
+                                    </p>
                                 </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">
+                                        Delivery Channels
+                                    </label>
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <label className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${saveChannelEmail ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400'}`}>
+                                            <input
+                                                type="checkbox"
+                                                checked={saveChannelEmail}
+                                                onChange={(e) => setSaveChannelEmail(e.target.checked)}
+                                                className="rounded text-blue-600"
+                                            />
+                                            <span>Email Alerts</span>
+                                        </label>
+                                        <label className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${saveChannelInApp ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400'}`}>
+                                            <input
+                                                type="checkbox"
+                                                checked={saveChannelInApp}
+                                                onChange={(e) => setSaveChannelInApp(e.target.checked)}
+                                                className="rounded text-indigo-600"
+                                            />
+                                            <span>In-App &amp; Push</span>
+                                        </label>
+                                    </div>
+                                </div>
+
+                                {saveSearchFrequency === 'instant' && saveChannelEmail && (
+                                    <label className="flex items-start gap-2.5 p-3 rounded-xl bg-purple-50/70 dark:bg-purple-900/20 border border-purple-100 dark:border-purple-800/50 cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={saveQuietHours}
+                                            onChange={(e) => setSaveQuietHours(e.target.checked)}
+                                            className="mt-0.5 rounded text-purple-600"
+                                        />
+                                        <span className="text-xs text-gray-700 dark:text-gray-300">
+                                            <strong className="block text-purple-700 dark:text-purple-300">Night Quiet Hours (10 PM – 8 AM IST)</strong>
+                                            Hold overnight instant emails until daily check while still logging in-app alerts silently.
+                                        </span>
+                                    </label>
+                                )}
 
                                 <div className="flex gap-2.5 pt-2">
                                     <button

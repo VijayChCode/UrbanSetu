@@ -1,9 +1,45 @@
 import mongoose from 'mongoose';
 import SavedSearch from '../models/savedSearch.model.js';
 import Listing from '../models/listing.model.js';
+import Notification from '../models/notification.model.js';
+import User from '../models/user.model.js';
+import { sendSearchAlertEmail } from '../utils/emailService.js';
 import { escapeRegex } from '../utils/regex.js';
 
 const MAX_SAVED_SEARCHES_PER_USER = 25;
+const MAX_TRACKED_NOTIFIED_IDS = 200;
+
+const sanitizeChannels = (raw) => {
+  if (!raw || typeof raw !== 'object') return undefined;
+  return {
+    email: raw.email !== false,
+    inApp: raw.inApp !== false
+  };
+};
+
+const sanitizeQuietHours = (raw) => {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const start = Number(raw.startHour);
+  const end = Number(raw.endHour);
+  return {
+    enabled: Boolean(raw.enabled),
+    startHour: Number.isInteger(start) && start >= 0 && start <= 23 ? start : 22,
+    endHour: Number.isInteger(end) && end >= 0 && end <= 23 ? end : 8
+  };
+};
+
+export const appendNotifiedListingIds = (existing = [], newIds = []) => {
+  const seen = new Set(existing.map((id) => id.toString()));
+  const merged = [...existing];
+  for (const id of newIds) {
+    const str = id.toString();
+    if (!seen.has(str)) {
+      seen.add(str);
+      merged.push(id);
+    }
+  }
+  return merged.slice(-MAX_TRACKED_NOTIFIED_IDS);
+};
 
 /**
  * Normalizes raw search criteria from query params or request body into schema shape.
@@ -36,6 +72,7 @@ export const normalizeSearchCriteria = (raw = {}) => {
     parking: toBool(raw.parking),
     furnished: toBool(raw.furnished),
     offer: toBool(raw.offer),
+    minArea: toNumOrUndef(raw.minArea),
     propertyType: cleanStr(raw.propertyType) || undefined
   };
 };
@@ -56,6 +93,7 @@ const hasMeaningfulCriteria = (c) => Boolean(
   c.parking ||
   c.furnished ||
   c.offer ||
+  c.minArea !== undefined ||
   c.propertyType
 );
 
@@ -85,6 +123,12 @@ export const buildSavedSearchListingQuery = (criteria = {}, extraFilters = {}) =
   }
   if (extraFilters.verifiedOnly) {
     andConditions.push({ isVerified: true });
+  }
+  if (extraFilters.listingId) {
+    andConditions.push({ _id: extraFilters.listingId });
+  }
+  if (Array.isArray(extraFilters.excludeListingIds) && extraFilters.excludeListingIds.length > 0) {
+    andConditions.push({ _id: { $nin: extraFilters.excludeListingIds } });
   }
 
   if (criteria.type && ['sale', 'rent'].includes(criteria.type)) {
@@ -127,7 +171,17 @@ export const buildSavedSearchListingQuery = (criteria = {}, extraFilters = {}) =
     const priceRange = {};
     if (criteria.minPrice !== undefined) priceRange.$gte = Number(criteria.minPrice);
     if (criteria.maxPrice !== undefined) priceRange.$lte = Number(criteria.maxPrice);
-    andConditions.push({ regularPrice: priceRange });
+
+    // Match effective price (discountPrice when offer is active and > 0, else regularPrice)
+    andConditions.push({
+      $or: [
+        { offer: true, discountPrice: { ...priceRange, $gt: 0 } },
+        {
+          $or: [{ offer: { $ne: true } }, { discountPrice: { $lte: 0 } }, { discountPrice: { $exists: false } }],
+          regularPrice: priceRange
+        }
+      ]
+    });
   }
 
   if (criteria.bedrooms !== undefined && criteria.bedrooms > 0) {
@@ -135,6 +189,18 @@ export const buildSavedSearchListingQuery = (criteria = {}, extraFilters = {}) =
   }
   if (criteria.bathrooms !== undefined && criteria.bathrooms > 0) {
     andConditions.push({ bathrooms: { $gte: Number(criteria.bathrooms) } });
+  }
+  if (criteria.minArea !== undefined && criteria.minArea > 0) {
+    andConditions.push({ area: { $gte: Number(criteria.minArea) } });
+  }
+  if (criteria.propertyType) {
+    const typeRegex = escapeRegex(criteria.propertyType);
+    andConditions.push({
+      $or: [
+        { name: { $regex: typeRegex, $options: 'i' } },
+        { description: { $regex: typeRegex, $options: 'i' } }
+      ]
+    });
   }
   if (criteria.parking) andConditions.push({ parking: true });
   if (criteria.furnished) andConditions.push({ furnished: true });
@@ -165,12 +231,36 @@ export const getSavedSearches = async (req, res, next) => {
 
     const enriched = await Promise.all(
       searches.map(async (search) => {
+        const { notifiedListingIds = [], ...rest } = search;
+        const sinceDate = search.lastAlertSentAt || search.createdAt;
         try {
-          const query = buildSavedSearchListingQuery(search.criteria || {});
-          const matchCount = await Listing.countDocuments(query);
-          return { ...search, matchCount };
+          const baseQuery = buildSavedSearchListingQuery(search.criteria || {});
+          const newQuery = buildSavedSearchListingQuery(search.criteria || {}, {
+            verifiedOnly: true,
+            since: sinceDate,
+            excludeListingIds: notifiedListingIds
+          });
+          const [matchCount, newMatchCount] = await Promise.all([
+            Listing.countDocuments(baseQuery),
+            Listing.countDocuments(newQuery)
+          ]);
+          return {
+            ...rest,
+            channels: rest.channels || { email: true, inApp: true },
+            quietHours: rest.quietHours || { enabled: false, startHour: 22, endHour: 8 },
+            matchCount,
+            newMatchCount,
+            notifiedCount: notifiedListingIds.length
+          };
         } catch {
-          return { ...search, matchCount: search.lastMatchCount || 0 };
+          return {
+            ...rest,
+            channels: rest.channels || { email: true, inApp: true },
+            quietHours: rest.quietHours || { enabled: false, startHour: 22, endHour: 8 },
+            matchCount: search.lastMatchCount || 0,
+            newMatchCount: 0,
+            notifiedCount: notifiedListingIds.length
+          };
         }
       })
     );
@@ -187,7 +277,14 @@ export const getSavedSearches = async (req, res, next) => {
 // POST /api/saved-searches
 export const createSavedSearch = async (req, res, next) => {
   try {
-    const { name, criteria: rawCriteria, frequency = 'daily', isActive = true } = req.body;
+    const {
+      name,
+      criteria: rawCriteria,
+      frequency = 'daily',
+      isActive = true,
+      channels: rawChannels,
+      quietHours: rawQuietHours
+    } = req.body;
     const criteria = normalizeSearchCriteria(rawCriteria);
 
     if (!hasMeaningfulCriteria(criteria)) {
@@ -211,6 +308,9 @@ export const createSavedSearch = async (req, res, next) => {
       ? name.trim().slice(0, 80)
       : generateDefaultSearchName(criteria);
 
+    const channels = sanitizeChannels(rawChannels) || { email: true, inApp: true };
+    const quietHours = sanitizeQuietHours(rawQuietHours) || { enabled: false, startHour: 22, endHour: 8 };
+
     const query = buildSavedSearchListingQuery(criteria);
     const matchCount = await Listing.countDocuments(query);
 
@@ -219,18 +319,24 @@ export const createSavedSearch = async (req, res, next) => {
       name: resolvedName,
       criteria,
       frequency: normalizedFrequency,
+      channels,
+      quietHours,
       isActive: Boolean(isActive),
       lastMatchCount: matchCount
     });
 
     await savedSearch.save();
 
+    const { notifiedListingIds = [], ...savedObj } = savedSearch.toObject();
+
     res.status(201).json({
       success: true,
       message: 'Search saved! Alerts will be sent when new matching properties arrive.',
       savedSearch: {
-        ...savedSearch.toObject(),
-        matchCount
+        ...savedObj,
+        matchCount,
+        newMatchCount: 0,
+        notifiedCount: notifiedListingIds.length
       }
     });
   } catch (error) {
@@ -251,7 +357,7 @@ export const updateSavedSearch = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Saved search not found' });
     }
 
-    const { name, frequency, isActive, criteria: rawCriteria } = req.body;
+    const { name, frequency, isActive, criteria: rawCriteria, channels: rawChannels, quietHours: rawQuietHours } = req.body;
 
     if (typeof name === 'string' && name.trim()) {
       savedSearch.name = name.trim().slice(0, 80);
@@ -266,21 +372,49 @@ export const updateSavedSearch = async (req, res, next) => {
       const normalized = normalizeSearchCriteria(rawCriteria);
       if (hasMeaningfulCriteria(normalized)) {
         savedSearch.criteria = normalized;
+      } else {
+        return res.status(400).json({
+          success: false,
+          message: 'At least one search filter or keyword is required.'
+        });
       }
     }
+    const nextChannels = sanitizeChannels(rawChannels);
+    if (nextChannels) {
+      savedSearch.channels = nextChannels;
+    }
+    const nextQuietHours = sanitizeQuietHours(rawQuietHours);
+    if (nextQuietHours) {
+      savedSearch.quietHours = nextQuietHours;
+    }
 
+    const sinceDate = savedSearch.lastAlertSentAt || savedSearch.createdAt;
     const query = buildSavedSearchListingQuery(savedSearch.criteria);
-    const matchCount = await Listing.countDocuments(query);
+    const newQuery = buildSavedSearchListingQuery(savedSearch.criteria, {
+      verifiedOnly: true,
+      since: sinceDate,
+      excludeListingIds: savedSearch.notifiedListingIds || []
+    });
+    const [matchCount, newMatchCount] = await Promise.all([
+      Listing.countDocuments(query),
+      Listing.countDocuments(newQuery)
+    ]);
     savedSearch.lastMatchCount = matchCount;
 
     await savedSearch.save();
+
+    const { notifiedListingIds = [], ...savedObj } = savedSearch.toObject();
 
     res.status(200).json({
       success: true,
       message: 'Saved search updated successfully',
       savedSearch: {
-        ...savedSearch.toObject(),
-        matchCount
+        ...savedObj,
+        channels: savedObj.channels || { email: true, inApp: true },
+        quietHours: savedObj.quietHours || { enabled: false, startHour: 22, endHour: 8 },
+        matchCount,
+        newMatchCount,
+        notifiedCount: notifiedListingIds.length
       }
     });
   } catch (error) {
@@ -324,17 +458,181 @@ export const getSavedSearchMatches = async (req, res, next) => {
     }
 
     const limit = Math.min(24, Math.max(1, parseInt(req.query.limit, 10) || 12));
-    const query = buildSavedSearchListingQuery(savedSearch.criteria || {});
+    const onlyNew = req.query.onlyNew === 'true';
+    const sortParam = req.query.sort || 'newest';
 
-    const [matches, total] = await Promise.all([
-      Listing.find(query).sort({ createdAt: -1 }).limit(limit).lean(),
-      Listing.countDocuments(query)
+    const sortSpec = sortParam === 'price_asc'
+      ? { regularPrice: 1, createdAt: -1 }
+      : sortParam === 'price_desc'
+        ? { regularPrice: -1, createdAt: -1 }
+        : { createdAt: -1 };
+
+    const extraFilters = onlyNew
+      ? {
+          verifiedOnly: true,
+          since: savedSearch.lastAlertSentAt || savedSearch.createdAt,
+          excludeListingIds: savedSearch.notifiedListingIds || []
+        }
+      : {};
+
+    const query = buildSavedSearchListingQuery(savedSearch.criteria || {}, extraFilters);
+    const allQuery = buildSavedSearchListingQuery(savedSearch.criteria || {});
+    const newQuery = buildSavedSearchListingQuery(savedSearch.criteria || {}, {
+      verifiedOnly: true,
+      since: savedSearch.lastAlertSentAt || savedSearch.createdAt,
+      excludeListingIds: savedSearch.notifiedListingIds || []
+    });
+
+    const [matches, total, newCount] = await Promise.all([
+      Listing.find(query).sort(sortSpec).limit(limit).lean(),
+      Listing.countDocuments(allQuery),
+      Listing.countDocuments(newQuery)
     ]);
 
     res.status(200).json({
       success: true,
       matches,
-      total
+      total,
+      newCount
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// POST /api/saved-searches/:id/check-now
+export const checkSavedSearchNow = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid saved search ID' });
+    }
+
+    const savedSearch = await SavedSearch.findOne({ _id: id, userId: req.user.id });
+    if (!savedSearch) {
+      return res.status(404).json({ success: false, message: 'Saved search not found' });
+    }
+
+    const dispatchAlert = req.body?.dispatchAlert !== false;
+    const sinceDate = savedSearch.lastAlertSentAt || savedSearch.createdAt;
+    const newQuery = buildSavedSearchListingQuery(savedSearch.criteria || {}, {
+      verifiedOnly: true,
+      since: sinceDate,
+      excludeListingIds: savedSearch.notifiedListingIds || []
+    });
+    const allQuery = buildSavedSearchListingQuery(savedSearch.criteria || {});
+
+    const [newMatches, totalMatches] = await Promise.all([
+      Listing.find(newQuery).sort({ createdAt: -1 }).limit(12).lean(),
+      Listing.countDocuments(allQuery)
+    ]);
+
+    let sentEmail = false;
+    let sentInApp = false;
+
+    if (dispatchAlert && newMatches.length > 0) {
+      const channels = savedSearch.channels || { email: true, inApp: true };
+      const user = await User.findById(req.user.id).select('username email');
+
+      if (channels.email !== false && user?.email) {
+        const propData = newMatches.slice(0, 5).map((p) => ({
+          _id: p._id,
+          title: p.name,
+          location: `${p.city}, ${p.state}`,
+          price: p.offer && p.discountPrice > 0 ? p.discountPrice : p.regularPrice,
+          regularPrice: p.regularPrice,
+          offer: Boolean(p.offer),
+          bedrooms: p.bedrooms,
+          bathrooms: p.bathrooms,
+          area: p.area,
+          isVerified: Boolean(p.isVerified),
+          type: p.type,
+          image: p.imageUrls?.[0]
+        }));
+
+        await sendSearchAlertEmail(user.email, user.username || 'User', savedSearch.criteria || {}, propData, {
+          searchName: savedSearch.name,
+          frequency: savedSearch.frequency,
+          totalMatches: newMatches.length,
+          triggerType: 'manual',
+          savedSearchId: savedSearch._id.toString()
+        });
+        sentEmail = true;
+      }
+
+      if (channels.inApp !== false) {
+        const topMatch = newMatches[0];
+        const notification = await Notification.create({
+          userId: req.user.id,
+          type: 'saved_search_match',
+          title: `${newMatches.length} New ${newMatches.length === 1 ? 'Match' : 'Matches'}: ${savedSearch.name}`,
+          message: newMatches.length === 1
+            ? `"${topMatch.name}" in ${topMatch.city} matches your saved search "${savedSearch.name}".`
+            : `${newMatches.length} new verified properties including "${topMatch.name}" match "${savedSearch.name}".`,
+          listingId: topMatch._id,
+          meta: {
+            savedSearchId: savedSearch._id,
+            imageUrl: topMatch.imageUrls?.[0] || null,
+            category: 'property_alert',
+            actions: [{ title: '🔍 View Match', identifier: 'view_listing' }]
+          }
+        });
+        const io = req.app.get('io');
+        if (io) io.to(req.user.id.toString()).emit('notificationCreated', notification);
+        sentInApp = true;
+      }
+
+      savedSearch.notifiedListingIds = appendNotifiedListingIds(
+        savedSearch.notifiedListingIds || [],
+        newMatches.map((m) => m._id)
+      );
+      savedSearch.lastAlertSentAt = new Date();
+      savedSearch.lastAlertMatchCount = newMatches.length;
+      savedSearch.alertsSentCount = (savedSearch.alertsSentCount || 0) + 1;
+    }
+
+    savedSearch.lastMatchCount = totalMatches;
+    await savedSearch.save();
+
+    const { notifiedListingIds = [], ...savedObj } = savedSearch.toObject();
+
+    res.status(200).json({
+      success: true,
+      newMatchesCount: newMatches.length,
+      totalMatches,
+      sentEmail,
+      sentInApp,
+      matches: newMatches,
+      savedSearch: {
+        ...savedObj,
+        matchCount: totalMatches,
+        newMatchCount: sentEmail || sentInApp ? 0 : newMatches.length,
+        notifiedCount: notifiedListingIds.length
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// POST /api/saved-searches/bulk-toggle
+export const bulkToggleSavedSearches = async (req, res, next) => {
+  try {
+    const { isActive } = req.body;
+    if (typeof isActive !== 'boolean') {
+      return res.status(400).json({ success: false, message: 'isActive boolean is required' });
+    }
+
+    const result = await SavedSearch.updateMany(
+      { userId: req.user.id },
+      { $set: { isActive } }
+    );
+
+    res.status(200).json({
+      success: true,
+      isActive,
+      modifiedCount: result.modifiedCount ?? 0,
+      message: isActive ? 'All saved search alerts enabled' : 'All saved search alerts paused'
     });
   } catch (error) {
     next(error);
