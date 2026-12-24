@@ -34,7 +34,7 @@
 | # | Area | Current State / Gap | Priority |
 |---|---|---|---|
 | 1 | **Saved Searches & Alert Management** | ✅ **Implemented:** Full CRUD routes (`/api/saved-searches`), `/user/saved-searches` & `/admin/saved-searches` UI (`SavedSearches.jsx`), "Save Search" flow in `Search.jsx`, live match previews, and frequency-aware email alerts (`engagementService.js`). | High (Quick Win — Completed) |
-| 2 | **Map-Based Property Search** | `mapbox-gl` is wired in `RoutePlanner.jsx`, but `Search.jsx` / `PublicSearch.jsx` have no split-screen map view, price pins, radius filter, or draw-to-search. | High |
+| 2 | **Map-Based Property Search** | ✅ **Implemented:** Split-screen & full Mapbox GL view (`PropertySearchMap.jsx`) in `Search.jsx`, `PublicSearch.jsx`, and `AdminExplore.jsx` with price-pin clustering, bounds filtering, radius search, and custom polygon area draw, plus interactive `ListingLocationMap.jsx` on `Listing.jsx`. | High (Completed) |
 | 3 | **Live Nearby Places / Transit Scores** | `getNearbyPlaces()` in `Listing.jsx` uses a deterministic hash fallback when listing metadata lacks amenities instead of real POI/transit APIs. | Medium-High |
 | 4 | **Expo Mobile Screen Parity** | Out of 116 screen files in `mobile/app/`, 38 are migration placeholder stubs (e.g., `rental-loans.tsx`, `rental-contracts.tsx`), plus no admin mobile workflows. | High |
 | 5 | **Automated Testing & CI Safety** | No `Vitest` / `Jest` unit/integration tests or `Playwright` / `Cypress` E2E test suites configured in `package.json` or `web/package.json`. | High |
@@ -52,8 +52,8 @@
 1. **Saved Searches & Automated Alerts End-to-End** — *Status: **Implemented***
    - Backend: `api/routes/savedSearch.route.js` & `api/controllers/savedSearch.controller.js` (`GET/POST/PATCH/DELETE`, live match preview, updated `SavedSearch` schema & `engagementService.js` matching).
    - Frontend: `/user/saved-searches` (`SavedSearches.jsx` + `SavedSearchesSkeleton.jsx`), "Save Search" modal & button in `Search.jsx`, navigation link in `Header.jsx`.
-2. **Interactive Map View on `Search.jsx` & `PublicSearch.jsx`**
-   - Split-screen Mapbox map + clustered price pins, map-bounds filtering, and commute-time overlay.
+2. **Interactive Map View on `Search.jsx`, `PublicSearch.jsx`, `AdminExplore.jsx` & `Listing.jsx`** — *Status: **Implemented***
+   - Shared Mapbox components (`PropertySearchMap.jsx`, `ListingLocationMap.jsx`) + spatial helpers (`mapboxPropertyCoords.js`) with clustered price pins, map-bounds filtering, radius filter circles, custom area polygon drawing, and privacy-respecting location views + POI overlays on `Listing.jsx`.
 3. **Live Nearby POIs & Transit Score (`Listing.jsx`)**
    - Replace hash-based fallback with cached Mapbox/OpenStreetMap POI lookups.
 4. **Persistent Compare Tray & PDF Export**

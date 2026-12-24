@@ -42,6 +42,7 @@ import UrbanSetuSpinner from "../components/UrbanSetuSpinner";
 import VerifiedBadge from '../components/VerifiedBadge';
 import PropertyDeleteModal from "../components/PropertyDeleteModal";
 import PropertyOwnershipModal from "../components/PropertyOwnershipModal";
+import ListingLocationMap from "../components/map/ListingLocationMap";
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
 const UNAVAILABLE_STATUSES = ['reserved', 'under_contract', 'rented', 'sold', 'suspended'];
@@ -156,6 +157,7 @@ export default function Listing() {
   // Enhanced features states
   const [showAmenities, setShowAmenities] = useState(false);
   const [showNearbyPlaces, setShowNearbyPlaces] = useState(false);
+  const [showLocationMap, setShowLocationMap] = useState(true);
   const [showPriceAnalysis, setShowPriceAnalysis] = useState(false);
   const [showSmartPriceInsights, setShowSmartPriceInsights] = useState(false);
   const [showImmersiveTour, setShowImmersiveTour] = useState(false);
@@ -3070,7 +3072,18 @@ export default function Listing() {
               </div>
 
               {/* Interactive Feature Toggles */}
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+              <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
+                <button
+                  onClick={() => setShowLocationMap(!showLocationMap)}
+                  className={`p-3 rounded-lg transition-all flex items-center justify-center gap-2 ${
+                    showLocationMap
+                      ? 'bg-gradient-to-r from-teal-500 to-emerald-600 text-white shadow-md'
+                      : 'bg-gradient-to-r from-teal-500/80 to-emerald-600/80 text-white hover:from-teal-500 hover:to-emerald-600'
+                  }`}
+                >
+                  <FaCompass />
+                  <span className="text-sm font-medium">{showLocationMap ? 'Hide Map' : 'Map View'}</span>
+                </button>
                 <button
                   onClick={() => setShowAmenities(!showAmenities)}
                   className="bg-gradient-to-r from-blue-500 to-blue-600 text-white p-3 rounded-lg hover:from-blue-600 hover:to-blue-700 transition-all flex items-center justify-center gap-2"
@@ -3215,6 +3228,15 @@ export default function Listing() {
                 )}
               </div>
             </div>
+          )}
+
+          {/* Property Location & Interactive Map View */}
+          {showLocationMap && (
+            <ListingLocationMap
+              listing={listing}
+              isAuthenticated={Boolean(currentUser)}
+              isAdminContext={isAdminContext}
+            />
           )}
 
           {/* Nearby Places Section */}

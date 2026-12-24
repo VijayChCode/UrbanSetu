@@ -10,8 +10,9 @@ import SearchSuggestions from '../components/SearchSuggestions';
 import FilterChips from "../components/search/FilterChips";
 import SEO from '../components/SEO';
 import { usePageTitle } from '../hooks/usePageTitle';
-import { Search, Filter, MapPin, Home, DollarSign, GripVertical, ChevronDown, RefreshCw } from "lucide-react";
+import { Search, Filter, MapPin, Home, DollarSign, GripVertical, ChevronDown, RefreshCw, LayoutGrid, Columns, Map as MapIcon } from "lucide-react";
 import ListingSkeletonGrid from "../components/skeletons/ListingSkeletonGrid";
+import PropertySearchMap from "../components/map/PropertySearchMap";
 import { motion, AnimatePresence } from "framer-motion";
 
 
@@ -53,6 +54,20 @@ export default function PublicSearch() {
     const [showSuggestions, setShowSuggestions] = useState(false);
     const [isFiltersOpen, setIsFiltersOpen] = useState(false); // Mobile filter toggle
     const [isDark, setIsDark] = useState(document.documentElement.classList.contains('dark'));
+    const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'split' | 'map'
+    const [hoveredListingId, setHoveredListingId] = useState(null);
+    const [spatialMatchIds, setSpatialMatchIds] = useState(null);
+    const [spatialMeta, setSpatialMeta] = useState({ bounds: false, radiusKm: 0, polygon: false });
+
+    const displayedListings = React.useMemo(() => {
+        if (!spatialMatchIds || viewMode === 'grid') return listings;
+        return listings.filter((item) => spatialMatchIds.has(item._id));
+    }, [listings, spatialMatchIds, viewMode]);
+
+    const handleSpatialFilterChange = React.useCallback((ids, meta) => {
+        setSpatialMatchIds(ids);
+        if (meta) setSpatialMeta(meta);
+    }, []);
 
     useEffect(() => {
         const observer = new MutationObserver(() => {
@@ -521,13 +536,36 @@ export default function PublicSearch() {
 
                 {/* Listings Grid */}
                 <div className="flex flex-col gap-6">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                         <h2 className="text-2xl font-bold text-gray-800 dark:text-white flex items-center gap-2 transition-colors">
                             Property Results
                             <span className="text-sm font-normal text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 px-2 py-1 rounded-full transition-colors">
-                                {listings.length} found
+                                {viewMode !== 'grid' && spatialMatchIds
+                                    ? `${displayedListings.length} of ${listings.length} in map area`
+                                    : `${listings.length} found`}
                             </span>
                         </h2>
+                        <div className="inline-flex items-center bg-gray-100 dark:bg-gray-800 p-1 rounded-xl border border-gray-200 dark:border-gray-700">
+                            {[
+                                { id: 'grid', label: 'Grid', icon: LayoutGrid },
+                                { id: 'split', label: 'Split', icon: Columns },
+                                { id: 'map', label: 'Map', icon: MapIcon }
+                            ].map(({ id, label, icon: Icon }) => (
+                                <button
+                                    key={id}
+                                    type="button"
+                                    onClick={() => setViewMode(id)}
+                                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                                        viewMode === id
+                                            ? 'bg-white dark:bg-gray-700 text-blue-600 dark:text-blue-400 shadow-sm'
+                                            : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+                                    }`}
+                                >
+                                    <Icon className="w-3.5 h-3.5" />
+                                    <span>{label}</span>
+                                </button>
+                            ))}
+                        </div>
                     </div>
 
                     {loading ? (
@@ -555,17 +593,77 @@ export default function PublicSearch() {
                         </div>
                     ) : (
                         <>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                                {listings.map((listing, index) => (
-                                    <div
-                                        key={listing._id}
-                                        className="animate-fade-in-up"
-                                        style={{ animationDelay: `${index * 0.05}s` }} // Staggered animation
-                                    >
-                                        <ListingItem listing={listing} />
+                            {viewMode === 'grid' && (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                                    {listings.map((listing, index) => (
+                                        <div
+                                            key={listing._id}
+                                            className="animate-fade-in-up"
+                                            style={{ animationDelay: `${index * 0.05}s` }} // Staggered animation
+                                        >
+                                            <ListingItem listing={listing} />
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+
+                            {viewMode === 'split' && (
+                                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                                    <div className="lg:col-span-6 lg:max-h-[680px] lg:overflow-y-auto pr-0 lg:pr-2">
+                                        {displayedListings.length === 0 ? (
+                                            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-8 text-center">
+                                                <p className="text-sm font-semibold text-gray-600 dark:text-gray-300">
+                                                    No properties inside your active map boundary / radius filter.
+                                                </p>
+                                                <p className="text-xs text-gray-400 mt-1">Zoom out or click Reset Map Filters on the map.</p>
+                                            </div>
+                                        ) : (
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                                {displayedListings.map((listing) => (
+                                                    <div
+                                                        key={listing._id}
+                                                        onMouseEnter={() => setHoveredListingId(listing._id)}
+                                                        onMouseLeave={() => setHoveredListingId(null)}
+                                                        className={`rounded-2xl transition-all ${hoveredListingId === listing._id ? 'ring-2 ring-amber-400' : ''}`}
+                                                    >
+                                                        <ListingItem listing={listing} />
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
                                     </div>
-                                ))}
-                            </div>
+                                    <div className="lg:col-span-6 lg:sticky lg:top-20">
+                                        <PropertySearchMap
+                                            listings={listings}
+                                            isAuthenticated={false}
+                                            isDark={isDark}
+                                            hoveredListingId={hoveredListingId}
+                                            onHoverListing={setHoveredListingId}
+                                            onSpatialFilterChange={handleSpatialFilterChange}
+                                            heightClass="h-[460px] lg:h-[680px]"
+                                        />
+                                    </div>
+                                </div>
+                            )}
+
+                            {viewMode === 'map' && (
+                                <div className="space-y-4">
+                                    <PropertySearchMap
+                                        listings={listings}
+                                        isAuthenticated={false}
+                                        isDark={isDark}
+                                        hoveredListingId={hoveredListingId}
+                                        onHoverListing={setHoveredListingId}
+                                        onSpatialFilterChange={handleSpatialFilterChange}
+                                        heightClass="h-[520px] sm:h-[640px]"
+                                    />
+                                    {(spatialMeta.bounds || spatialMeta.radiusKm > 0 || spatialMeta.polygon) && (
+                                        <p className="text-xs text-gray-500 dark:text-gray-400 text-center">
+                                            Showing {displayedListings.length} of {listings.length} properties matching active spatial filter.
+                                        </p>
+                                    )}
+                                </div>
+                            )}
 
                             {showMoreListing && (
                                 <div className="flex justify-center mt-12">

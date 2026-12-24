@@ -9,7 +9,8 @@ import { usePageTitle } from '../hooks/usePageTitle';
 import ListingSkeletonGrid from "../components/skeletons/ListingSkeletonGrid";
 import FilterChips from "../components/search/FilterChips";
 import LocationSelector from "../components/LocationSelector";
-import { Search as SearchIcon, IndianRupee, MapPin, Grid, List, RefreshCw, XCircle } from "lucide-react";
+import { Search as SearchIcon, IndianRupee, MapPin, Grid, List, RefreshCw, XCircle, Columns, Map as MapIcon } from "lucide-react";
+import PropertySearchMap from "../components/map/PropertySearchMap";
 
 import { authenticatedFetch } from "../utils/auth";
 import UrbanSetuSpinner from "../components/UrbanSetuSpinner";
@@ -53,10 +54,21 @@ export default function AdminExplore() {
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [selectedListingForDelete, setSelectedListingForDelete] = useState(null);
-  const [viewMode, setViewMode] = useState('grid'); // 'grid' or 'list'
+  const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'list' | 'split' | 'map'
+  const [hoveredListingId, setHoveredListingId] = useState(null);
+  const [spatialMatchIds, setSpatialMatchIds] = useState(null);
   const [locationFilter, setLocationFilter] = useState({ state: "", district: "", city: "" });
   const [isAiMode, setIsAiMode] = useState(false); // Track if we are showing AI results
   const [isDark, setIsDark] = useState(document.documentElement.classList.contains('dark'));
+
+  const displayedListings = React.useMemo(() => {
+    if (!spatialMatchIds || (viewMode !== 'split' && viewMode !== 'map')) return listings;
+    return listings.filter((item) => spatialMatchIds.has(item._id));
+  }, [listings, spatialMatchIds, viewMode]);
+
+  const handleSpatialFilterChange = React.useCallback((ids) => {
+    setSpatialMatchIds(ids);
+  }, []);
 
   useEffect(() => {
     const observer = new MutationObserver(() => {
@@ -512,7 +524,11 @@ export default function AdminExplore() {
                 </div>
                 <div>
                   <h3 className="text-lg font-black text-gray-800 dark:text-white uppercase tracking-tight">Active Inventory</h3>
-                  <p className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest">{listings.length} Results Tracked</p>
+                  <p className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest">
+                    {(viewMode === 'split' || viewMode === 'map') && spatialMatchIds
+                      ? `${displayedListings.length} / ${listings.length} In Map Area`
+                      : `${listings.length} Results Tracked`}
+                  </p>
                 </div>
               </div>
 
@@ -527,14 +543,30 @@ export default function AdminExplore() {
                   <button
                     onClick={() => setViewMode('grid')}
                     className={`p-2 rounded-lg transition-all ${viewMode === 'grid' ? 'bg-white dark:bg-gray-800 shadow-md text-indigo-600 dark:text-indigo-400' : 'text-gray-400'}`}
+                    title="Grid View"
                   >
                     <Grid size={18} />
                   </button>
                   <button
                     onClick={() => setViewMode('list')}
                     className={`p-2 rounded-lg transition-all ${viewMode === 'list' ? 'bg-white dark:bg-gray-800 shadow-md text-indigo-600 dark:text-indigo-400' : 'text-gray-400'}`}
+                    title="List View"
                   >
                     <List size={18} />
+                  </button>
+                  <button
+                    onClick={() => setViewMode('split')}
+                    className={`p-2 rounded-lg transition-all ${viewMode === 'split' ? 'bg-white dark:bg-gray-800 shadow-md text-indigo-600 dark:text-indigo-400' : 'text-gray-400'}`}
+                    title="Split Map & List View"
+                  >
+                    <Columns size={18} />
+                  </button>
+                  <button
+                    onClick={() => setViewMode('map')}
+                    className={`p-2 rounded-lg transition-all ${viewMode === 'map' ? 'bg-white dark:bg-gray-800 shadow-md text-indigo-600 dark:text-indigo-400' : 'text-gray-400'}`}
+                    title="Full Map View"
+                  >
+                    <MapIcon size={18} />
                   </button>
                 </div>
                 <button onClick={() => window.location.reload()} className="p-3 bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-700 rounded-xl text-gray-500 dark:text-gray-400 hover:text-indigo-500 transition-colors">
@@ -543,29 +575,84 @@ export default function AdminExplore() {
               </div>
             </div>
 
-            {/* Listings Grid */}
-            <div className={`grid gap-8 ${viewMode === 'grid' ? 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-2' : 'grid-cols-1'}`}>
-              {loading ? (
-                Array(6).fill(0).map((_, i) => <ListingSkeletonGrid key={i} />)
-              ) : listings.length === 0 ? (
-                <div className="col-span-full py-20 text-center bg-white dark:bg-gray-800 rounded-3xl border border-gray-100 dark:border-gray-700 animate-fade-in-up transition-colors duration-300">
-                  <div className="flex flex-col items-center">
-                    <img src={isDark ? duckDarkImg : duckImg} alt="No listings found" className={`w-[280px] h-[280px] object-contain mx-auto opacity-90 hover:scale-105 transition-transform duration-500 ${isDark ? 'mix-blend-screen' : ''}`} />
-                    <h4 className="text-2xl font-black uppercase text-gray-800 dark:text-gray-200 mt-4">Anomaly Detected: No Results</h4>
-                    <p className="font-bold tracking-widest text-xs mt-2 uppercase text-gray-500 dark:text-gray-400">Adjust parameters to re-scan</p>
-                    <button onClick={clearAllFilters} className="mt-8 px-10 py-4 bg-indigo-600 text-white rounded-2xl font-black text-xs uppercase tracking-widest shadow-xl shadow-indigo-600/30 hover:bg-indigo-700 transition-all active:scale-95">Wipe Filters</button>
+            {/* Listings Grid / Split / Map */}
+            {(viewMode === 'grid' || viewMode === 'list') && (
+              <div className={`grid gap-8 ${viewMode === 'grid' ? 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-2' : 'grid-cols-1'}`}>
+                {loading ? (
+                  Array(6).fill(0).map((_, i) => <ListingSkeletonGrid key={i} />)
+                ) : listings.length === 0 ? (
+                  <div className="col-span-full py-20 text-center bg-white dark:bg-gray-800 rounded-3xl border border-gray-100 dark:border-gray-700 animate-fade-in-up transition-colors duration-300">
+                    <div className="flex flex-col items-center">
+                      <img src={isDark ? duckDarkImg : duckImg} alt="No listings found" className={`w-[280px] h-[280px] object-contain mx-auto opacity-90 hover:scale-105 transition-transform duration-500 ${isDark ? 'mix-blend-screen' : ''}`} />
+                      <h4 className="text-2xl font-black uppercase text-gray-800 dark:text-gray-200 mt-4">Anomaly Detected: No Results</h4>
+                      <p className="font-bold tracking-widest text-xs mt-2 uppercase text-gray-500 dark:text-gray-400">Adjust parameters to re-scan</p>
+                      <button onClick={clearAllFilters} className="mt-8 px-10 py-4 bg-indigo-600 text-white rounded-2xl font-black text-xs uppercase tracking-widest shadow-xl shadow-indigo-600/30 hover:bg-indigo-700 transition-all active:scale-95">Wipe Filters</button>
+                    </div>
                   </div>
+                ) : (
+                  listings.map((listing) => (
+                    <ListingItem
+                      key={listing._id}
+                      listing={listing}
+                      onDelete={() => handleDelete(listing)}
+                    />
+                  ))
+                )}
+              </div>
+            )}
+
+            {viewMode === 'split' && (
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+                <div className="xl:col-span-6 xl:max-h-[680px] xl:overflow-y-auto pr-0 xl:pr-2 space-y-6">
+                  {loading ? (
+                    Array(4).fill(0).map((_, i) => <ListingSkeletonGrid key={i} />)
+                  ) : displayedListings.length === 0 ? (
+                    <div className="py-12 text-center bg-white dark:bg-gray-800 rounded-3xl border border-gray-100 dark:border-gray-700">
+                      <p className="text-sm font-bold text-gray-600 dark:text-gray-300">No inventory inside active map filter.</p>
+                    </div>
+                  ) : (
+                    displayedListings.map((listing) => (
+                      <div
+                        key={listing._id}
+                        onMouseEnter={() => setHoveredListingId(listing._id)}
+                        onMouseLeave={() => setHoveredListingId(null)}
+                        className={`rounded-2xl transition-all ${hoveredListingId === listing._id ? 'ring-2 ring-amber-400' : ''}`}
+                      >
+                        <ListingItem
+                          listing={listing}
+                          onDelete={() => handleDelete(listing)}
+                        />
+                      </div>
+                    ))
+                  )}
                 </div>
-              ) : (
-                listings.map((listing) => (
-                  <ListingItem
-                    key={listing._id}
-                    listing={listing}
-                    onDelete={() => handleDelete(listing)}
+                <div className="xl:col-span-6 xl:sticky xl:top-20">
+                  <PropertySearchMap
+                    listings={listings}
+                    isAuthenticated={true}
+                    isAdminContext={true}
+                    isDark={isDark}
+                    hoveredListingId={hoveredListingId}
+                    onHoverListing={setHoveredListingId}
+                    onSpatialFilterChange={handleSpatialFilterChange}
+                    heightClass="h-[460px] xl:h-[680px]"
                   />
-                ))
-              )}
-            </div>
+                </div>
+              </div>
+            )}
+
+            {viewMode === 'map' && (
+              <PropertySearchMap
+                listings={listings}
+                isAuthenticated={true}
+                isAdminContext={true}
+                isDark={isDark}
+                hoveredListingId={hoveredListingId}
+                onHoverListing={setHoveredListingId}
+                onSpatialFilterChange={handleSpatialFilterChange}
+                heightClass="h-[520px] sm:h-[650px]"
+              />
+            )}
 
             {/* Show More */}
             {showMoreListing && (

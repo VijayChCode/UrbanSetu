@@ -1902,10 +1902,24 @@ export default function RoutePlanner() {
     visible: { y: 0, opacity: 1 }
   };
 
-  // 5. Handle Deep Linking / Shared Routes
+  // 5. Handle Deep Linking / Shared Routes & Listing Destination Params
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const encodedData = params.get('routeData');
+    const destAddress = params.get('destAddress');
+    const destLng = parseFloat(params.get('destLng'));
+    const destLat = parseFloat(params.get('destLat'));
+
+    if (!encodedData && destAddress && Number.isFinite(destLng) && Number.isFinite(destLat) && !hasRestoredFromUrl) {
+      setStops([
+        { id: 'start-stop', address: '', coordinates: null },
+        { id: `dest-${Date.now()}`, address: destAddress, coordinates: [destLng, destLat] }
+      ]);
+      setIsSidebarOpen(true);
+      setHasRestoredFromUrl(true);
+      toast.info(`Destination set to "${destAddress}". Pick a starting point to calculate your route.`, { autoClose: 3500 });
+      return;
+    }
 
     if (encodedData && !hasRestoredFromUrl) {
       try {
@@ -1938,15 +1952,16 @@ export default function RoutePlanner() {
     }
   }, [hasRestoredFromUrl]);
 
-  // 6. Auto-optimize if loaded from deep link once map is ready
+  // 6. Auto-optimize if loaded from deep link once map is ready (only when 2+ valid stops exist)
   useEffect(() => {
-    if (hasRestoredFromUrl && map && mapReady && !routeData && !optimizing) {
+    const validCount = stops.filter(s => s.address?.trim() && Array.isArray(s.coordinates)).length;
+    if (hasRestoredFromUrl && map && mapReady && !routeData && !optimizing && validCount >= 2) {
       const timer = setTimeout(() => {
         optimize();
       }, 1000); // Small delay to ensure map and layers are stable
       return () => clearTimeout(timer);
     }
-  }, [hasRestoredFromUrl, map, mapReady, routeData, optimizing]);
+  }, [hasRestoredFromUrl, map, mapReady, routeData, optimizing, stops]);
 
   return (
     <>
