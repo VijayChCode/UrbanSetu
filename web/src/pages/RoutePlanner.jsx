@@ -17,6 +17,7 @@ import ConfirmationModal from '../components/ConfirmationModal';
 import SocialSharePanel from '../components/SocialSharePanel';
 import { authenticatedFetch } from '../utils/auth';
 import UrbanSetuSpinner from '../components/UrbanSetuSpinner';
+import { getStopPinColor } from '../utils/mapboxPropertyCoords';
 
 const MAPBOX_ACCESS_TOKEN = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN;
 
@@ -113,6 +114,8 @@ export default function RoutePlanner() {
   const currentLocationMarkerRef = useRef(null);
   const stopsRef = useRef(stops);
   const stopInputRefs = useRef([]);
+  const pendingFocusStopRef = useRef(null);
+  const useCurrentLocationRef = useRef(null);
   const [focusNewStopIndex, setFocusNewStopIndex] = useState(null);
 
   // Sync stops with ref to prevent stale closures in map click event handlers
@@ -137,6 +140,18 @@ export default function RoutePlanner() {
         e.stopPropagation();
         const popups = document.querySelectorAll('.mapboxgl-popup');
         popups.forEach(p => p.remove());
+        return;
+      }
+
+      const useCurrStartBtn = e.target.closest('#btn-use-current-start');
+      if (useCurrStartBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const popups = document.querySelectorAll('.mapboxgl-popup');
+        popups.forEach(p => p.remove());
+        if (typeof useCurrentLocationRef.current === 'function') {
+          useCurrentLocationRef.current(0);
+        }
         return;
       }
 
@@ -837,26 +852,39 @@ export default function RoutePlanner() {
     routeSourcesRef.current = [];
   }, [map]);
 
-  // Clear markers
+  // Clear markers and their popups
   const clearMarkers = useCallback(() => {
     markersRef.current.forEach(marker => {
       if (marker) {
+        const p = marker.getPopup?.();
+        if (p && p.isOpen?.()) p.remove();
         marker.remove();
       }
     });
     markersRef.current = [];
   }, []);
 
-  // Add markers for stops with enhanced styling and premium hover popup triggers
+  // Add markers for stops with enhanced styling and dark/light detail popup cards
   const addMarkers = useCallback(() => {
-    if (!map || !map.isStyleLoaded()) return;
+    if (!map) return;
 
     clearMarkers();
+
+    const esc = (str = '') =>
+      String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const pendingFocus = pendingFocusStopRef.current;
 
     stops.forEach((stop, index) => {
       if (stop.coordinates) {
         const isStart = index === 0;
         const isEnd = index === stops.length - 1;
+        const needsStart = index > 0 && !stops[0]?.coordinates;
+        const stopColor = getStopPinColor(index);
 
         // Create custom marker element (nested wrapper to prevent Mapbox coordinate displacement on scaling)
         const el = document.createElement('div');
@@ -865,12 +893,12 @@ export default function RoutePlanner() {
         const innerEl = document.createElement('div');
         innerEl.className = 'custom-marker-inner';
         innerEl.style.cssText = `
-          width: 30px;
-          height: 30px;
+          width: 32px;
+          height: 32px;
           border-radius: 50%;
-          background: ${isStart ? '#10b981' : isEnd ? '#ef4444' : '#3b82f6'};
+          background: ${stopColor};
           border: 3px solid white;
-          box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+          box-shadow: 0 4px 10px rgba(0,0,0,0.35);
           display: flex;
           align-items: center;
           justify-content: center;
@@ -883,20 +911,36 @@ export default function RoutePlanner() {
         innerEl.textContent = index + 1;
         el.appendChild(innerEl);
 
-        // Add popup with address, coordinates, and copy coordinates actions
-        const popup = new mapboxgl.Popup({ 
+        const roleLabel = isStart ? `Stop ${index + 1} · Start` : isEnd ? `Stop ${index + 1} · Destination` : `Stop ${index + 1}`;
+        const safeAddr = esc(stop.address || 'Selected Location');
+
+        const popup = new mapboxgl.Popup({
           offset: 25,
           closeButton: false,
-          closeOnClick: false
+          closeOnClick: false,
+          maxWidth: '280px'
         })
           .setLngLat(stop.coordinates)
           .setHTML(`
-            <div class="p-2.5 max-w-[220px] text-gray-800 dark:text-white bg-white dark:bg-gray-800 rounded shadow-lg">
-              <span class="inline-block px-1.5 py-0.5 mb-1.5 text-[9px] font-bold text-white bg-blue-600 dark:bg-blue-500 rounded">
-                Stop ${index + 1}
+            <div class="p-3 min-w-[215px] max-w-[260px] text-gray-800 dark:text-white bg-white dark:bg-gray-800 rounded-lg shadow-xl relative">
+              <button class="popup-close-btn absolute top-2.5 right-2.5 text-gray-400 dark:text-gray-400 hover:text-gray-600 dark:hover:text-white p-1 hover:bg-gray-100 dark:hover:bg-gray-700/60 rounded-lg transition-colors duration-150 flex items-center justify-center" aria-label="Close popup">
+                <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 352 512" height="10" width="10" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M242.72 256l100.07-100.07c12.28-12.28 12.28-32.19 0-44.48l-22.24-22.24c-12.28-12.28-32.19-12.28-44.48 0L176 189.28 75.93 89.21c-12.28-12.28-32.19-12.28-44.48 0L9.21 111.45c-12.28 12.28-12.28 32.19 0 44.48L109.28 256 9.21 356.07c-12.28 12.28-12.28 32.19 0 44.48l22.24 22.24c12.28 12.28 32.19 12.28 44.48 0L176 322.72l100.07 100.07c12.28 12.28 32.19 12.28 44.48 0l22.24-22.24c12.28-12.28 12.28-32.19 0-44.48L242.72 256z"></path>
+                </svg>
+              </button>
+              <span class="inline-flex items-center gap-1.5 px-2 py-0.5 mb-1.5 text-[9px] font-bold rounded-full" style="background-color: ${stopColor}24; color: ${stopColor}; border: 1px solid ${stopColor}55;">
+                <span class="w-1.5 h-1.5 rounded-full inline-block" style="background-color: ${stopColor};"></span>
+                ${roleLabel}
               </span>
-              <p class="text-xs font-semibold leading-snug line-clamp-2">${stop.address}</p>
-              <p class="text-[9px] text-gray-400 dark:text-blue-200 mt-1 font-mono">${stop.coordinates[1].toFixed(5)}, ${stop.coordinates[0].toFixed(5)}</p>
+              <h3 class="font-bold text-xs leading-snug pr-5 line-clamp-2" title="${safeAddr}">${safeAddr}</h3>
+              <p class="text-[10px] text-gray-400 dark:text-blue-200 mt-1 font-mono">${stop.coordinates[1].toFixed(5)}, ${stop.coordinates[0].toFixed(5)}</p>
+              ${needsStart ? `
+                <div class="mt-2.5 pt-2 border-t border-gray-100 dark:border-gray-700">
+                  <button id="btn-use-current-start" class="w-full py-1.5 px-2.5 text-[10px] font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-md transition-colors shadow-sm">
+                    Use My Location as Start
+                  </button>
+                </div>
+              ` : ''}
             </div>
           `);
 
@@ -905,39 +949,67 @@ export default function RoutePlanner() {
           .setPopup(popup)
           .addTo(map);
 
-        // Dynamic Hover Scale & Details Popup Trigger (acts on inner wrapper element)
+        let isPinnedOpen = false;
+
+        // Dynamic Hover Scale & Details Popup Trigger
         innerEl.addEventListener('mouseenter', () => {
-          innerEl.style.transform = 'scale(1.25)';
-          innerEl.style.boxShadow = '0 6px 12px rgba(0,0,0,0.4)';
-          popup.addTo(map);
+          innerEl.style.transform = 'scale(1.2)';
+          innerEl.style.boxShadow = '0 6px 14px rgba(0,0,0,0.45)';
+          if (!popup.isOpen()) popup.addTo(map);
         });
 
         innerEl.addEventListener('mouseleave', () => {
           innerEl.style.transform = 'scale(1)';
-          innerEl.style.boxShadow = '0 2px 4px rgba(0,0,0,0.3)';
-          popup.remove();
+          innerEl.style.boxShadow = '0 4px 10px rgba(0,0,0,0.35)';
+          if (!isPinnedOpen && popup.isOpen()) popup.remove();
         });
 
-        // Click to smoothly center/fly map to stop coordinates
-        innerEl.addEventListener('click', () => {
+        // Click to fly map to stop coordinates & toggle pinned modal card
+        innerEl.addEventListener('click', (e) => {
+          e.stopPropagation();
           map.flyTo({
             center: stop.coordinates,
-            zoom: 13,
+            zoom: 14,
             pitch: 30,
             essential: true
           });
+          isPinnedOpen = !isPinnedOpen;
+          if (isPinnedOpen) {
+            popup.addTo(map);
+          } else {
+            popup.remove();
+          }
         });
+
+        // Focus & auto-open popup when arriving with a newly loaded destination/stop
+        if (
+          pendingFocus &&
+          Array.isArray(pendingFocus.coordinates) &&
+          Math.abs(pendingFocus.coordinates[0] - stop.coordinates[0]) < 0.0001 &&
+          Math.abs(pendingFocus.coordinates[1] - stop.coordinates[1]) < 0.0001
+        ) {
+          pendingFocusStopRef.current = null;
+          isPinnedOpen = true;
+          map.flyTo({
+            center: stop.coordinates,
+            zoom: 14,
+            pitch: 35,
+            essential: true
+          });
+          if (pendingFocus.openPopup !== false) {
+            popup.addTo(map);
+          }
+        }
 
         markersRef.current.push(marker);
       }
     });
   }, [map, stops, clearMarkers]);
 
-  // Update markers when stops change
+  // Update markers cleanly whenever stops or map instance updates
   useEffect(() => {
-    if (map && map.isStyleLoaded()) {
-      addMarkers();
-    }
+    if (!map) return;
+    addMarkers();
   }, [map, stops, addMarkers]);
 
   // Change map style
@@ -1576,6 +1648,7 @@ export default function RoutePlanner() {
   }, []);
 
   const pickPrediction = (i, prediction) => {
+    pendingFocusStopRef.current = { coordinates: prediction.center, openPopup: true };
     updateStop(i, prediction.place_name, prediction.center);
     setPredictions(prev => {
       const copy = [...prev];
@@ -1831,6 +1904,8 @@ export default function RoutePlanner() {
     }
   };
 
+  useCurrentLocationRef.current = useCurrentLocation;
+
   // Show user's current location on the map
   const showUserLocationOnMap = async () => {
     const allowLocationAccess = localStorage.getItem('allowLocationAccess');
@@ -1911,9 +1986,11 @@ export default function RoutePlanner() {
     const destLat = parseFloat(params.get('destLat'));
 
     if (!encodedData && destAddress && Number.isFinite(destLng) && Number.isFinite(destLat) && !hasRestoredFromUrl) {
+      const destCoords = [destLng, destLat];
+      pendingFocusStopRef.current = { coordinates: destCoords, openPopup: true };
       setStops([
         { id: 'start-stop', address: '', coordinates: null },
-        { id: `dest-${Date.now()}`, address: destAddress, coordinates: [destLng, destLat] }
+        { id: `dest-${Date.now()}`, address: destAddress, coordinates: destCoords }
       ]);
       setIsSidebarOpen(true);
       setHasRestoredFromUrl(true);
@@ -2229,15 +2306,19 @@ export default function RoutePlanner() {
                           {/* Grab Handle & Marker Number */}
                           <div className="flex items-center gap-1 mt-1 flex-shrink-0">
                             <FaGripVertical className="text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 cursor-grab active:cursor-grabbing text-xs transition-colors" />
-                            <div className={`w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold shadow-sm z-10 ring-2 ring-white
-                              ${i === 0 ? 'bg-green-500' : i === stops.length - 1 ? 'bg-red-500' : 'bg-blue-500'}
-                            `}>
+                            <div
+                              className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold shadow-sm z-10 ring-2 ring-white"
+                              style={{ backgroundColor: getStopPinColor(i) }}
+                            >
                               {i + 1}
                             </div>
                           </div>
 
                           {/* Input Area */}
-                          <div className="flex-1 bg-white dark:bg-gray-700 p-2 rounded-lg border border-gray-200 dark:border-gray-600 shadow-sm focus-within:ring-2 focus-within:ring-blue-500/20 focus-within:border-blue-400 transition-all flex gap-2">
+                          <div
+                            className="flex-1 bg-white dark:bg-gray-700 p-2 rounded-lg border border-gray-200 dark:border-gray-600 shadow-sm focus-within:ring-2 focus-within:ring-blue-500/20 focus-within:border-blue-400 transition-all flex gap-2 border-l-4"
+                            style={{ borderLeftColor: getStopPinColor(i) }}
+                          >
                             <div className="flex-1 relative" data-stop-input-container="true">
                               <input
                                 ref={el => stopInputRefs.current[i] = el}
@@ -2436,9 +2517,10 @@ export default function RoutePlanner() {
                             {idx !== plan.length - 1 && (
                               <div className="absolute left-[27px] top-8 bottom-[-8px] w-0.5 bg-gray-200 dark:bg-gray-600 group-hover:bg-blue-100 dark:group-hover:bg-gray-500 transition-colors"></div>
                             )}
-                            <div className="w-8 h-8 rounded-full border-2 border-white dark:border-gray-600 shadow-sm flex items-center justify-center text-xs font-bold z-10
-                                  bg-white dark:bg-gray-700 text-gray-600 dark:text-gray-200 group-hover:scale-110 transition-transform
-                               ">
+                            <div
+                              className="w-8 h-8 rounded-full border-2 border-white dark:border-gray-600 shadow-sm flex items-center justify-center text-xs font-bold z-10 text-white group-hover:scale-110 transition-transform"
+                              style={{ backgroundColor: getStopPinColor(idx) }}
+                            >
                               {idx + 1}
                             </div>
                             <div className="flex-1 min-w-0">

@@ -9,6 +9,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   resolveListingCoordinates,
   formatPricePin,
+  getPropertyPinColor,
   haversineDistanceKm,
   createCirclePolygonGeoJSON,
   isPointInPolygon
@@ -46,6 +47,7 @@ export default function PropertySearchMap({
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
   const popupRef = useRef(null);
+  const hoverPopupRef = useRef(null);
   const coordsByIdRef = useRef(new Map());
 
   const [mapStyleKey, setMapStyleKey] = useState(isDark ? 'dark' : 'streets');
@@ -92,9 +94,10 @@ export default function PropertySearchMap({
 
   const buildGeoJSON = useCallback(() => {
     const features = [];
-    listings.forEach((listing) => {
+    listings.forEach((listing, index) => {
       const entry = coordsByIdRef.current.get(listing._id);
       if (!entry?.coords) return;
+      const pinColor = getPropertyPinColor(listing._id, index);
       features.push({
         type: 'Feature',
         geometry: {
@@ -105,6 +108,7 @@ export default function PropertySearchMap({
           id: listing._id,
           name: listing.name || 'Property',
           priceLabel: formatPricePin(listing),
+          pinColor,
           listingType: listing.type || 'sale',
           isVerified: Boolean(listing.isVerified),
           isOffer: Boolean(listing.offer),
@@ -186,16 +190,18 @@ export default function PropertySearchMap({
             'circle-color': [
               'step',
               ['get', 'point_count'],
-              '#2563eb',
+              '#06b6d4',
+              3,
+              '#3b82f6',
               6,
-              '#4f46e5',
-              15,
-              '#7c3aed'
+              '#8b5cf6',
+              12,
+              '#ec4899'
             ],
-            'circle-radius': ['step', ['get', 'point_count'], 19, 6, 24, 15, 29],
+            'circle-radius': ['step', ['get', 'point_count'], 20, 4, 24, 10, 28, 20, 32],
             'circle-stroke-width': 3,
             'circle-stroke-color': '#ffffff',
-            'circle-opacity': 0.92
+            'circle-opacity': 0.94
           }
         });
       }
@@ -227,12 +233,10 @@ export default function PropertySearchMap({
             'circle-color': [
               'case',
               ['==', ['get', 'hovered'], 1],
-              '#f59e0b',
-              ['==', ['get', 'listingType'], 'rent'],
-              '#7c3aed',
-              '#059669'
+              '#fbbf24',
+              ['coalesce', ['get', 'pinColor'], '#10b981']
             ],
-            'circle-radius': ['case', ['==', ['get', 'hovered'], 1], 11, 8],
+            'circle-radius': ['case', ['==', ['get', 'hovered'], 1], 12, 9],
             'circle-stroke-width': 2.5,
             'circle-stroke-color': '#ffffff'
           }
@@ -249,7 +253,7 @@ export default function PropertySearchMap({
             'text-field': ['get', 'priceLabel'],
             'text-font': ['DIN Offc Pro Bold', 'Arial Unicode MS Bold'],
             'text-size': 11,
-            'text-offset': [0, -1.65],
+            'text-offset': [0, -1.7],
             'text-anchor': 'bottom',
             'text-allow-overlap': false,
             'text-padding': 4
@@ -260,11 +264,9 @@ export default function PropertySearchMap({
               'case',
               ['==', ['get', 'hovered'], 1],
               '#d97706',
-              ['==', ['get', 'listingType'], 'rent'],
-              '#5b21b6',
-              '#065f46'
+              ['coalesce', ['get', 'pinColor'], '#065f46']
             ],
-            'text-halo-width': 2.2
+            'text-halo-width': 2.5
           }
         });
       }
@@ -406,43 +408,55 @@ export default function PropertySearchMap({
       ensureMapLayers(instance);
     });
 
-    // Cluster expansion click
-    instance.on('click', 'urbansetu-clusters', (e) => {
-      if (modeRef.current.drawMode || modeRef.current.pickingRadiusCenter) return;
-      const features = instance.queryRenderedFeatures(e.point, { layers: ['urbansetu-clusters'] });
-      if (!features.length) return;
-      const clusterId = features[0].properties.cluster_id;
-      const source = instance.getSource('urbansetu-properties');
-      source?.getClusterExpansionZoom(clusterId, (err, zoom) => {
-        if (err) return;
-        instance.easeTo({ center: features[0].geometry.coordinates, zoom: Math.min(zoom + 0.5, 16) });
-      });
-    });
-
-    // Unclustered property click -> open rich interactive card popup
-    instance.on('click', 'urbansetu-unclustered-pin', (e) => {
-      if (modeRef.current.drawMode || modeRef.current.pickingRadiusCenter) return;
-      const feature = e.features?.[0];
+    const showPropertyPopup = (feature, pinned = true) => {
       if (!feature) return;
-
       const coords = feature.geometry.coordinates.slice();
       const props = feature.properties || {};
       const detailPath = getListingPath(props.id);
+      const pinColor = props.pinColor || '#2563eb';
+
+      if (!pinned) {
+        if (popupRef.current?.isOpen()) return;
+        const hoverHtml = `
+          <div class="p-2.5 min-w-[190px] max-w-[235px] text-gray-800 dark:text-white rounded-lg">
+            <div class="flex items-center gap-1.5 mb-1">
+              <span class="w-2.5 h-2.5 rounded-full inline-block shrink-0" style="background-color: ${escapeHtml(pinColor)};"></span>
+              <span class="text-[10px] font-bold uppercase tracking-wide opacity-75">
+                ${props.listingType === 'rent' ? 'For Rent' : 'For Sale'} · ${escapeHtml(props.priceLabel)}
+              </span>
+            </div>
+            <div class="font-bold text-xs leading-snug line-clamp-2">${escapeHtml(props.name)}</div>
+            <div class="text-[10px] opacity-70 mt-1 truncate">📍 ${escapeHtml(props.addressLabel)}</div>
+          </div>
+        `;
+        if (hoverPopupRef.current) hoverPopupRef.current.remove();
+        hoverPopupRef.current = new mapboxgl.Popup({ offset: 14, closeButton: false, closeOnClick: false, maxWidth: '250px' })
+          .setLngLat(coords)
+          .setHTML(hoverHtml)
+          .addTo(instance);
+        return;
+      }
+
+      if (hoverPopupRef.current) {
+        hoverPopupRef.current.remove();
+        hoverPopupRef.current = null;
+      }
 
       const html = `
         <div class="w-60 overflow-hidden rounded-xl font-sans">
           ${props.image ? `<img src="${escapeHtml(props.image)}" alt="${escapeHtml(props.name)}" class="w-full h-28 object-cover rounded-t-lg mb-2" />` : ''}
           <div class="px-1">
             <div class="flex items-center justify-between gap-1 mb-1">
-              <span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${props.listingType === 'rent' ? 'bg-purple-100 text-purple-700' : 'bg-emerald-100 text-emerald-700'}">
+              <span class="inline-flex items-center gap-1 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded" style="background-color: ${escapeHtml(pinColor)}22; color: ${escapeHtml(pinColor)};">
+                <span class="w-2 h-2 rounded-full inline-block" style="background-color: ${escapeHtml(pinColor)};"></span>
                 ${props.listingType === 'rent' ? 'For Rent' : 'For Sale'}
               </span>
-              ${props.isVerified ? '<span class="text-[10px] font-bold text-emerald-600">✓ Verified</span>' : ''}
+              ${props.isVerified ? '<span class="text-[10px] font-bold text-emerald-500">✓ Verified</span>' : ''}
             </div>
-            <div class="font-bold text-sm leading-snug mb-1 line-clamp-1">${escapeHtml(props.name)}</div>
+            <div class="font-bold text-sm leading-snug mb-1 line-clamp-2">${escapeHtml(props.name)}</div>
             <div class="text-xs opacity-75 mb-1.5 line-clamp-1">📍 ${escapeHtml(props.addressLabel)}</div>
             <div class="flex items-center justify-between pt-1.5 border-t border-gray-200 dark:border-gray-700">
-              <span class="font-extrabold text-blue-600 dark:text-blue-400 text-sm">${escapeHtml(props.priceLabel)}</span>
+              <span class="font-extrabold text-sm" style="color: ${escapeHtml(pinColor)};">${escapeHtml(props.priceLabel)}</span>
               <span class="text-[11px] opacity-80">${props.bedrooms || 0} BHK · ${props.bathrooms || 0} Bath</span>
             </div>
             <button data-listing-nav="${escapeHtml(detailPath)}" class="mt-2.5 w-full py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold text-center cursor-pointer transition-colors">
@@ -466,23 +480,158 @@ export default function PropertySearchMap({
           navigateRef.current(btn.getAttribute('data-listing-nav'));
         });
       }
+    };
+
+    const showClusterPopup = (clusterFeature, pinned = true) => {
+      if (!clusterFeature) return;
+      const clusterId = clusterFeature.properties?.cluster_id;
+      const pointCount = clusterFeature.properties?.point_count || 0;
+      const coords = clusterFeature.geometry.coordinates.slice();
+      const source = instance.getSource('urbansetu-properties');
+      if (!source || clusterId === undefined) return;
+
+      const maxLeaves = pinned ? 12 : 5;
+      source.getClusterLeaves(clusterId, maxLeaves, 0, (err, leaves = []) => {
+        if (err || !leaves.length) return;
+        const rowsHtml = leaves
+          .map((leaf) => {
+            const p = leaf.properties || {};
+            const col = p.pinColor || '#3b82f6';
+            const navPath = getListingPath(p.id);
+            if (pinned) {
+              return `
+                <button type="button" data-listing-nav="${escapeHtml(navPath)}" class="w-full text-left flex items-center justify-between gap-2 p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700/70 transition-colors cursor-pointer">
+                  <span class="flex items-center gap-2 min-w-0">
+                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${escapeHtml(col)};"></span>
+                    <span class="text-xs font-semibold truncate">${escapeHtml(p.name)}</span>
+                  </span>
+                  <span class="text-[11px] font-bold shrink-0" style="color: ${escapeHtml(col)};">${escapeHtml(p.priceLabel)}</span>
+                </button>
+              `;
+            }
+            return `
+              <div class="flex items-center justify-between gap-2 py-0.5">
+                <span class="flex items-center gap-1.5 min-w-0">
+                  <span class="w-2 h-2 rounded-full shrink-0" style="background-color: ${escapeHtml(col)};"></span>
+                  <span class="text-[11px] font-medium truncate">${escapeHtml(p.name)}</span>
+                </span>
+                <span class="text-[10px] font-bold shrink-0 opacity-85">${escapeHtml(p.priceLabel)}</span>
+              </div>
+            `;
+          })
+          .join('');
+
+        const extraCount = pointCount - leaves.length;
+        const html = `
+          <div class="p-2.5 min-w-[230px] max-w-[280px] text-gray-800 dark:text-white rounded-xl font-sans">
+            <div class="flex items-center justify-between gap-2 mb-2 pr-4">
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-300">
+                📍 ${pointCount} Properties Here
+              </span>
+            </div>
+            <div class="space-y-1 ${pinned ? 'max-h-48 overflow-y-auto pr-0.5' : ''}">
+              ${rowsHtml}
+            </div>
+            ${extraCount > 0 ? `<div class="text-[10px] opacity-70 mt-1 text-center">+${extraCount} more properties</div>` : ''}
+            ${pinned ? `
+              <button type="button" data-cluster-zoom="1" class="mt-2.5 w-full py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer transition-colors">
+                Zoom Into Area →
+              </button>
+            ` : '<div class="text-[10px] text-blue-500 dark:text-blue-400 font-semibold mt-1.5 text-center">Click circle to browse or zoom</div>'}
+          </div>
+        `;
+
+        if (!pinned) {
+          if (popupRef.current?.isOpen()) return;
+          if (hoverPopupRef.current) hoverPopupRef.current.remove();
+          hoverPopupRef.current = new mapboxgl.Popup({ offset: 18, closeButton: false, closeOnClick: false, maxWidth: '290px' })
+            .setLngLat(coords)
+            .setHTML(html)
+            .addTo(instance);
+          return;
+        }
+
+        if (hoverPopupRef.current) {
+          hoverPopupRef.current.remove();
+          hoverPopupRef.current = null;
+        }
+        if (popupRef.current) popupRef.current.remove();
+        const popup = new mapboxgl.Popup({ offset: 18, closeButton: true, maxWidth: '300px' })
+          .setLngLat(coords)
+          .setHTML(html)
+          .addTo(instance);
+        popupRef.current = popup;
+
+        const el = popup.getElement();
+        el?.querySelectorAll('[data-listing-nav]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            navigateRef.current(btn.getAttribute('data-listing-nav'));
+          });
+        });
+        const zoomBtn = el?.querySelector('[data-cluster-zoom]');
+        if (zoomBtn) {
+          zoomBtn.addEventListener('click', () => {
+            source.getClusterExpansionZoom(clusterId, (zErr, zoom) => {
+              if (zErr) return;
+              popup.remove();
+              instance.easeTo({ center: coords, zoom: Math.min((zoom || 10) + 0.5, 16) });
+            });
+          });
+        }
+      });
+    };
+
+    // Cluster click & hover (supports clicking both circle & number text)
+    ['urbansetu-clusters', 'urbansetu-cluster-count'].forEach((layerId) => {
+      instance.on('click', layerId, (e) => {
+        if (modeRef.current.drawMode || modeRef.current.pickingRadiusCenter) return;
+        const features = instance.queryRenderedFeatures(e.point, { layers: ['urbansetu-clusters'] });
+        if (features.length) showClusterPopup(features[0], true);
+      });
+
+      instance.on('mouseenter', layerId, (e) => {
+        instance.getCanvas().style.cursor = 'pointer';
+        if (modeRef.current.drawMode || modeRef.current.pickingRadiusCenter) return;
+        const features = instance.queryRenderedFeatures(e.point, { layers: ['urbansetu-clusters'] });
+        if (features.length) showClusterPopup(features[0], false);
+      });
+
+      instance.on('mouseleave', layerId, () => {
+        instance.getCanvas().style.cursor = modeRef.current.drawMode || modeRef.current.pickingRadiusCenter ? 'crosshair' : '';
+        if (hoverPopupRef.current) {
+          hoverPopupRef.current.remove();
+          hoverPopupRef.current = null;
+        }
+      });
     });
 
-    instance.on('mouseenter', 'urbansetu-clusters', () => {
-      instance.getCanvas().style.cursor = 'pointer';
-    });
-    instance.on('mouseleave', 'urbansetu-clusters', () => {
-      instance.getCanvas().style.cursor = modeRef.current.drawMode || modeRef.current.pickingRadiusCenter ? 'crosshair' : '';
-    });
+    // Unclustered property pin & label click + hover
+    ['urbansetu-unclustered-pin', 'urbansetu-unclustered-label'].forEach((layerId) => {
+      instance.on('click', layerId, (e) => {
+        if (modeRef.current.drawMode || modeRef.current.pickingRadiusCenter) return;
+        const features = instance.queryRenderedFeatures(e.point, { layers: ['urbansetu-unclustered-pin', 'urbansetu-unclustered-label'] });
+        if (features.length) showPropertyPopup(features[0], true);
+      });
 
-    instance.on('mouseenter', 'urbansetu-unclustered-pin', (e) => {
-      instance.getCanvas().style.cursor = 'pointer';
-      const id = e.features?.[0]?.properties?.id;
-      if (id) onHoverListing(id);
-    });
-    instance.on('mouseleave', 'urbansetu-unclustered-pin', () => {
-      instance.getCanvas().style.cursor = modeRef.current.drawMode || modeRef.current.pickingRadiusCenter ? 'crosshair' : '';
-      onHoverListing(null);
+      instance.on('mouseenter', layerId, (e) => {
+        instance.getCanvas().style.cursor = 'pointer';
+        const features = instance.queryRenderedFeatures(e.point, { layers: ['urbansetu-unclustered-pin', 'urbansetu-unclustered-label'] });
+        const feat = features[0];
+        const id = feat?.properties?.id;
+        if (id) onHoverListing(id);
+        if (feat && !modeRef.current.drawMode && !modeRef.current.pickingRadiusCenter) {
+          showPropertyPopup(feat, false);
+        }
+      });
+
+      instance.on('mouseleave', layerId, () => {
+        instance.getCanvas().style.cursor = modeRef.current.drawMode || modeRef.current.pickingRadiusCenter ? 'crosshair' : '';
+        onHoverListing(null);
+        if (hoverPopupRef.current) {
+          hoverPopupRef.current.remove();
+          hoverPopupRef.current = null;
+        }
+      });
     });
 
     // Map click handler for Radius Center selection & Draw Polygon vertices
@@ -511,6 +660,7 @@ export default function PropertySearchMap({
 
     return () => {
       resizeObserver.disconnect();
+      if (hoverPopupRef.current) hoverPopupRef.current.remove();
       if (popupRef.current) popupRef.current.remove();
       instance.remove();
       mapRef.current = null;
@@ -887,8 +1037,13 @@ export default function PropertySearchMap({
         ) : (
           <>
             <span>{resolvedCount} pinned</span>
-            <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block" /> Sale</span>
-            <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-purple-600 inline-block" /> Rent</span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
+              <span className="w-2 h-2 rounded-full bg-blue-500 inline-block" />
+              <span className="w-2 h-2 rounded-full bg-rose-500 inline-block" />
+              <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />
+              <span>Color-coded pins</span>
+            </span>
             {!isAuthenticated && (
               <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
                 <Lock className="w-3 h-3" /> Approx. region

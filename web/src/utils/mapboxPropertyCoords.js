@@ -1,3 +1,52 @@
+// Distinct high-contrast color palettes for property search pins and route stops
+export const PROPERTY_PIN_PALETTE = [
+  '#10b981', // Emerald
+  '#3b82f6', // Blue
+  '#f43f5e', // Rose
+  '#8b5cf6', // Violet
+  '#f97316', // Orange
+  '#06b6d4', // Cyan
+  '#ec4899', // Pink
+  '#eab308', // Amber/Gold
+  '#14b8a6', // Teal
+  '#6366f1', // Indigo
+  '#84cc16', // Lime
+  '#e11d48', // Crimson
+  '#0ea5e9', // Sky
+  '#a855f7', // Purple
+  '#ef4444', // Red
+  '#22c55e'  // Green
+];
+
+export const getPropertyPinColor = (seed = '', index = 0) => {
+  if (Number.isInteger(index) && index >= 0) {
+    // Mix index & id hash so neighboring list items also get visually distinct hues
+    let h = index * 7;
+    const str = String(seed || '');
+    for (let i = 0; i < str.length; i++) {
+      h = (h * 31 + str.charCodeAt(i)) & 0x7fffffff;
+    }
+    return PROPERTY_PIN_PALETTE[Math.abs(h + index) % PROPERTY_PIN_PALETTE.length];
+  }
+  return PROPERTY_PIN_PALETTE[0];
+};
+
+export const STOP_PIN_PALETTE = [
+  '#10b981', // Stop 1: Emerald Green
+  '#ef4444', // Stop 2: Crimson Red
+  '#3b82f6', // Stop 3: Royal Blue
+  '#f59e0b', // Stop 4: Amber Gold
+  '#8b5cf6', // Stop 5: Violet
+  '#06b6d4', // Stop 6: Cyan
+  '#f97316', // Stop 7: Vibrant Orange
+  '#ec4899', // Stop 8: Hot Pink
+  '#14b8a6', // Stop 9: Teal
+  '#6366f1'  // Stop 10: Indigo
+];
+
+export const getStopPinColor = (index = 0) =>
+  STOP_PIN_PALETTE[((index % STOP_PIN_PALETTE.length) + STOP_PIN_PALETTE.length) % STOP_PIN_PALETTE.length];
+
 // Shared Mapbox geocoding, coordinate extraction, price formatting, and spatial geometry helpers
 
 const geoCache = new Map();
