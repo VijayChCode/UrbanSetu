@@ -13,7 +13,8 @@ import FormField from "../components/ui/FormField";
 import SelectField from "../components/ui/SelectField";
 import ListingSkeletonGrid from "../components/skeletons/ListingSkeletonGrid";
 import FilterChips from "../components/search/FilterChips";
-import { Search as SearchIcon, IndianRupee, Filter, MapPin, Home, DollarSign, GripVertical, ChevronDown, RefreshCw, Sparkles } from "lucide-react";
+import { Search as SearchIcon, IndianRupee, Filter, MapPin, Home, DollarSign, GripVertical, ChevronDown, RefreshCw, Sparkles, Bookmark, Bell, X } from "lucide-react";
+import { toast } from "react-toastify";
 import { motion, AnimatePresence } from "framer-motion";
 
 
@@ -57,6 +58,10 @@ export default function Search() {
     const [isDark, setIsDark] = useState(document.documentElement.classList.contains('dark'));
     const [nearYouCities, setNearYouCities] = useState([]);
     const [detectedCity, setDetectedCity] = useState(null);
+    const [showSaveSearchModal, setShowSaveSearchModal] = useState(false);
+    const [saveSearchName, setSaveSearchName] = useState('');
+    const [saveSearchFrequency, setSaveSearchFrequency] = useState('daily');
+    const [isSavingSearch, setIsSavingSearch] = useState(false);
 
     useEffect(() => {
         const observer = new MutationObserver(() => {
@@ -875,6 +880,83 @@ export default function Search() {
         setFormData((prev) => ({ ...prev, state: loc.state || '', city: loc.city || '' }));
     };
 
+    const hasSaveableFilters = Boolean(
+        formData.searchTerm?.trim() ||
+        formData.city ||
+        formData.state ||
+        (formData.type && formData.type !== 'all') ||
+        formData.minPrice ||
+        formData.maxPrice ||
+        formData.bedrooms ||
+        formData.bathrooms ||
+        formData.parking ||
+        formData.furnished ||
+        formData.offer
+    );
+
+    const openSaveSearchDialog = () => {
+        if (!currentUser) {
+            toast.info('Please sign in to save searches and receive alerts');
+            navigate('/sign-in?redirect=/user/search');
+            return;
+        }
+        if (!hasSaveableFilters) {
+            toast.info('Apply at least one filter or search term first to save this search.');
+            return;
+        }
+        const autoParts = [];
+        if (formData.bedrooms) autoParts.push(`${formData.bedrooms} BHK`);
+        if (formData.type && formData.type !== 'all') autoParts.push(formData.type === 'rent' ? 'Rentals' : 'Homes for Sale');
+        else autoParts.push('Properties');
+        if (formData.city || formData.state) autoParts.push(`in ${formData.city || formData.state}`);
+        else if (formData.searchTerm) autoParts.push(`for "${formData.searchTerm.trim().slice(0, 24)}"`);
+        setSaveSearchName(autoParts.join(' '));
+        setSaveSearchFrequency('daily');
+        setShowSaveSearchModal(true);
+    };
+
+    const handleConfirmSaveSearch = async (e) => {
+        e.preventDefault();
+        if (!currentUser) return;
+        setIsSavingSearch(true);
+        try {
+            const res = await authenticatedFetch(`${API_BASE_URL}/api/saved-searches`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    name: saveSearchName.trim() || undefined,
+                    frequency: saveSearchFrequency,
+                    isActive: true,
+                    criteria: {
+                        searchTerm: formData.searchTerm,
+                        city: formData.city,
+                        state: formData.state,
+                        location: formData.city || formData.state || '',
+                        type: formData.type,
+                        minPrice: formData.minPrice || undefined,
+                        maxPrice: formData.maxPrice || undefined,
+                        bedrooms: formData.bedrooms || undefined,
+                        bathrooms: formData.bathrooms || undefined,
+                        parking: formData.parking,
+                        furnished: formData.furnished,
+                        offer: formData.offer
+                    }
+                })
+            });
+            const data = await res.json();
+            if (res.ok && data.success) {
+                setShowSaveSearchModal(false);
+                toast.success('Search saved! You will receive email alerts for new matches.');
+            } else {
+                toast.error(data.message || 'Failed to save search');
+            }
+        } catch {
+            toast.error('Failed to save search');
+        } finally {
+            setIsSavingSearch(false);
+        }
+    };
+
 
 
     return (
@@ -1168,10 +1250,18 @@ export default function Search() {
                             ))}
                         </div>
 
-                        <div className="col-span-1 md:col-span-2 lg:col-span-4 flex justify-end">
+                        <div className="col-span-1 md:col-span-2 lg:col-span-4 flex flex-wrap justify-between items-center gap-3">
+                            <button
+                                type="button"
+                                onClick={openSaveSearchDialog}
+                                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl font-bold text-sm border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-all"
+                            >
+                                <Bookmark className="w-4 h-4" />
+                                Save Search &amp; Alerts
+                            </button>
                             <button
                                 type="submit"
-                                className="bg-blue-600 hover:bg-blue-700 text-white px-8 py-3 rounded-xl font-bold text-lg shadow-md hover:shadow-lg transition-all duration-300 flex items-center gap-2"
+                                className="bg-blue-600 hover:bg-blue-700 text-white px-8 py-3 rounded-xl font-bold text-lg shadow-md hover:shadow-lg transition-all duration-300 flex items-center gap-2 ml-auto"
                             >
                                 <RefreshCw className="w-5 h-5" />
                                 Update Results
@@ -1245,13 +1335,35 @@ export default function Search() {
 
                 {/* Listing Results */}
                 <div className="flex flex-col gap-6">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                         <h2 className="text-2xl font-bold text-gray-800 dark:text-white flex items-center gap-2">
                             Search Results
                             <span className="text-sm font-normal text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 px-3 py-1 rounded-full border border-gray-200 dark:border-gray-700">
                                 {listings.length} properties
                             </span>
                         </h2>
+                        <div className="flex items-center gap-2">
+                            {hasSaveableFilters && (
+                                <button
+                                    type="button"
+                                    onClick={openSaveSearchDialog}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors"
+                                >
+                                    <Bell className="w-3.5 h-3.5" />
+                                    Save Search
+                                </button>
+                            )}
+                            {currentUser && (
+                                <button
+                                    type="button"
+                                    onClick={() => navigate('/user/saved-searches')}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                                >
+                                    <Bookmark className="w-3.5 h-3.5 text-indigo-500" />
+                                    Manage Saved
+                                </button>
+                            )}
+                        </div>
                     </div>
 
                     {error && (
@@ -1437,6 +1549,97 @@ export default function Search() {
                 }
             </AnimatePresence>
 
+
+            {/* Save Search Modal */}
+            <AnimatePresence>
+                {showSaveSearchModal && (
+                    <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+                        onClick={() => !isSavingSearch && setShowSaveSearchModal(false)}
+                    >
+                        <motion.div
+                            initial={{ scale: 0.95, opacity: 0 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            exit={{ scale: 0.95, opacity: 0 }}
+                            onClick={(e) => e.stopPropagation()}
+                            className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl border border-gray-100 dark:border-gray-800 w-full max-w-md p-6"
+                        >
+                            <div className="flex items-center justify-between mb-4">
+                                <div className="flex items-center gap-2.5">
+                                    <div className="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                                        <Bookmark className="w-5 h-5" />
+                                    </div>
+                                    <div>
+                                        <h3 className="text-lg font-bold text-gray-900 dark:text-white">Save This Search</h3>
+                                        <p className="text-xs text-gray-500 dark:text-gray-400">Get notified when matching homes are listed</p>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    disabled={isSavingSearch}
+                                    onClick={() => setShowSaveSearchModal(false)}
+                                    className="p-1.5 rounded-full text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800"
+                                >
+                                    <X className="w-4 h-4" />
+                                </button>
+                            </div>
+
+                            <form onSubmit={handleConfirmSaveSearch} className="space-y-4">
+                                <div>
+                                    <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">
+                                        Search Name
+                                    </label>
+                                    <input
+                                        type="text"
+                                        maxLength={80}
+                                        value={saveSearchName}
+                                        onChange={(e) => setSaveSearchName(e.target.value)}
+                                        placeholder="e.g., 3 BHK Rentals in Bengaluru"
+                                        className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-sm text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                                        required
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">
+                                        Email Alert Frequency
+                                    </label>
+                                    <select
+                                        value={saveSearchFrequency}
+                                        onChange={(e) => setSaveSearchFrequency(e.target.value)}
+                                        className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-sm text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                                    >
+                                        <option value="daily">Daily Digest</option>
+                                        <option value="weekly">Weekly Summary</option>
+                                        <option value="instant">Instant Alerts</option>
+                                    </select>
+                                </div>
+
+                                <div className="flex gap-2.5 pt-2">
+                                    <button
+                                        type="button"
+                                        disabled={isSavingSearch}
+                                        onClick={() => setShowSaveSearchModal(false)}
+                                        className="flex-1 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-sm font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
+                                    >
+                                        Cancel
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        disabled={isSavingSearch}
+                                        className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold shadow-md disabled:opacity-60"
+                                    >
+                                        {isSavingSearch ? 'Saving...' : 'Save & Enable Alerts'}
+                                    </button>
+                                </div>
+                            </form>
+                        </motion.div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
 
             <GeminiAIWrapper />
             <ContactSupportWrapper />

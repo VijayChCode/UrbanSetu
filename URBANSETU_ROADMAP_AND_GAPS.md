@@ -1,0 +1,69 @@
+# UrbanSetu — Feature Inventory, Gap Analysis & Implementation Roadmap
+
+**Generated:** December 24, 2026  
+**Scope:** Backend (`api/`), Web Frontend (`web/`), and Expo Mobile App (`mobile/`)
+
+---
+
+## 1. Current Feature Inventory (Implemented)
+
+### A. Property Marketplace, Discovery & AI
+- **Core Listings & Lifecycle:** Buy/rent property CRUD, availability locks (`booking_pending`, `awaiting_payment`, `contract_in_progress`, `active_rental`, `sale_in_progress`, `admin_hold`, `sold`), soft-delete & restoration (`MyDeletedListings`, `AdminDeletedListings`, `RestoreProperty`), and ownership audit trails (`AdminOwnershipLogs`, `PropertyOwnershipLogs`).
+- **Immersive Media:** Multi-image galleries, direct Cloudinary video uploads, 360° virtual tours (`VirtualTourViewer` via `react-photo-sphere-viewer`), drone/VR URLs, short-link embeds (`/i/:token`, `/v/:token`), and watermarked/progress-tracked downloads.
+- **SetuAI Assistant:** Groq-powered assistant (`openai/gpt-oss-120b` + `qwen/qwen3.6-27b` vision), voice input/speech-to-text (`speechToText.route.js`), `@property` mentions, shareable chat snapshots (`SharedChatView.jsx`), guest-to-user chat import, and scheduled AI task reminders (`RemindersPage.jsx`).
+- **Sentinel Live & Smart Insights:** Vector semantic search (`vectorSearchService.js`), personalized Sentinel interaction sync (`sentinel.route.js`, `AdvancedAIRecommendations.jsx`), ESG scoring & analytics (`AdminESGAnalytics.jsx`), fraud detection (`fraudDetectionService.js`), and smart price/rent predictions (`EnhancedSmartPriceInsights.jsx`).
+- **Buyer/Renter Tools:** Property comparison (up to 4 properties), Mapbox multi-stop Route Planner (`RoutePlanner.jsx`), Investment/ROI/Mortgage calculators (`InvestmentTools.jsx`), Market Trends (`MarketTrends.jsx`), Watchlist (`Watchlist.jsx`), Wishlist (`WishList.jsx`), and Price Drop Alerts (`priceDropAlert.route.js`).
+
+### B. Rentals, Rent-Lock & FinTech
+- **Rent-Lock Contracts:** Rental agreements, AI legal clause drafting (`legalAssistant.controller.js`), digital signing, PDF downloads, and Move-In/Move-Out inspection checklists (`RentalContracts.jsx`, `AdminRentalContracts.jsx`).
+- **Payments, Wallet & Loans:** Razorpay & PayPal integration (`payment.route.js`), Rent Wallet (`RentWallet.jsx`), Monthly Rent (`PayMonthlyRent.jsx`), Refunds (`RefundManagement.jsx`), Rental Loans (`RentalLoans.jsx`, `AdminRentalLoans.jsx`), Rental Ratings (`RentalRatings.jsx`), and Dispute Resolution (`DisputeResolution.jsx`, `AdminDisputeResolution.jsx`).
+
+### C. Communication, Community & Engagement
+- **Appointments, Chat & Calling:** Property visit bookings (`MyAppointments.jsx`), real-time Socket.IO messaging (`preBookingChat.route.js`), and peer-to-peer WebRTC audio/video calls (`simple-peer` + TURN via `turn.route.js`, `CallRoom.jsx`, `CallHistory.jsx`).
+- **Community Hub:** Categorized forum (`Community.jsx`, `AdminCommunity.jsx`) with Markdown posts, image/video uploads, `@property` tagging, privacy-masked profiles (`Private` / `Friends Only`), nested comments/replies, moderation controls, and reporting.
+- **Engagement & Automation:** SetuCoins rewards & leaderboard (`Rewards.jsx`, `Leaderboard.jsx`), Year in Review (`YearInReview.jsx`), seasonal festival effects & schedulers (`api/schedulers/`), Help Center (`HelpCenter.jsx`), Blogs & Guides, and OTP-verified newsletter subscriptions.
+
+### D. Security, Governance & Admin Operations
+- **Trust & Identity:** OTP + password auth, OAuth, password/OTP lockout moderation (`AdminOtpModeration.jsx`), MetaMask Blockchain Trust Layer, Policy Consent Gate (`PolicyConsentGate.jsx`), Device/Session Management (`DeviceManagement.jsx`, `SessionAuditLogs.jsx`), and Security Intelligence (`SecurityIntelligence.jsx`).
+- **Operations & Monitoring:** Cloudinary pool management, S3/Cloudinary deployment portal, Client Error Monitoring, Sponsor/UTM Marketing Intelligence (`AdminSponsorIntelligence.jsx`), and On-Demand Services (`OnDemandServices.jsx`).
+
+---
+
+## 2. Identified Gaps & Lagging Areas
+
+| # | Area | Current State / Gap | Priority |
+|---|---|---|---|
+| 1 | **Saved Searches & Alert Management** | ✅ **Implemented:** Full CRUD routes (`/api/saved-searches`), `/user/saved-searches` & `/admin/saved-searches` UI (`SavedSearches.jsx`), "Save Search" flow in `Search.jsx`, live match previews, and frequency-aware email alerts (`engagementService.js`). | High (Quick Win — Completed) |
+| 2 | **Map-Based Property Search** | `mapbox-gl` is wired in `RoutePlanner.jsx`, but `Search.jsx` / `PublicSearch.jsx` have no split-screen map view, price pins, radius filter, or draw-to-search. | High |
+| 3 | **Live Nearby Places / Transit Scores** | `getNearbyPlaces()` in `Listing.jsx` uses a deterministic hash fallback when listing metadata lacks amenities instead of real POI/transit APIs. | Medium-High |
+| 4 | **Expo Mobile Screen Parity** | Out of 116 screen files in `mobile/app/`, 38 are migration placeholder stubs (e.g., `rental-loans.tsx`, `rental-contracts.tsx`), plus no admin mobile workflows. | High |
+| 5 | **Automated Testing & CI Safety** | No `Vitest` / `Jest` unit/integration tests or `Playwright` / `Cypress` E2E test suites configured in `package.json` or `web/package.json`. | High |
+| 6 | **PWA Service Worker & Web Push** | `manifest.json` and Expo/FCM mobile push exist, but web lacks a Service Worker (`sw.js`), offline fallback, and browser Web Push subscriptions. | Medium |
+| 7 | **Real Banking / KYC / e-Sign Rails** | Rent Auto-Debit, Rental Loans, Aadhaar/PAN verification, and RERA checks are DB-modeled without live UPI AutoPay mandates, Aadhaar e-Sign, or RERA registry verification. | Medium |
+| 8 | **Monetization & Promoted Listings** | UTM attribution exists (`AdminSponsorIntelligence`), but there are no Featured/Boosted listing packages or paid Agent subscription tiers. | Medium |
+| 9 | **In-Memory Reset Token Store (`auth.controller.js`)** | One legacy token-reset path still uses an in-memory `Map` with `// TODO: Send reset email with token`. | Low-Medium |
+| 10 | **2D Floor Plans & Persistent Compare** | Listings support 360° tours but lack dedicated structured `floorPlans[]`; comparison selections are not persisted across routes with Mortgage/Rent-vs-Buy toggles. | Low-Medium |
+
+---
+
+## 3. Prioritized Implementation Roadmap
+
+### Phase 1 — Quick Wins (Complete Wired Skeletons & Search Experience)
+1. **Saved Searches & Automated Alerts End-to-End** — *Status: **Implemented***
+   - Backend: `api/routes/savedSearch.route.js` & `api/controllers/savedSearch.controller.js` (`GET/POST/PATCH/DELETE`, live match preview, updated `SavedSearch` schema & `engagementService.js` matching).
+   - Frontend: `/user/saved-searches` (`SavedSearches.jsx` + `SavedSearchesSkeleton.jsx`), "Save Search" modal & button in `Search.jsx`, navigation link in `Header.jsx`.
+2. **Interactive Map View on `Search.jsx` & `PublicSearch.jsx`**
+   - Split-screen Mapbox map + clustered price pins, map-bounds filtering, and commute-time overlay.
+3. **Live Nearby POIs & Transit Score (`Listing.jsx`)**
+   - Replace hash-based fallback with cached Mapbox/OpenStreetMap POI lookups.
+4. **Persistent Compare Tray & PDF Export**
+   - Store compared listing IDs in `localStorage`/Redux and add a dedicated `/compare` or enhanced Compare drawer with Rent-vs-Buy math.
+
+### Phase 2 — Core FinTech, Monetization & Omnichannel Engagement
+5. **Promoted / Featured Listings & Agent Tiers** (checkout via Razorpay/PayPal + `AdminSponsorIntelligence` ROI tracking).
+6. **PWA Service Worker & Browser Web Push** (`sw.js`, VAPID Web Push subscription in `Settings.jsx`).
+7. **Calendar Integration (`.ics` + Google Calendar) & Real AutoPay / e-Sign Webhooks**.
+
+### Phase 3 — Mobile Parity & Engineering Quality
+8. **Convert Top 10 Mobile Stub Screens** (`rental-contracts`, `rental-loans`, `rent-wallet`, `dispute-resolution`, `watchlist`, `route-planner`, etc.).
+9. **Automated Test Suite** (`Vitest` + Supertest for `api/`, `Playwright` smoke suite for `web/`).

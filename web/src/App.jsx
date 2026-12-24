@@ -91,6 +91,7 @@ const EditListing = lazy(() => import('./pages/EditListing'));
 const Listing = lazy(() => import("./pages/Listing"));
 const WishList = lazy(() => import("./pages/WishList"));
 const Watchlist = lazy(() => import("./pages/Watchlist"));
+const SavedSearches = lazy(() => import("./pages/SavedSearches"));
 const Appointment = lazy(() => import("./components/Appointment"));
 const AdminAppointments = lazy(() => import("./pages/AdminAppointments"));
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
@@ -351,7 +352,7 @@ function normalizeRoute(path, role) {
     "year", "profile", "settings", "investment-tools", "create-listing", "update-listing",
     "change-password", "view-chat", "reviews", "disputes",
     "property-verification", "rental-ratings", "rental-contracts", "rental-loans",
-    "services", "route-planner", "device-management", "reminders"
+    "services", "route-planner", "device-management", "reminders", "saved-searches"
   ];
 
   // Helper to extract base and subpath
@@ -1430,6 +1431,7 @@ function AppRoutes({ bootstrapped, upcomingConfig }) {
             <Route path="/help-center/article/:slug" element={<ArticleViewRedirect />} />
             <Route path="/error-codes" element={currentUser ? <Navigate to={(currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? "/admin/error-codes" : "/user/error-codes"} /> : <ErrorCodes />} />
             <Route path="/reminders" element={currentUser ? <Navigate to={(currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? "/admin/reminders" : "/user/reminders"} /> : <Navigate to="/sign-in?redirect=/reminders" />} />
+            <Route path="/saved-searches" element={currentUser ? <Navigate to={(currentUser.role === 'admin' || currentUser.role === 'rootadmin') ? "/admin/saved-searches" : "/user/saved-searches"} /> : <Navigate to="/sign-in?redirect=/saved-searches" />} />
             <Route path="/" element={<PublicHome bootstrap ped={bootstrapped} sessionChecked={sessionChecked} />} />
             <Route path="/home" element={<PublicHome bootstrapped={bootstrapped} sessionChecked={sessionChecked} />} />
             <Route path="/about" element={currentUser ? <Navigate to="/user/about" /> : <PublicAbout bootstrapped={bootstrapped} sessionChecked={sessionChecked} />} />
@@ -1500,6 +1502,7 @@ function AppRoutes({ bootstrapped, upcomingConfig }) {
               <Route path="/user/rental-loans" element={<RentalLoans />} />
               <Route path="/user/wishlist" element={<WishList />} />
               <Route path="/user/watchlist" element={<Watchlist />} />
+              <Route path="/user/saved-searches" element={<SavedSearches />} />
               <Route path="/user/appointment" element={<Appointment />} />
               <Route path="/user/my-appointments" element={<MyAppointments />} />
               <Route path="/user/my-appointments/chat/:chatId" element={<MyAppointments />} />
@@ -1621,6 +1624,7 @@ function AppRoutes({ bootstrapped, upcomingConfig }) {
               <Route path="/admin/year/:year/:token" element={<YearInReview isAdmin={true} />} />
               <Route path="/admin/settings" element={<Settings />} />
               <Route path="/admin/reminders" element={<RemindersPage />} />
+              <Route path="/admin/saved-searches" element={<SavedSearches />} />
               <Route path="/admin/view/:documentId" element={<ViewDocument />} />
               <Route path="/admin/view/preview" element={<ViewDocument />} />
               <Route path="/admin/view-chat/preview" element={<ViewChatDocument />} />

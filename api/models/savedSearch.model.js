@@ -12,11 +12,18 @@ const savedSearchSchema = new mongoose.Schema({
         default: 'My Search'
     },
     criteria: {
-        location: { type: String, required: true }, // e.g., "Mumbai", "Andheri"
-        type: { type: String, enum: ['sale', 'rent'] }, // Matches Listing.type ('sale' or 'rent')
+        searchTerm: { type: String, trim: true, default: '' },
+        location: { type: String, trim: true, default: '' }, // e.g., "Mumbai", "Andheri"
+        city: { type: String, trim: true, default: '' },
+        state: { type: String, trim: true, default: '' },
+        type: { type: String, enum: ['all', 'sale', 'rent'], default: 'all' },
         minPrice: Number,
         maxPrice: Number,
         bedrooms: Number,
+        bathrooms: Number,
+        parking: { type: Boolean, default: false },
+        furnished: { type: Boolean, default: false },
+        offer: { type: Boolean, default: false },
         propertyType: String // Apartment, Villa, etc.
     },
     frequency: {
@@ -27,6 +34,10 @@ const savedSearchSchema = new mongoose.Schema({
     lastAlertSentAt: {
         type: Date,
         default: null
+    },
+    lastMatchCount: {
+        type: Number,
+        default: 0
     },
     isActive: {
         type: Boolean,

@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
-import { FaSearch, FaHome, FaInfoCircle, FaCompass, FaPlus, FaFileContract, FaEye, FaMapSigns, FaList, FaHeart, FaMoneyCheckAlt, FaCalendarAlt, FaSignOutAlt, FaStar, FaBars, FaTimes, FaTrash, FaTools, FaRoute, FaDownload, FaMobile, FaBookOpen, FaQuestionCircle, FaUsers, FaCrown, FaClock } from "react-icons/fa";
+import { FaSearch, FaHome, FaInfoCircle, FaCompass, FaPlus, FaFileContract, FaEye, FaMapSigns, FaList, FaHeart, FaMoneyCheckAlt, FaCalendarAlt, FaSignOutAlt, FaStar, FaBars, FaTimes, FaTrash, FaTools, FaRoute, FaDownload, FaMobile, FaBookOpen, FaQuestionCircle, FaUsers, FaCrown, FaClock, FaBookmark } from "react-icons/fa";
 import UserAvatar from "./UserAvatar";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useSelector, useDispatch } from "react-redux";
@@ -116,6 +116,7 @@ const USER_HEADER_OPTIONS = [
   { path: '/user/my-listings', icon: FaList, label: 'My Listings' },
   { path: '/user/wishlist', icon: FaHeart, label: 'Wish List' },
   { path: '/user/watchlist', icon: FaEye, label: 'Watchlist' },
+  { path: '/user/saved-searches', icon: FaBookmark, label: 'Saved Searches' },
   { path: '/user/my-appointments', icon: FaCalendarAlt, label: 'My Appointments' },
   { path: '/user/route-planner', icon: FaRoute, label: 'Route Planner' },
   { path: '/user/reviews', icon: FaStar, label: 'Review' },
@@ -1119,6 +1120,19 @@ function UserNavLinks({ mobile = false, onNavigate, signout }) {
               <li>
                 <div
                   className="cursor-pointer transition-transform duration-300 hover:scale-110 p-3 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-all duration-300 flex items-center gap-3 text-gray-700 dark:text-gray-200 font-medium animate-mobile-item-in"
+                  onClick={() => {
+                    navigate('/user/saved-searches');
+                    if (onNavigate) onNavigate();
+                  }}
+                  title="Saved Searches"
+                >
+                  <FaBookmark className="text-lg text-blue-500" />
+                  <span>Saved Searches</span>
+                </div>
+              </li>
+              <li>
+                <div
+                  className="cursor-pointer transition-transform duration-300 hover:scale-110 p-3 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-all duration-300 flex items-center gap-3 text-gray-700 dark:text-gray-200 font-medium animate-mobile-item-in"
                   onClick={() => { navigate("/user/settings"); if (onNavigate) onNavigate(); }}
                   title="Settings"
                 >
@@ -1229,6 +1243,17 @@ function UserNavLinks({ mobile = false, onNavigate, signout }) {
                       >
                         <FaClock className="text-indigo-500 w-4 h-4 group-hover:scale-110 transition-transform" />
                         <span>My Reminders</span>
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          setDropdownOpen(false);
+                          navigate('/user/saved-searches');
+                        }}
+                        className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-left text-sm hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors duration-200 font-medium group text-gray-700 dark:text-gray-300 border border-transparent hover:border-gray-200/50 dark:hover:border-gray-700/50"
+                      >
+                        <FaBookmark className="text-blue-500 w-4 h-4 group-hover:scale-110 transition-transform" />
+                        <span>Saved Searches</span>
                       </button>
 
                       <button

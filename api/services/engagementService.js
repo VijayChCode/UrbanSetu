@@ -2,6 +2,7 @@ import Listing from '../models/listing.model.js';
 import RentLockContract from '../models/rentLockContract.model.js';
 import SavedSearch from '../models/savedSearch.model.js';
 import User from '../models/user.model.js';
+import { buildSavedSearchListingQuery } from '../controllers/savedSearch.controller.js';
 import {
     sendSearchAlertEmail,
     sendLeaseRenewalReminderEmail,
@@ -14,33 +15,26 @@ export const checkAndSendSearchAlerts = async () => {
     try {
         const activeSearches = await SavedSearch.find({ isActive: true });
         let emailsSent = 0;
+        const now = Date.now();
 
         for (const search of activeSearches) {
-            // Find properties created since last alert (or last 24h)
-            const lastCheck = search.lastAlertSentAt || new Date(Date.now() - 24 * 60 * 60 * 1000);
-
-            const query = {
-                createdAt: { $gt: lastCheck },
-                visibility: 'public',
-                isVerified: true,
-                availabilityStatus: 'available'
-            };
-
-            // Apply filters
-            if (search.criteria.location) {
-                query.$or = [
-                    { city: { $regex: search.criteria.location, $options: 'i' } },
-                    { locality: { $regex: search.criteria.location, $options: 'i' } }, // Assuming locality exists or matching address
-                    { address: { $regex: search.criteria.location, $options: 'i' } }
-                ];
+            const frequency = search.frequency || 'daily';
+            // Respect weekly alert cadence when last alert was sent within 7 days
+            if (frequency === 'weekly' && search.lastAlertSentAt) {
+                const elapsedMs = now - new Date(search.lastAlertSentAt).getTime();
+                if (elapsedMs < 7 * 24 * 60 * 60 * 1000) {
+                    continue;
+                }
             }
-            if (search.criteria.type) query.type = search.criteria.type;
-            if (search.criteria.minPrice || search.criteria.maxPrice) {
-                query.regularPrice = {};
-                if (search.criteria.minPrice) query.regularPrice.$gte = search.criteria.minPrice;
-                if (search.criteria.maxPrice) query.regularPrice.$lte = search.criteria.maxPrice;
-            }
-            if (search.criteria.bedrooms) query.bedrooms = { $gte: search.criteria.bedrooms };
+
+            // Find properties created since last alert (or last 24h / 7d)
+            const fallbackWindowMs = frequency === 'weekly' ? 7 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
+            const lastCheck = search.lastAlertSentAt || new Date(now - fallbackWindowMs);
+
+            const query = buildSavedSearchListingQuery(search.criteria || {}, {
+                since: lastCheck,
+                verifiedOnly: true
+            });
 
             const newProperties = await Listing.find(query).limit(5);
 
@@ -49,13 +43,15 @@ export const checkAndSendSearchAlerts = async () => {
                 if (user && user.email) {
                     // Format properties for email
                     const propData = newProperties.map(p => ({
+                        _id: p._id,
                         title: p.name,
                         location: `${p.city}, ${p.state}`,
                         price: p.offer ? p.discountPrice : p.regularPrice,
-                        image: p.imageUrls[0]
+                        type: p.type,
+                        image: p.imageUrls?.[0]
                     }));
 
-                    await sendSearchAlertEmail(user.email, user.username, search.criteria, propData);
+                    await sendSearchAlertEmail(user.email, user.username, search.criteria || {}, propData);
 
                     // Update last alert time
                     search.lastAlertSentAt = new Date();

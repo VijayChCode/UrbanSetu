@@ -70,6 +70,7 @@ import videoShareRouter from "./routes/videoShare.route.js";
 import imageShareRouter from "./routes/imageShare.route.js";
 import sentinelRouter from "./routes/sentinel.route.js";
 import cloudinaryAdminRouter from "./routes/cloudinaryAdmin.route.js";
+import savedSearchRouter from "./routes/savedSearch.route.js";
 import adminEmailRouter from "./routes/adminEmail.route.js";
 
 // Use S3 deployment route if AWS is configured, otherwise fallback to Cloudinary
@@ -688,6 +689,7 @@ app.use("/api/calculation-history", calculationHistoryRouter);
 app.use("/api/route-planner", routePlannerRouter);
 app.use("/api/properties", propertiesRouter);
 app.use("/api/search", searchRouter);
+app.use("/api/saved-searches", savedSearchRouter);
 app.use("/api/property-restoration", propertyRestorationRouter);
 app.use("/api/advanced-ai", advancedAIRecommendationRouter);
 app.use("/api/esg-analytics", esgAnalyticsRouter);
@@ -705,6 +707,7 @@ app.use("/api/year-in-review", yearInReviewRouter);
 app.use("/api/help-center", helpCenterRouter);
 app.use("/api/agent", agentRouter);
 app.use("/api/subscription", subscriptionRouter);
+app.use("/api/saved-searches", savedSearchRouter);
 app.use("/api/security-intelligence", securityIntelligenceRouter);
 app.use('/api/video', videoShareRouter);
 app.use('/api/image', imageShareRouter);
@@ -2694,6 +2697,7 @@ app.use("/api/esg-ai", esgAIRecommendationRouter);
 app.use("/api/route-planner", routePlannerRouter);
 app.use("/api/properties", propertiesRouter);
 app.use("/api/search", searchRouter);
+app.use("/api/saved-searches", savedSearchRouter);
 app.use("/api/property-restoration", propertyRestorationRouter);
 app.use("/api/deployment", deploymentRouter);
 app.use("/api/property-search", propertySearchRouter);
@@ -2710,6 +2714,7 @@ app.use("/api/updates", platformUpdateRouter);
 app.use("/api/help", helpCenterRouter); // Register Help Center routes
 app.use("/api/agent", agentRouter);
 app.use("/api/subscription", subscriptionRouter);
+app.use("/api/saved-searches", savedSearchRouter);
 console.log('All API routes registered successfully');
 
 // Catch-all route for 404s - must be after all other routes
