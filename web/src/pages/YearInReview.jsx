@@ -9,7 +9,7 @@ import {
     FaFire, FaStamp, FaHandshake, FaTimes, FaCloud,
     FaComments, FaTools, FaCalculator, FaPenNib, FaTruck,
     FaRobot, FaSearchPlus, FaBell, FaMapMarkerAlt, FaPhone,
-    FaVolumeUp, FaVolumeMute, FaRedo, FaGavel, FaBalanceScale, FaGlassCheers
+    FaVolumeUp, FaVolumeMute, FaRedo, FaGavel, FaDove, FaGlassCheers
 } from 'react-icons/fa';
 import { toast } from 'react-toastify';
 import SocialSharePanel from '../components/SocialSharePanel';
@@ -55,10 +55,66 @@ const NEW_YEAR_SPARKLES = [
     { left: '88%', top: '44%', size: 6, delay: 0.3, duration: 3.4, color: 'bg-amber-200' },
 ];
 
+// Single self-contained SVG so both the live slide and Canvas download/share capture render the dove + arrow identically
+const DisputeDoveIcon = ({ className = 'w-24 h-24 mb-6' }) => (
+    <svg
+        viewBox="0 0 512 512"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        className={className}
+        aria-hidden="true"
+    >
+        {/* Dove silhouette (matches FaDove) */}
+        <g transform="translate(26, 26) scale(0.9)">
+            <path
+                fill="#fbbf24"
+                d="M288 167.2v-28.1c-28.2-36.3-47.1-79.3-54.1-125.2-2.1-13.5-19-18.8-27.8-8.3-21.1 24.9-37.7 54.1-48.9 86.5 34.2 38.3 80 64.6 130.8 75.1zM400 64c-44.2 0-80 35.9-80 80.1v59.4C215.6 197.3 127 133 87 41.8c-5.5-12.5-23.2-13.2-29-.9C41.4 76 32 115.2 32 156.6c0 70.8 34.1 136.9 85.1 185.9 13.2 12.7 26.1 23.2 38.9 32.8l-143.9 36C1.4 414-3.4 426.4 2.6 435.7 20 462.6 63 508.2 155.8 512c8 .3 16-2.6 22.1-7.9l65.2-56.1H320c88.4 0 160-71.5 160-159.9V128l32-64H400zm0 96.1c-8.8 0-16-7.2-16-16s7.2-16 16-16 16 7.2 16 16-7.2 16-16 16z"
+            />
+        </g>
+        {/* Dark halo behind arrow shaft for crisp contrast over the bird */}
+        <line
+            x1="48"
+            y1="152"
+            x2="430"
+            y2="367"
+            stroke="#1a1305"
+            strokeWidth="44"
+            strokeLinecap="round"
+        />
+        {/* Arrow fletching (feathers) */}
+        <path
+            d="M18 168 L56 157 L45 119 M50 186 L88 175 L77 137"
+            stroke="#f87171"
+            strokeWidth="20"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+        />
+        {/* Arrow shaft */}
+        <line
+            x1="48"
+            y1="152"
+            x2="430"
+            y2="367"
+            stroke="#ef4444"
+            strokeWidth="24"
+            strokeLinecap="round"
+        />
+        {/* Arrowhead */}
+        <polygon
+            points="474,392 394,390 416,359 434,324"
+            fill="#ef4444"
+            stroke="#1a1305"
+            strokeWidth="8"
+            strokeLinejoin="round"
+        />
+    </svg>
+);
+
 const computeSlideContentHash = (slide, username = '', year = '') => {
     if (!slide) return '';
     // v3: deterministic high-DPI Canvas 2D renderer guarantees crisp text, gradients & icon
-    const raw = `v3|${year}|${username}|${slide.id || ''}|${slide.title || ''}|${slide.subtitle || ''}|${slide.content || ''}`;
+    const iconVer = slide.iconVersion ? `|${slide.iconVersion}` : '';
+    const raw = `v3|${year}|${username}|${slide.id || ''}${iconVer}|${slide.title || ''}|${slide.subtitle || ''}|${slide.content || ''}`;
     let hash = 2166136261;
     for (let i = 0; i < raw.length; i++) {
         hash ^= raw.charCodeAt(i);
@@ -634,7 +690,8 @@ const YearInReview = ({ isAdmin = false }) => {
                     title: "A Peaceful Year",
                     content: `Zero disputes raised by you or against you in ${year}. Smooth stays and trusted connections all year long!`,
                     subtitle: "Congratulations on a harmonious, hassle-free journey on UrbanSetu. 🕊️",
-                    icon: <FaHandshake className="text-8xl text-teal-400 mb-6" />,
+                    icon: <FaDove className="text-8xl text-teal-400 mb-6 drop-shadow-[0_0_24px_rgba(45,212,191,0.4)]" />,
+                    iconVersion: 'dove-peace-v1',
                     color: "from-teal-950 via-[#001a16] to-emerald-950",
                 };
             }
@@ -650,7 +707,8 @@ const YearInReview = ({ isAdmin = false }) => {
                 subtitle: active > 0
                     ? `${resolved} resolved • ${active} still in progress.`
                     : `All ${resolved} dispute${resolved === 1 ? '' : 's'} resolved cleanly!`,
-                icon: <FaBalanceScale className="text-8xl text-amber-400 mb-6" />,
+                icon: <DisputeDoveIcon className="w-24 h-24 mb-6 drop-shadow-[0_0_24px_rgba(248,113,113,0.35)]" />,
+                iconVersion: 'dove-arrow-v1',
                 color: "from-slate-900 via-[#1a1305] to-slate-900",
             };
         })(),
