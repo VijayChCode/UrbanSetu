@@ -86,6 +86,10 @@ export const generateReceiptPdf = (payment) => {
             } else if (payment.paymentType === 'agent_subscription') {
                 addRow('Purpose:', 'Agent Tier Subscription');
                 if (getMetaVal('durationDays')) addRow('Validity:', `${getMetaVal('durationDays')} days`);
+            } else if (payment.paymentType === 'service_booking') {
+                addRow('Purpose:', 'Home Service Booking');
+            } else if (payment.paymentType === 'movers_booking') {
+                addRow('Purpose:', 'Packers & Movers Booking');
             }
 
             // Rent/EMI Period

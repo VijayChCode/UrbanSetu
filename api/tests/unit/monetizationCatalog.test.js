@@ -8,13 +8,21 @@ import {
 } from '../../services/monetizationCatalog.js';
 
 describe('monetizationCatalog pricing & tiers', () => {
-  it('resolves valid promotion plans and agent tiers with expected weights', () => {
+  it('resolves nominal promotion plans and agent tiers with expected weights', () => {
+    const spotlight = getPromotionPlanById('spotlight_7');
+    const featured = getPromotionPlanById('featured_15');
     const premier = getPromotionPlanById('homepage_30');
+    expect(spotlight.priceInr).toBe(49);
+    expect(featured.priceInr).toBe(99);
+    expect(premier.priceInr).toBe(199);
     expect(premier).toBeTruthy();
-    expect(premier.boostWeight).toBeGreaterThan(getPromotionPlanById('spotlight_7').boostWeight);
+    expect(premier.boostWeight).toBeGreaterThan(spotlight.boostWeight);
 
+    const pro = getAgentTierById('pro');
     const elite = getAgentTierById('elite');
-    expect(elite.priorityWeight).toBeGreaterThan(getAgentTierById('pro').priorityWeight);
+    expect(pro.monthlyPriceInr).toBe(149);
+    expect(elite.monthlyPriceInr).toBe(299);
+    expect(elite.priorityWeight).toBeGreaterThan(pro.priorityWeight);
     expect(getAgentTierById('unknown').id).toBe('free');
     expect(PROMOTION_PLANS).toHaveLength(3);
     expect(AGENT_TIERS).toHaveLength(3);

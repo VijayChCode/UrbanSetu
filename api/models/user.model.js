@@ -451,6 +451,48 @@ const userSchema = new mongoose.Schema({
     default: null
   },
 
+  // Portfolio-wide Property Promotion Subscription
+  promotionPlan: {
+    isActive: {
+      type: Boolean,
+      default: false
+    },
+    planId: {
+      type: String,
+      default: null
+    },
+    planName: {
+      type: String,
+      default: null
+    },
+    tier: {
+      type: String,
+      enum: ['none', 'spotlight', 'featured', 'premier'],
+      default: 'none'
+    },
+    badgeLabel: {
+      type: String,
+      default: null
+    },
+    boostWeight: {
+      type: Number,
+      default: 0
+    },
+    startedAt: {
+      type: Date,
+      default: null
+    },
+    expiresAt: {
+      type: Date,
+      default: null
+    },
+    activeOrderId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'PromotionOrder',
+      default: null
+    }
+  },
+
   // Blockchain Integration
   blockchain: {
     walletAddress: {

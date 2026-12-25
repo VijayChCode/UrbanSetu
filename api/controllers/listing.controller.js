@@ -17,6 +17,10 @@ import PropertyVerification from "../models/propertyVerification.model.js";
 import { vectorSearchListings, generateEmbedding, createListingDescription } from "../services/vectorSearchService.js";
 import SentinelSecurityService from "../services/SentinelSecurityService.js";
 import { triggerInstantSearchAlertsForListing } from "../services/engagementService.js";
+import {
+  ensurePortfolioPromotionSynced,
+  applyActivePortfolioPromotionToListing,
+} from "./monetization.controller.js";
 
 
 export const createListing = async (req, res, next) => {
@@ -168,6 +172,8 @@ export const getUserListings = async (req, res, next) => {
       // Also match string representation for any legacy data
       const userId = req.user._id;
       const userIdStr = req.user._id.toString();
+
+      await ensurePortfolioPromotionSynced(userId);
 
       listings = await Listing.find({
         $or: [
@@ -1612,6 +1618,7 @@ export const rootAdminBypassVerification = async (req, res, next) => {
     listing.availabilityStatus = 'available';
 
     await listing.save();
+    await applyActivePortfolioPromotionToListing(listing);
 
     triggerInstantSearchAlertsForListing(listing, {
       app: req.app,

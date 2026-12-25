@@ -36,7 +36,7 @@ const paymentSchema = new mongoose.Schema({
   },
   paymentType: {
     type: String,
-    enum: ['advance', 'monthly_rent', 'security_deposit', 'booking_fee', 'emi', 'split_payment', 'refund', 'listing_boost', 'agent_subscription'],
+    enum: ['advance', 'monthly_rent', 'security_deposit', 'booking_fee', 'emi', 'split_payment', 'refund', 'listing_boost', 'agent_subscription', 'service_booking', 'movers_booking'],
     required: true
   },
 

@@ -22,6 +22,7 @@ import {
 import realTimeDataService from "../services/realTimeDataService.js";
 import { sendRentalNotification } from "../utils/rentalNotificationService.js";
 import { triggerInstantSearchAlertsForListing } from "../services/engagementService.js";
+import { applyActivePortfolioPromotionToListing } from "./monetization.controller.js";
 import {
   sendContractSignedEmail,
   sendDisputeRaisedEmail,
@@ -2774,6 +2775,7 @@ export const approveVerification = async (req, res, next) => {
           listing.verificationId = verification._id;
           listing.visibility = 'public'; // Make listing public/published
           await listing.save();
+          await applyActivePortfolioPromotionToListing(listing);
           triggerInstantSearchAlertsForListing(listing, {
             app: req.app,
             reason: 'verification_approved'

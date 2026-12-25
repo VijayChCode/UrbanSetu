@@ -709,8 +709,10 @@ const PaymentDashboard = () => {
                     <option value="security_deposit">Security Deposit</option>
                     <option value="booking_fee">Booking Fee</option>
                     <option value="emi">Loan EMI</option>
-                    <option value="listing_boost">Listing Boost</option>
+                    <option value="listing_boost">Portfolio / Listing Boost</option>
                     <option value="agent_subscription">Agent Subscription</option>
+                    <option value="service_booking">Home Service Booking</option>
+                    <option value="movers_booking">Packers &amp; Movers</option>
                   </select>
                 </div>
               </div>
@@ -742,14 +744,17 @@ const PaymentDashboard = () => {
                                     p.paymentType === 'security_deposit' ? 'bg-yellow-100 dark:bg-yellow-900/40 text-yellow-700 dark:text-yellow-300' :
                                       p.paymentType === 'listing_boost' ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300' :
                                         p.paymentType === 'agent_subscription' ? 'bg-indigo-100 dark:bg-indigo-900/40 text-indigo-800 dark:text-indigo-300' :
-                                          'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
+                                          p.paymentType === 'service_booking' || p.paymentType === 'movers_booking' ? 'bg-teal-100 dark:bg-teal-900/40 text-teal-800 dark:text-teal-300' :
+                                            'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
                                   }`}>
                                   {p.paymentType === 'monthly_rent' ? 'Rent' :
                                     p.paymentType === 'advance' ? 'Advance' :
                                       p.paymentType === 'security_deposit' ? 'Security Deposit' :
-                                        p.paymentType === 'listing_boost' ? 'Listing Boost' :
+                                        p.paymentType === 'listing_boost' ? 'Portfolio Boost' :
                                           p.paymentType === 'agent_subscription' ? 'Agent Tier' :
-                                            p.paymentType?.replace('_', ' ')}
+                                            p.paymentType === 'service_booking' ? 'Service Booking' :
+                                              p.paymentType === 'movers_booking' ? 'Movers Booking' :
+                                                p.paymentType?.replace('_', ' ')}
                                 </span>
                               )}
                             </div>
@@ -889,14 +894,17 @@ const PaymentDashboard = () => {
                                     p.paymentType === 'security_deposit' ? 'bg-yellow-100 dark:bg-yellow-900/40 text-yellow-700 dark:text-yellow-300' :
                                       p.paymentType === 'listing_boost' ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300' :
                                         p.paymentType === 'agent_subscription' ? 'bg-indigo-100 dark:bg-indigo-900/40 text-indigo-800 dark:text-indigo-300' :
-                                          'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
+                                          p.paymentType === 'service_booking' || p.paymentType === 'movers_booking' ? 'bg-teal-100 dark:bg-teal-900/40 text-teal-800 dark:text-teal-300' :
+                                            'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
                                   }`}>
                                   {p.paymentType === 'monthly_rent' ? 'Rent' :
                                     p.paymentType === 'advance' ? 'Advance' :
                                       p.paymentType === 'security_deposit' ? 'Security Deposit' :
-                                        p.paymentType === 'listing_boost' ? 'Listing Boost' :
+                                        p.paymentType === 'listing_boost' ? 'Portfolio Boost' :
                                           p.paymentType === 'agent_subscription' ? 'Agent Tier' :
-                                            p.paymentType?.replace('_', ' ')}
+                                            p.paymentType === 'service_booking' ? 'Service Booking' :
+                                              p.paymentType === 'movers_booking' ? 'Movers Booking' :
+                                                p.paymentType?.replace('_', ' ')}
                                 </span>
                               )}
                             </div>
@@ -1071,14 +1079,17 @@ const PaymentDashboard = () => {
                             selectedPayment.paymentType === 'security_deposit' ? 'bg-yellow-100 dark:bg-yellow-900/40 text-yellow-700 dark:text-yellow-300' :
                               selectedPayment.paymentType === 'listing_boost' ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300' :
                                 selectedPayment.paymentType === 'agent_subscription' ? 'bg-indigo-100 dark:bg-indigo-900/40 text-indigo-800 dark:text-indigo-300' :
-                                  'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
+                                  selectedPayment.paymentType === 'service_booking' || selectedPayment.paymentType === 'movers_booking' ? 'bg-teal-100 dark:bg-teal-900/40 text-teal-800 dark:text-teal-300' :
+                                    'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
                           }`}>
                           {selectedPayment.paymentType === 'monthly_rent' ? 'Monthly Rent' :
                             selectedPayment.paymentType === 'advance' ? 'Advance Payment' :
                               selectedPayment.paymentType === 'security_deposit' ? 'Security Deposit' :
-                                selectedPayment.paymentType === 'listing_boost' ? 'Listing Boost' :
+                                selectedPayment.paymentType === 'listing_boost' ? 'Portfolio / Listing Boost' :
                                   selectedPayment.paymentType === 'agent_subscription' ? 'Agent Tier Subscription' :
-                                    selectedPayment.paymentType?.replace('_', ' ')}
+                                    selectedPayment.paymentType === 'service_booking' ? 'Home Service Booking' :
+                                      selectedPayment.paymentType === 'movers_booking' ? 'Packers & Movers' :
+                                        selectedPayment.paymentType?.replace('_', ' ')}
                         </span>
                       ) : 'N/A'}
                     </div>

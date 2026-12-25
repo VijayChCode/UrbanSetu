@@ -1,6 +1,7 @@
 import cron from 'node-cron';
 import Listing from '../models/listing.model.js';
 import Agent from '../models/agent.model.js';
+import User from '../models/user.model.js';
 import PromotionOrder from '../models/promotionOrder.model.js';
 import Notification from '../models/notification.model.js';
 
@@ -35,11 +36,25 @@ export const expireCompletedPromotions = async () => {
       await PromotionOrder.updateMany(
         {
           kind: 'listing_boost',
-          listingId: { $in: ids },
           status: 'completed',
           expiresAt: { $lte: now },
         },
         { $set: { status: 'expired' } }
+      );
+
+      await User.updateMany(
+        {
+          'promotionPlan.isActive': true,
+          'promotionPlan.expiresAt': { $lte: now },
+        },
+        {
+          $set: {
+            'promotionPlan.isActive': false,
+            'promotionPlan.tier': 'none',
+            'promotionPlan.boostWeight': 0,
+            'promotionPlan.badgeLabel': null,
+          },
+        }
       );
 
       const notifications = expiredListings

@@ -18,6 +18,8 @@ const {
   mockAgentFindOneAndUpdate,
   mockListingFindById,
   mockListingUpdateOne,
+  mockListingUpdateMany,
+  mockListingCountDocuments,
   mockOrderFindOne,
   mockOrderSave,
   mockPaymentFindOneAndUpdate,
@@ -29,7 +31,9 @@ const {
   mockAgentFindOneAndUpdate: vi.fn(),
   mockListingFindById: vi.fn(),
   mockListingUpdateOne: vi.fn().mockResolvedValue({ modifiedCount: 1 }),
-  mockOrderFindOne: vi.fn(),
+  mockListingUpdateMany: vi.fn().mockResolvedValue({ matchedCount: 3, modifiedCount: 3 }),
+  mockListingCountDocuments: vi.fn().mockResolvedValue(3),
+  mockOrderFindOne: vi.fn().mockResolvedValue(null),
   mockOrderSave: vi.fn().mockResolvedValue(true),
   mockPaymentFindOneAndUpdate: vi.fn().mockResolvedValue({ _id: 'pay-synced-1', paymentId: 'PRO_TEST_1' }),
   mockNotificationCreate: vi.fn().mockResolvedValue({ _id: 'notif-1' }),
@@ -57,8 +61,9 @@ vi.mock('../../models/listing.model.js', () => ({
   default: {
     findById: mockListingFindById,
     updateOne: mockListingUpdateOne,
+    updateMany: mockListingUpdateMany,
     find: vi.fn(),
-    countDocuments: vi.fn(),
+    countDocuments: mockListingCountDocuments,
   },
 }));
 
@@ -119,6 +124,7 @@ describe('Monetization Express Router Integration (Supertest)', () => {
       role: 'user',
       status: 'active',
       activeSessions: [{ sessionId }],
+      save: vi.fn().mockResolvedValue(true),
     });
   });
 
@@ -183,6 +189,59 @@ describe('Monetization Express Router Integration (Supertest)', () => {
     expect(targetListing.save).toHaveBeenCalled();
     expect(targetListing.promotion.isPromoted).toBe(true);
     expect(targetListing.promotion.badgeLabel).toBe('Featured');
+    expect(mockListingUpdateMany).toHaveBeenCalledWith(
+      { userRef: userId, isVerified: true, isDeleted: { $ne: true } },
+      expect.objectContaining({
+        $set: expect.objectContaining({
+          'promotion.isPromoted': true,
+          'promotion.planId': 'featured_15',
+          'promotion.badgeLabel': 'Featured',
+        }),
+      })
+    );
+    expect(mockPaymentFindOneAndUpdate).toHaveBeenCalled();
+  });
+
+  it('allows portfolio-wide sandbox checkout without a specific listingId and syncs Payment ledger', async () => {
+    mockAgentFindOne.mockResolvedValue(null);
+    mockListingCountDocuments.mockResolvedValue(2);
+    mockListingUpdateMany.mockResolvedValueOnce({ matchedCount: 2, modifiedCount: 2 });
+
+    const createRes = await request(app)
+      .post('/api/monetization/checkout/create-order')
+      .set('Authorization', `Bearer ${validToken}`)
+      .send({
+        kind: 'listing_boost',
+        planId: 'spotlight_7',
+        gateway: 'razorpay',
+      });
+
+    expect(createRes.status).toBe(201);
+    expect(createRes.body.pricing.finalAmountInr).toBe(49);
+    expect(createRes.body.sandbox).toBeTruthy();
+
+    const { order, sandbox } = createRes.body;
+    mockOrderFindOne.mockResolvedValueOnce({
+      ...order,
+      _id: 'ord-portfolio-1',
+      status: 'pending',
+      gateway: 'sandbox',
+      coinsRedeemed: 0,
+      save: mockOrderSave,
+    });
+
+    const verifyRes = await request(app)
+      .post('/api/monetization/checkout/verify')
+      .set('Authorization', `Bearer ${validToken}`)
+      .send({
+        orderId: order.orderId,
+        sandboxToken: sandbox.sandboxToken,
+      });
+
+    expect(verifyRes.status).toBe(200);
+    expect(verifyRes.body.success).toBe(true);
+    expect(verifyRes.body.coveredListingsCount).toBe(2);
+    expect(mockListingUpdateMany).toHaveBeenCalled();
     expect(mockPaymentFindOneAndUpdate).toHaveBeenCalled();
   });
 

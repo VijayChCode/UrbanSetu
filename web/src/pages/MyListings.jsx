@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 import { Link, useNavigate } from "react-router-dom";
-import { FaEdit, FaTrash, FaEye, FaPlus, FaLock, FaShieldAlt, FaRocket, FaChartLine } from "react-icons/fa";
+import { FaEdit, FaTrash, FaEye, FaPlus, FaLock, FaShieldAlt, FaRocket, FaChartLine, FaCheckCircle } from "react-icons/fa";
 import ContactSupportWrapper from '../components/ContactSupportWrapper';
 import { maskAddress } from '../utils/addressMasking';
 import { toast } from 'react-toastify';
@@ -28,6 +28,8 @@ export default function MyListings() {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [selectedListingForDelete, setSelectedListingForDelete] = useState(null);
   const [promoteListingTarget, setPromoteListingTarget] = useState(null);
+  const [portfolioPromo, setPortfolioPromo] = useState(null);
+  const [showPortfolioModal, setShowPortfolioModal] = useState(false);
   const [visibleCount, setVisibleCount] = useState(12);
   const [filters, setFilters] = useState({
     searchTerm: '',
@@ -41,7 +43,7 @@ export default function MyListings() {
   });
 
   useEffect(() => {
-    const fetchUserListings = async () => {
+    const fetchUserListingsAndPromo = async () => {
       if (!currentUser) {
         setError("Please sign in to view your listings");
         setLoading(false);
@@ -52,7 +54,17 @@ export default function MyListings() {
         setLoading(true);
         setError(null);
 
-        const res = await authenticatedFetch(`${API_BASE_URL}/api/listing/user`);
+        const [res, catRes] = await Promise.all([
+          authenticatedFetch(`${API_BASE_URL}/api/listing/user`),
+          authenticatedFetch(`${API_BASE_URL}/api/monetization/catalog`).catch(() => null),
+        ]);
+
+        if (catRes && catRes.ok) {
+          const catData = await catRes.json().catch(() => null);
+          if (catData?.success) {
+            setPortfolioPromo(catData.userContext?.portfolioPromotion || null);
+          }
+        }
 
         if (res.ok) {
           const data = await res.json();
@@ -68,8 +80,29 @@ export default function MyListings() {
       }
     };
 
-    fetchUserListings();
+    fetchUserListingsAndPromo();
   }, [currentUser?._id]);
+
+  const refreshListingsAndPromo = async () => {
+    try {
+      const [res, catRes] = await Promise.all([
+        authenticatedFetch(`${API_BASE_URL}/api/listing/user`),
+        authenticatedFetch(`${API_BASE_URL}/api/monetization/catalog`),
+      ]);
+      if (catRes.ok) {
+        const catData = await catRes.json().catch(() => null);
+        if (catData?.success) {
+          setPortfolioPromo(catData.userContext?.portfolioPromotion || null);
+        }
+      }
+      if (res.ok) {
+        const data = await res.json();
+        setListings(data);
+      }
+    } catch (e) {
+      console.error('Error refreshing listings/promo:', e);
+    }
+  };
 
   const handleDelete = (listing) => {
     setSelectedListingForDelete(listing);
@@ -211,6 +244,64 @@ export default function MyListings() {
               </div>
             )}
           </div>
+
+          {/* Portfolio Promotion Banner */}
+          {listings.some((l) => l.isVerified) && (
+            portfolioPromo?.isActive && (!portfolioPromo?.expiresAt || new Date(portfolioPromo.expiresAt) > new Date()) ? (
+              <div className="mb-5 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-gradient-to-r from-amber-50 via-orange-50 to-yellow-50 dark:from-amber-950/30 dark:via-orange-950/20 dark:to-yellow-950/20 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="p-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-sm shrink-0">
+                    <FaCheckCircle className="text-lg" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-extrabold text-gray-900 dark:text-white">
+                        Portfolio Boost Active: {portfolioPromo.planName || portfolioPromo.badgeLabel || 'Spotlight'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+                        Covers all {portfolioPromo.coveredListingsCount || listings.filter((l) => l.isVerified).length} verified properties
+                      </span>
+                    </div>
+                    <p className="text-xs text-gray-600 dark:text-gray-300 mt-0.5">
+                      Every verified property in your account is boosted until{' '}
+                      <strong>{new Date(portfolioPromo.expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</strong>.
+                      Newly verified listings are covered automatically.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPortfolioModal(true)}
+                  className="px-4 py-2 rounded-lg bg-white dark:bg-gray-800 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 text-xs font-bold hover:bg-amber-50 dark:hover:bg-amber-900/30 transition-colors shrink-0"
+                >
+                  View Plan &amp; Stats
+                </button>
+              </div>
+            ) : (
+              <div className="mb-5 rounded-xl border border-indigo-200 dark:border-indigo-800/60 bg-gradient-to-r from-indigo-50 via-blue-50 to-purple-50 dark:from-indigo-950/30 dark:via-blue-950/20 dark:to-purple-950/20 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="p-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-sm shrink-0">
+                    <FaRocket className="text-lg" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-extrabold text-gray-900 dark:text-white">
+                      Portfolio Spotlight Boost — Starting at just ₹49
+                    </p>
+                    <p className="text-xs text-gray-600 dark:text-gray-300 mt-0.5">
+                      One nominal plan boosts ALL {listings.filter((l) => l.isVerified).length} verified properties in your portfolio together.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPortfolioModal(true)}
+                  className="px-4 py-2 rounded-lg bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white text-xs font-extrabold shadow-sm transition-all shrink-0"
+                >
+                  Boost All Properties
+                </button>
+              </div>
+            )
+          )}
 
           {/* Filters */}
           {listings.length > 0 && (
@@ -424,14 +515,15 @@ export default function MyListings() {
                           <span className="px-2 py-1 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 rounded text-xs font-semibold flex items-center gap-1 w-fit transition-colors">
                             <FaShieldAlt /> Verified
                           </span>
-                          {listing.promotion?.isPromoted && (!listing.promotion?.expiresAt || new Date(listing.promotion.expiresAt) > new Date()) ? (
+                          {(listing.promotion?.isPromoted && (!listing.promotion?.expiresAt || new Date(listing.promotion.expiresAt) > new Date())) ||
+                          (portfolioPromo?.isActive && (!portfolioPromo?.expiresAt || new Date(portfolioPromo.expiresAt) > new Date())) ? (
                             <button
                               type="button"
                               onClick={() => setPromoteListingTarget(listing)}
                               className="px-2.5 py-1 bg-gradient-to-r from-amber-500 to-orange-500 text-white rounded text-xs font-bold flex items-center gap-1 shadow-sm hover:opacity-95"
-                              title={`Expires ${new Date(listing.promotion.expiresAt).toLocaleDateString('en-IN')}`}
+                              title={`Portfolio Boost Active until ${new Date(listing.promotion?.expiresAt || portfolioPromo?.expiresAt).toLocaleDateString('en-IN')}`}
                             >
-                              <FaRocket className="text-[10px]" /> {listing.promotion.badgeLabel || 'Promoted'} · {listing.promotion.clicks || 0} clicks
+                              <FaRocket className="text-[10px]" /> {listing.promotion?.badgeLabel || portfolioPromo?.badgeLabel || 'Promoted'} · {listing.promotion?.clicks || 0} clicks
                             </button>
                           ) : (
                             <button
@@ -439,7 +531,7 @@ export default function MyListings() {
                               onClick={() => setPromoteListingTarget(listing)}
                               className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-xs font-bold flex items-center gap-1 shadow-sm transition-colors"
                             >
-                              <FaRocket className="text-[10px]" /> Boost Listing
+                              <FaRocket className="text-[10px]" /> Boost Portfolio
                             </button>
                           )}
                         </div>
@@ -534,14 +626,15 @@ export default function MyListings() {
         }}
       />
       <PromotionCheckoutModal
-        isOpen={Boolean(promoteListingTarget)}
-        onClose={() => setPromoteListingTarget(null)}
+        isOpen={Boolean(promoteListingTarget) || showPortfolioModal}
+        onClose={() => {
+          setPromoteListingTarget(null);
+          setShowPortfolioModal(false);
+        }}
         kind="listing_boost"
         listing={promoteListingTarget}
-        onSuccess={(data) => {
-          if (data?.listing) {
-            setListings((prev) => prev.map((item) => (item._id === data.listing._id ? { ...item, promotion: data.listing.promotion } : item)));
-          }
+        onSuccess={() => {
+          refreshListingsAndPromo();
         }}
       />
       <ContactSupportWrapper />

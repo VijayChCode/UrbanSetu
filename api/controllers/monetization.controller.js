@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import fetch from 'node-fetch';
 import Listing from '../models/listing.model.js';
 import Agent from '../models/agent.model.js';
+import User from '../models/user.model.js';
 import PromotionOrder from '../models/promotionOrder.model.js';
 import Payment from '../models/payment.model.js';
 import Notification from '../models/notification.model.js';
@@ -60,7 +61,8 @@ const syncPromotionPaymentLedger = async (order, extraMeta = {}) => {
       tierDiscountInr: order.tierDiscountInr || 0,
       coinsRedeemed: order.coinsRedeemed || 0,
       coinDiscountInr: order.coinDiscountInr || 0,
-      expiresAt: order.expiresAt ? order.expiresAt.toISOString() : null,
+      expiresAt: order.expiresAt ? new Date(order.expiresAt).toISOString() : null,
+      portfolioScope: order.kind === 'listing_boost' ? 'all_verified_properties' : undefined,
       ...extraMeta,
     };
 
@@ -72,7 +74,7 @@ const syncPromotionPaymentLedger = async (order, extraMeta = {}) => {
           userId: order.userId,
           listingId: order.listingId || null,
           appointmentId: null,
-          amount: Number(order.finalAmount || 0),
+          amount: Number(order.finalAmount ?? order.finalAmountInr ?? 0),
           currency: order.currency || 'INR',
           paymentType: order.kind,
           gateway: order.gateway || 'sandbox',
@@ -82,8 +84,11 @@ const syncPromotionPaymentLedger = async (order, extraMeta = {}) => {
           receiptNumber: order.receiptNumber || null,
           receiptUrl: `/api/payments/${order.orderId}/receipt`,
           status: 'completed',
-          completedAt: order.activatedAt || new Date(),
+          completedAt: order.activatedAt || order.createdAt || new Date(),
           metadata: metadataMap,
+        },
+        $setOnInsert: {
+          createdAt: order.activatedAt || order.createdAt || new Date(),
         },
       },
       { upsert: true, new: true }
@@ -95,66 +100,317 @@ const syncPromotionPaymentLedger = async (order, extraMeta = {}) => {
   }
 };
 
+/**
+ * Backfills Payment ledger rows for completed/expired PromotionOrders that don't yet have a Payment doc.
+ */
+export const syncMissingPromotionPayments = async (userId = null) => {
+  try {
+    const query = {
+      status: { $in: ['completed', 'expired'] },
+      ...(userId ? { userId } : {}),
+    };
+    const orders = await PromotionOrder.find(query)
+      .populate('listingId', 'name')
+      .populate('agentId', 'name subscription')
+      .sort({ createdAt: -1 })
+      .limit(200)
+      .lean();
+
+    if (!orders || orders.length === 0) return 0;
+
+    const orderIds = orders.map((o) => o.orderId).filter(Boolean);
+    const existingPayments = await Payment.find({ paymentId: { $in: orderIds } })
+      .select('paymentId')
+      .lean();
+    const existingSet = new Set(existingPayments.map((p) => p.paymentId));
+
+    const missing = orders.filter((o) => o.orderId && !existingSet.has(o.orderId));
+    for (const ord of missing) {
+      const listingName = ord.listingId?.name
+        ? `${ord.listingId.name} (Portfolio Boost)`
+        : 'All Verified Properties (Portfolio Boost)';
+      await syncPromotionPaymentLedger(ord, {
+        listingName,
+        agentName: ord.agentId?.name,
+        agentTier: ord.agentId?.subscription?.tier,
+      });
+    }
+    return missing.length;
+  } catch (err) {
+    console.warn('Promotion ledger backfill warning:', err.message);
+    return 0;
+  }
+};
+
+/**
+ * Ensures a user's active portfolio-wide promotion plan is synced across User.promotionPlan
+ * and ALL verified non-deleted properties owned by that user.
+ */
+export const ensurePortfolioPromotionSynced = async (userId) => {
+  if (!userId) return null;
+  try {
+    const now = new Date();
+    const user = await User.findById(userId);
+    if (!user) return null;
+
+    let planState = user.promotionPlan;
+    const isUserPlanValid = Boolean(
+      planState?.isActive && planState?.expiresAt && new Date(planState.expiresAt) > now
+    );
+
+    if (!isUserPlanValid) {
+      const orderQuery = PromotionOrder.findOne({
+        userId,
+        kind: 'listing_boost',
+        status: 'completed',
+        expiresAt: { $gt: now },
+      });
+      const activeOrder =
+        orderQuery && typeof orderQuery.sort === 'function'
+          ? await orderQuery.sort({ expiresAt: -1 }).lean()
+          : await orderQuery;
+
+      if (activeOrder) {
+        const plan = getPromotionPlanById(activeOrder.planId);
+        planState = {
+          isActive: true,
+          planId: plan?.id || activeOrder.planId,
+          planName: plan?.name || activeOrder.planName,
+          tier: plan?.tier || 'spotlight',
+          badgeLabel: plan?.badgeLabel || 'Featured',
+          boostWeight: plan?.boostWeight || 200,
+          startedAt: activeOrder.activatedAt || activeOrder.createdAt || now,
+          expiresAt: new Date(activeOrder.expiresAt),
+          activeOrderId: activeOrder._id,
+        };
+        user.promotionPlan = planState;
+        if (typeof user.save === 'function') await user.save();
+      } else {
+        if (planState?.isActive) {
+          user.promotionPlan.isActive = false;
+          user.promotionPlan.tier = 'none';
+          user.promotionPlan.boostWeight = 0;
+          user.promotionPlan.badgeLabel = null;
+          if (typeof user.save === 'function') await user.save();
+        }
+        return null;
+      }
+    }
+
+    const expiresAt = new Date(planState.expiresAt);
+    const boostWeight = Number(planState.boostWeight || 200);
+
+    // Sync any verified listings owned by user that are not yet boosted or have lower tier/older expiry
+    await Listing.updateMany(
+      {
+        userRef: userId,
+        isVerified: true,
+        isDeleted: { $ne: true },
+        $or: [
+          { 'promotion.isPromoted': { $ne: true } },
+          { 'promotion.expiresAt': { $lt: expiresAt } },
+          { 'promotion.expiresAt': null },
+          { 'promotion.boostWeight': { $lt: boostWeight } },
+        ],
+      },
+      {
+        $set: {
+          'promotion.isPromoted': true,
+          'promotion.planId': planState.planId || 'spotlight_7',
+          'promotion.tier': planState.tier || 'spotlight',
+          'promotion.badgeLabel': planState.badgeLabel || 'Spotlight',
+          'promotion.boostWeight': boostWeight,
+          'promotion.startedAt': planState.startedAt || now,
+          'promotion.expiresAt': expiresAt,
+          'promotion.utmCampaign': `boost_${planState.planId || 'portfolio'}`,
+          'promotion.activeOrderId': planState.activeOrderId || null,
+        },
+      }
+    );
+
+    const coveredListingsCount = await Listing.countDocuments({
+      userRef: userId,
+      isVerified: true,
+      isDeleted: { $ne: true },
+    });
+
+    return {
+      isActive: true,
+      planId: planState.planId,
+      planName: planState.planName,
+      tier: planState.tier,
+      badgeLabel: planState.badgeLabel,
+      boostWeight,
+      startedAt: planState.startedAt,
+      expiresAt,
+      coveredListingsCount,
+    };
+  } catch (err) {
+    console.warn('Portfolio promotion sync warning:', err.message);
+    return null;
+  }
+};
+
+/**
+ * Applies owner's active portfolio promotion (if any) when a property is newly verified.
+ */
+export const applyActivePortfolioPromotionToListing = async (listing) => {
+  if (!listing || !listing.userRef || !listing.isVerified) return listing;
+  try {
+    const activePlan = await ensurePortfolioPromotionSynced(listing.userRef);
+    if (activePlan?.isActive) {
+      listing.promotion = {
+        ...(listing.promotion || {}),
+        isPromoted: true,
+        planId: activePlan.planId,
+        tier: activePlan.tier,
+        badgeLabel: activePlan.badgeLabel,
+        boostWeight: activePlan.boostWeight,
+        startedAt: activePlan.startedAt || new Date(),
+        expiresAt: activePlan.expiresAt,
+        utmCampaign: `boost_${activePlan.planId || 'portfolio'}`,
+      };
+      await listing.save();
+    }
+  } catch (err) {
+    console.warn('Auto-apply portfolio promotion warning:', err.message);
+  }
+  return listing;
+};
+
 const activateOrderBenefits = async (order) => {
   const now = new Date();
   const expiresAt = new Date(now.getTime() + order.durationDays * 24 * 60 * 60 * 1000);
 
-  if (order.kind === 'listing_boost' && order.listingId) {
+  if (order.kind === 'listing_boost') {
     const plan = getPromotionPlanById(order.planId);
-    const listing = await Listing.findById(order.listingId);
-    if (!listing) throw new Error('Target property not found during activation');
+    const owner = await User.findById(order.userId);
+    const listing = order.listingId ? await Listing.findById(order.listingId) : null;
 
-    const currentExpiry =
-      listing.promotion?.isPromoted &&
-      listing.promotion?.expiresAt &&
+    const ownerExp =
+      owner?.promotionPlan?.isActive &&
+      owner?.promotionPlan?.expiresAt &&
+      new Date(owner.promotionPlan.expiresAt) > now
+        ? new Date(owner.promotionPlan.expiresAt)
+        : now;
+    const listingExp =
+      listing?.promotion?.isPromoted &&
+      listing?.promotion?.expiresAt &&
       new Date(listing.promotion.expiresAt) > now
         ? new Date(listing.promotion.expiresAt)
         : now;
+    const currentExpiry = ownerExp > listingExp ? ownerExp : listingExp;
 
-    // Extend active duration if re-boosting, keeping whichever tier boost weight is higher
+    // Extend active duration if renewing/extending, keeping whichever tier boost weight is higher
     const stackedExpiresAt = new Date(
       currentExpiry.getTime() + order.durationDays * 24 * 60 * 60 * 1000
     );
-    const existingWeight = Number(listing.promotion?.boostWeight || 0);
+    const existingWeight = Math.max(
+      owner?.promotionPlan?.isActive ? Number(owner.promotionPlan.boostWeight || 0) : 0,
+      listing?.promotion?.isPromoted ? Number(listing.promotion.boostWeight || 0) : 0
+    );
     const nextWeight = Math.max(existingWeight, plan?.boostWeight || 200);
     const keepExistingTier = existingWeight > (plan?.boostWeight || 0);
 
-    order.baselineImpressions = Number(listing.promotion?.impressions || listing.viewCount || 0);
-    order.baselineClicks = Number(listing.promotion?.clicks || 0);
-    order.baselineLeads = Number(listing.promotion?.leads || 0);
+    const resolvedPlanId = keepExistingTier
+      ? (owner?.promotionPlan?.planId || listing?.promotion?.planId || order.planId)
+      : (plan?.id || order.planId);
+    const resolvedPlanName = keepExistingTier
+      ? (owner?.promotionPlan?.planName || order.planName)
+      : (plan?.name || order.planName);
+    const resolvedTier = keepExistingTier
+      ? (owner?.promotionPlan?.tier || listing?.promotion?.tier || 'spotlight')
+      : (plan?.tier || 'spotlight');
+    const resolvedBadge = keepExistingTier
+      ? (owner?.promotionPlan?.badgeLabel || listing?.promotion?.badgeLabel || 'Featured')
+      : (plan?.badgeLabel || 'Featured');
+    const resolvedStartedAt =
+      (owner?.promotionPlan?.isActive && owner.promotionPlan.startedAt) ||
+      (listing?.promotion?.isPromoted && listing.promotion.startedAt) ||
+      now;
+    const utmCampaign = order.utmCampaign || `boost_${resolvedPlanId}`;
 
-    listing.promotion = {
-      isPromoted: true,
-      planId: keepExistingTier ? listing.promotion.planId : plan?.id || order.planId,
-      tier: keepExistingTier ? listing.promotion.tier : plan?.tier || 'spotlight',
-      badgeLabel: keepExistingTier ? listing.promotion.badgeLabel : plan?.badgeLabel || 'Featured',
-      boostWeight: nextWeight,
-      startedAt: listing.promotion?.isPromoted && listing.promotion?.startedAt ? listing.promotion.startedAt : now,
-      expiresAt: stackedExpiresAt,
-      impressions: Number(listing.promotion?.impressions || 0),
-      clicks: Number(listing.promotion?.clicks || 0),
-      leads: Number(listing.promotion?.leads || 0),
-      utmCampaign: order.utmCampaign || listing.promotion?.utmCampaign || `boost_${order.planId}`,
-      activeOrderId: order._id,
-    };
-    await listing.save();
+    if (listing) {
+      order.baselineImpressions = Number(listing.promotion?.impressions || listing.viewCount || 0);
+      order.baselineClicks = Number(listing.promotion?.clicks || 0);
+      order.baselineLeads = Number(listing.promotion?.leads || 0);
+    }
+
+    if (owner) {
+      owner.promotionPlan = {
+        isActive: true,
+        planId: resolvedPlanId,
+        planName: resolvedPlanName,
+        tier: resolvedTier,
+        badgeLabel: resolvedBadge,
+        boostWeight: nextWeight,
+        startedAt: resolvedStartedAt,
+        expiresAt: stackedExpiresAt,
+        activeOrderId: order._id,
+      };
+      if (typeof owner.save === 'function') await owner.save();
+    }
+
+    // Boost ALL verified non-deleted listings owned by this user simultaneously (Portfolio-wide coverage)
+    const portfolioUpdate = await Listing.updateMany(
+      { userRef: order.userId, isVerified: true, isDeleted: { $ne: true } },
+      {
+        $set: {
+          'promotion.isPromoted': true,
+          'promotion.planId': resolvedPlanId,
+          'promotion.tier': resolvedTier,
+          'promotion.badgeLabel': resolvedBadge,
+          'promotion.boostWeight': nextWeight,
+          'promotion.startedAt': resolvedStartedAt,
+          'promotion.expiresAt': stackedExpiresAt,
+          'promotion.utmCampaign': utmCampaign,
+          'promotion.activeOrderId': order._id,
+        },
+      }
+    );
+
+    if (listing) {
+      listing.promotion = {
+        isPromoted: true,
+        planId: resolvedPlanId,
+        tier: resolvedTier,
+        badgeLabel: resolvedBadge,
+        boostWeight: nextWeight,
+        startedAt: resolvedStartedAt,
+        expiresAt: stackedExpiresAt,
+        impressions: Number(listing.promotion?.impressions || 0),
+        clicks: Number(listing.promotion?.clicks || 0),
+        leads: Number(listing.promotion?.leads || 0),
+        utmCampaign,
+        activeOrderId: order._id,
+      };
+      await listing.save();
+    }
+
+    const coveredListingsCount = Math.max(
+      Number(portfolioUpdate?.matchedCount || portfolioUpdate?.n || 0),
+      listing ? 1 : 0
+    );
 
     order.activatedAt = now;
     order.expiresAt = stackedExpiresAt;
     order.status = 'completed';
     await order.save();
 
-    const payment = await syncPromotionPaymentLedger(order, { listingName: listing.name });
+    const payment = await syncPromotionPaymentLedger(order, {
+      listingName: listing ? `${listing.name} (Portfolio Boost)` : 'All Verified Properties (Portfolio)',
+      coveredListingsCount,
+    });
 
     await Notification.create({
       userId: order.userId,
       type: 'platform_update',
-      title: `Property Promoted: ${plan?.badgeLabel || 'Featured'}`,
-      message: `"${listing.name}" is now boosted until ${stackedExpiresAt.toLocaleDateString('en-IN')}. Track impressions and CTR from My Listings or Agent Dashboard.`,
-      listingId: listing._id,
+      title: `Portfolio Promotion Activated: ${resolvedBadge}`,
+      message: `Your ${resolvedPlanName} is active across all ${coveredListingsCount || 1} verified ${coveredListingsCount === 1 ? 'property' : 'properties'} until ${stackedExpiresAt.toLocaleDateString('en-IN')}. Newly verified properties during this period are boosted automatically.`,
+      listingId: listing?._id || null,
     }).catch(() => {});
 
-    return { listing, payment };
+    return { listing, coveredListingsCount, payment };
   }
 
   if (order.kind === 'agent_subscription' && order.agentId) {
@@ -221,12 +477,16 @@ export const getCatalog = async (req, res, next) => {
   try {
     let agentInfo = null;
     let setuCoinsBalance = 0;
+    let portfolioPromotion = null;
+    let verifiedListingsCount = 0;
 
     const reqUserId = req.user?.id || req.user?._id?.toString();
     if (reqUserId) {
-      const [{ agent, tierId, credits }, balanceData] = await Promise.all([
+      const [{ agent, tierId, credits }, balanceData, syncedPortfolio, verifiedCount] = await Promise.all([
         getActiveAgentSubscription(reqUserId),
         CoinService.getBalance(reqUserId).catch(() => ({ setuCoinsBalance: 0 })),
+        ensurePortfolioPromotionSynced(reqUserId),
+        Listing.countDocuments({ userRef: reqUserId, isVerified: true, isDeleted: { $ne: true } }),
       ]);
 
       if (agent) {
@@ -239,6 +499,8 @@ export const getCatalog = async (req, res, next) => {
         };
       }
       setuCoinsBalance = Number(balanceData?.setuCoinsBalance || 0);
+      portfolioPromotion = syncedPortfolio;
+      verifiedListingsCount = verifiedCount;
     }
 
     res.status(200).json({
@@ -254,6 +516,8 @@ export const getCatalog = async (req, res, next) => {
       userContext: {
         agent: agentInfo,
         setuCoinsBalance,
+        portfolioPromotion,
+        verifiedListingsCount,
       },
     });
   } catch (error) {
@@ -296,22 +560,33 @@ export const createCheckoutOrder = async (req, res, next) => {
       if (!plan) {
         return res.status(400).json({ success: false, message: 'Invalid promotion package selected.' });
       }
-      if (!listingId) {
-        return res.status(400).json({ success: false, message: 'Listing ID is required for promotion.' });
-      }
-      targetListing = await Listing.findById(listingId);
-      if (!targetListing) {
-        return res.status(404).json({ success: false, message: 'Property not found.' });
-      }
-      const isOwner = targetListing.userRef && targetListing.userRef.toString() === userId;
-      if (!isOwner && !isAdmin) {
-        return res.status(403).json({ success: false, message: 'You can only promote your own property listings.' });
-      }
-      if (!targetListing.isVerified && !isAdmin) {
-        return res.status(400).json({
-          success: false,
-          message: 'Only verified public listings can be promoted. Please complete property verification first.',
+      if (listingId) {
+        targetListing = await Listing.findById(listingId);
+        if (!targetListing) {
+          return res.status(404).json({ success: false, message: 'Property not found.' });
+        }
+        const isOwner = targetListing.userRef && targetListing.userRef.toString() === userId;
+        if (!isOwner && !isAdmin) {
+          return res.status(403).json({ success: false, message: 'You can only promote your own property listings.' });
+        }
+        if (!targetListing.isVerified && !isAdmin) {
+          return res.status(400).json({
+            success: false,
+            message: 'Only verified public listings can be promoted. Please complete property verification first.',
+          });
+        }
+      } else if (!isAdmin) {
+        const verifiedCount = await Listing.countDocuments({
+          userRef: userId,
+          isVerified: true,
+          isDeleted: { $ne: true },
         });
+        if (verifiedCount === 0) {
+          return res.status(400).json({
+            success: false,
+            message: 'Verify at least one property first before activating a portfolio promotion plan.',
+          });
+        }
       }
       planName = plan.name;
       durationDays = plan.durationDays;
@@ -744,7 +1019,9 @@ export const getAdminRoiStats = async (req, res, next) => {
 
     const proCount = activePaidAgents.filter((a) => a.subscription?.tier === 'pro').length;
     const eliteCount = activePaidAgents.filter((a) => a.subscription?.tier === 'elite').length;
-    const estimatedMrrInr = proCount * 1499 + eliteCount * 3999;
+    const estimatedMrrInr =
+      proCount * getAgentTierById('pro').monthlyPriceInr +
+      eliteCount * getAgentTierById('elite').monthlyPriceInr;
 
     const dailyMap = new Map();
     for (const row of revenueSeries) {

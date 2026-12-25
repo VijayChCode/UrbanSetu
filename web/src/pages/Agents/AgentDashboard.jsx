@@ -178,7 +178,7 @@ const AgentDashboard = () => {
                         <p className="text-sm text-indigo-100">
                             {isSubActive
                                 ? `You enjoy ${tierId === 'elite' ? '40%' : '20%'} off all listing boosts, priority directory placement, and ${sub.boostCreditsRemaining || 0} remaining boost credit(s).`
-                                : 'Upgrade to Pro Agent (₹1,499/mo) or Elite Partner (₹3,999/mo) for priority directory ranking, 20–40% boost discounts, and included monthly listing boosts.'}
+                                : 'Upgrade to Pro Agent (₹149/mo) or Elite Partner (₹299/mo) for priority directory ranking, 20–40% portfolio boost discounts, and included monthly listing boosts.'}
                         </p>
                     </div>
                     <div className="flex flex-wrap gap-2.5 shrink-0">

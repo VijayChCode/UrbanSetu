@@ -35,12 +35,14 @@ export default function PromotionCheckoutModal({
   const [redeemCoins, setRedeemCoins] = useState(false);
   const [gateway, setGateway] = useState('razorpay');
   const [submitting, setSubmitting] = useState(false);
+  const [showUpgradePlans, setShowUpgradePlans] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
     setSelectedPlanId(initialPlanId || (kind === 'agent_subscription' ? 'pro' : 'featured_15'));
     setUseBoostCredit(false);
     setRedeemCoins(false);
+    setShowUpgradePlans(false);
 
     let active = true;
     (async () => {
@@ -84,6 +86,14 @@ export default function PromotionCheckoutModal({
   const userContext = catalog?.userContext || {};
   const agentInfo = userContext.agent || null;
   const setuCoinsBalance = Number(userContext.setuCoinsBalance || 0);
+  const portfolioPromotion = userContext.portfolioPromotion || null;
+  const verifiedListingsCount = Number(userContext.verifiedListingsCount || 0);
+  const isPortfolioActive =
+    kind === 'listing_boost' &&
+    Boolean(
+      portfolioPromotion?.isActive &&
+      (!portfolioPromotion?.expiresAt || new Date(portfolioPromotion.expiresAt) > new Date())
+    );
 
   const activeTierObj = useMemo(() => {
     if (!catalog || !agentInfo) return null;
@@ -248,14 +258,18 @@ export default function PromotionCheckoutModal({
             </div>
             <div>
               <h2 className="text-xl sm:text-2xl font-extrabold">
-                {kind === 'agent_subscription' ? 'Upgrade UrbanSetu Agent Tier' : 'Promote & Spotlight Property'}
+                {kind === 'agent_subscription'
+                  ? 'Upgrade UrbanSetu Agent Tier'
+                  : isPortfolioActive && !showUpgradePlans
+                    ? 'Active Portfolio Promotion'
+                    : 'Promote & Spotlight All Your Properties'}
               </h2>
               <p className="text-indigo-100 text-xs sm:text-sm mt-1">
                 {kind === 'agent_subscription'
                   ? 'Unlock monthly boost credits, directory priority placement & promotion discounts.'
                   : listing
-                    ? `Boosting "${listing.name}" (${listing.city})`
-                    : 'Choose a spotlight package to rank higher in buyer & renter searches.'}
+                    ? `1 nominal plan boosts all ${portfolioPromotion?.coveredListingsCount || verifiedListingsCount || 1} verified properties in your portfolio (including "${listing.name}").`
+                    : `Boosts all verified properties in your portfolio simultaneously at nominal pricing.`}
               </p>
             </div>
           </div>
@@ -274,8 +288,102 @@ export default function PromotionCheckoutModal({
             <UrbanSetuSpinner size="md" />
             <p className="text-sm text-gray-500 dark:text-gray-400">Loading packages &amp; eligibility...</p>
           </div>
+        ) : isPortfolioActive && !showUpgradePlans ? (
+          <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
+            <div className="rounded-2xl border-2 border-emerald-200 dark:border-emerald-800 bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/20 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow">
+                    <FaShieldAlt className="text-xl" />
+                  </div>
+                  <div>
+                    <span className="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-extrabold uppercase bg-emerald-600 text-white mb-1">
+                      {portfolioPromotion.badgeLabel || 'Active'} · Covered
+                    </span>
+                    <h3 className="text-lg font-extrabold text-gray-900 dark:text-white">
+                      {portfolioPromotion.planName || 'Portfolio Promotion Active'}
+                    </h3>
+                  </div>
+                </div>
+                <div className="text-left sm:text-right">
+                  <p className="text-xs text-gray-500 dark:text-gray-400 font-semibold">Valid Until</p>
+                  <p className="text-sm font-black text-emerald-700 dark:text-emerald-300">
+                    {portfolioPromotion.expiresAt
+                      ? new Date(portfolioPromotion.expiresAt).toLocaleDateString('en-IN', {
+                          day: 'numeric',
+                          month: 'short',
+                          year: 'numeric',
+                        })
+                      : 'Active'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
+                <div className="p-3 rounded-xl bg-white/80 dark:bg-gray-900/60 border border-emerald-100 dark:border-emerald-900/40">
+                  <p className="text-[11px] font-bold uppercase text-gray-500 dark:text-gray-400">Properties Covered</p>
+                  <p className="text-lg font-black text-gray-900 dark:text-white">
+                    {portfolioPromotion.coveredListingsCount || verifiedListingsCount || 1} Verified
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-white/80 dark:bg-gray-900/60 border border-emerald-100 dark:border-emerald-900/40">
+                  <p className="text-[11px] font-bold uppercase text-gray-500 dark:text-gray-400">
+                    {listing ? 'Property Clicks' : 'Search Priority'}
+                  </p>
+                  <p className="text-lg font-black text-gray-900 dark:text-white">
+                    {listing ? `${listing.promotion?.clicks || 0} clicks` : `Weight +${portfolioPromotion.boostWeight || 200}`}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-white/80 dark:bg-gray-900/60 border border-emerald-100 dark:border-emerald-900/40">
+                  <p className="text-[11px] font-bold uppercase text-gray-500 dark:text-gray-400">
+                    {listing ? 'Impressions / Leads' : 'Auto Coverage'}
+                  </p>
+                  <p className="text-lg font-black text-gray-900 dark:text-white">
+                    {listing
+                      ? `${listing.promotion?.impressions || 0} / ${listing.promotion?.leads || 0}`
+                      : 'All Future Verified'}
+                  </p>
+                </div>
+              </div>
+
+              <p className="text-xs text-emerald-800 dark:text-emerald-200 leading-relaxed">
+                No extra payment needed per property — every verified listing you own (and any property verified before your plan expires) is automatically boosted under this subscription.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-3 justify-end">
+              <button
+                type="button"
+                onClick={() => setShowUpgradePlans(true)}
+                className="px-4 py-2.5 rounded-xl border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 font-bold text-sm transition-colors"
+              >
+                Extend Days or Upgrade Tier
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow transition-colors"
+              >
+                Done
+              </button>
+            </div>
+          </div>
         ) : (
           <div className="p-6 space-y-6 max-h-[75vh] overflow-y-auto">
+            {isPortfolioActive && showUpgradePlans && (
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 text-xs">
+                <span className="text-indigo-800 dark:text-indigo-200 font-semibold">
+                  Extending or upgrading adds days onto your existing expiry ({new Date(portfolioPromotion.expiresAt).toLocaleDateString('en-IN')}) across all verified properties.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowUpgradePlans(false)}
+                  className="font-bold text-indigo-600 dark:text-indigo-400 underline shrink-0"
+                >
+                  Back to Active Plan
+                </button>
+              </div>
+            )}
             {/* Plan Cards */}
             <div className={`grid grid-cols-1 ${plans.length === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'} gap-4`}>
               {plans.map((plan) => {

@@ -10,6 +10,7 @@ import { verifyToken } from '../utils/verify.js';
 import crypto from 'crypto';
 import { createPayPalOrder, capturePayPalOrder, getPayPalAccessToken } from '../controllers/paypalController.js';
 import { generateReceiptPdf } from '../utils/pdfGenerator.js';
+import { syncMissingPromotionPayments } from '../controllers/monetization.controller.js';
 import {
   sendPaymentSuccessEmail,
   sendPaymentFailedEmail,
@@ -420,13 +421,25 @@ router.post("/verify", verifyToken, async (req, res) => {
       return res.status(404).json({ message: "Payment not found" });
     }
 
-    // Get appointment and user details for email
-    const appointment = await Booking.findById(payment.appointmentId)
-      .populate('buyerId', 'email username')
-      .populate('listingId', 'name');
+    // Get appointment/listing and user details safely (supports non-appointment payments too)
+    const appointment = payment.appointmentId
+      ? await Booking.findById(payment.appointmentId)
+          .populate('buyerId', 'email username firstName lastName')
+          .populate('listingId', 'name description address regularPrice discountPrice imageUrls')
+      : null;
 
-    const user = appointment.buyerId;
-    const listing = appointment.listingId;
+    const user = appointment?.buyerId || await User.findById(payment.userId).select('email username firstName lastName');
+    const listing = appointment?.listingId || (payment.listingId
+      ? await Listing.findById(payment.listingId).select('name description address regularPrice discountPrice imageUrls')
+      : null);
+    const paymentTargetName =
+      listing?.name ||
+      (payment.metadata?.get ? payment.metadata.get('planName') : payment.metadata?.planName) ||
+      (payment.paymentType === 'service_booking'
+        ? 'Home Service Booking'
+        : payment.paymentType === 'movers_booking'
+          ? 'Packers & Movers Booking'
+          : 'UrbanSetu Payment');
 
     // Check if payment was successful or failed
     if (paymentStatus === 'failed' || !paypalOrderId) {
@@ -437,19 +450,21 @@ router.post("/verify", verifyToken, async (req, res) => {
       await payment.save();
 
       // Send payment failed email
-      try {
-        await sendPaymentFailedEmail(user.email, {
-          paymentId: payment.paymentId,
-          amount: payment.amount,
-          currency: payment.currency,
-          propertyName: listing.name,
-          appointmentDate: appointment.date ? new Date(appointment.date).toLocaleDateString() : 'N/A',
-          paymentType: payment.paymentType,
-          gateway: payment.gateway,
-          reason: 'Payment was declined or failed during processing'
-        });
-      } catch (emailError) {
-        console.error('Error sending payment failed email:', emailError);
+      if (user?.email) {
+        try {
+          await sendPaymentFailedEmail(user.email, {
+            paymentId: payment.paymentId,
+            amount: payment.amount,
+            currency: payment.currency,
+            propertyName: paymentTargetName,
+            appointmentDate: appointment?.date ? new Date(appointment.date).toLocaleDateString() : 'N/A',
+            paymentType: payment.paymentType,
+            gateway: payment.gateway,
+            reason: 'Payment was declined or failed during processing'
+          });
+        } catch (emailError) {
+          console.error('Error sending payment failed email:', emailError);
+        }
       }
 
       return res.status(400).json({
@@ -480,12 +495,14 @@ router.post("/verify", verifyToken, async (req, res) => {
     // DELAYED SAVE: We do NOT save payment here. See below.
     // await payment.save();
 
-    // Update appointment status/payment flags
-    await Booking.findByIdAndUpdate(payment.appointmentId, {
-      paymentConfirmed: true,
-      visibleToBuyer: true,
-      visibleToSeller: true
-    });
+    // Update appointment status/payment flags when linked to a booking
+    if (payment.appointmentId) {
+      await Booking.findByIdAndUpdate(payment.appointmentId, {
+        paymentConfirmed: true,
+        visibleToBuyer: true,
+        visibleToSeller: true
+      });
+    }
 
     // Generate receipt URL (mock). Fall back to API URL if CLIENT_URL missing
     const base = `${req.protocol}://${req.get('host')}`;
@@ -923,53 +940,60 @@ router.post("/verify", verifyToken, async (req, res) => {
       }
 
       // Send payment success email to buyer
-      try {
-        await sendPaymentSuccessEmail(user.email, {
-          paymentId: payment.paymentId,
-          amount: payment.amount,
-          currency: payment.currency,
-          propertyName: listing.name,
-          appointmentDate: appointment.date ? new Date(appointment.date).toLocaleDateString() : 'N/A',
-          receiptUrl: receiptUrl,
-          paymentType: payment.paymentType,
-          gateway: payment.gateway
-        });
-        console.log(`✅ Payment success email sent to buyer: ${user.email}`);
-      } catch (emailError) {
-        console.error('Error sending payment success email:', emailError);
+      if (user?.email) {
+        try {
+          await sendPaymentSuccessEmail(user.email, {
+            paymentId: payment.paymentId,
+            amount: payment.amount,
+            currency: payment.currency,
+            propertyName: paymentTargetName,
+            appointmentDate: appointment?.date ? new Date(appointment.date).toLocaleDateString() : 'N/A',
+            receiptUrl: receiptUrl,
+            paymentType: payment.paymentType,
+            gateway: payment.gateway
+          });
+          console.log(`✅ Payment success email sent to buyer: ${user.email}`);
+        } catch (emailError) {
+          console.error('Error sending payment success email:', emailError);
+        }
       }
 
-      // Send payment notification email to seller
-      try {
-        // Get seller details
-        await appointment.populate('sellerId', 'email username firstName lastName');
-        const seller = appointment.sellerId;
+      // Send payment notification email to seller when an appointment & listing exist
+      if (appointment && listing) {
+        try {
+          await appointment.populate('sellerId', 'email username firstName lastName');
+          const seller = appointment.sellerId;
 
-        await sendSellerPaymentNotificationEmail(seller.email, {
-          appointmentId: appointment._id,
-          propertyName: listing.name,
-          propertyDescription: listing.description,
-          propertyAddress: listing.address,
-          propertyPrice: listing.regularPrice || listing.discountPrice,
-          propertyImages: listing.imageUrls || [],
-          date: appointment.date,
-          time: appointment.time,
-          buyerName: user.firstName && user.lastName
-            ? `${user.firstName} ${user.lastName}`
-            : user.username,
-          paymentAmount: payment.amount,
-          paymentCurrency: payment.currency,
-          paymentGateway: payment.gateway,
-          listingId: listing._id
-        });
-        console.log(`✅ Seller payment notification email sent to: ${seller.email}`);
-      } catch (sellerEmailError) {
-        console.error('Error sending seller payment notification email:', sellerEmailError);
+          if (seller?.email) {
+            await sendSellerPaymentNotificationEmail(seller.email, {
+              appointmentId: appointment._id,
+              propertyName: listing.name,
+              propertyDescription: listing.description,
+              propertyAddress: listing.address,
+              propertyPrice: listing.regularPrice || listing.discountPrice,
+              propertyImages: listing.imageUrls || [],
+              date: appointment.date,
+              time: appointment.time,
+              buyerName: user?.firstName && user?.lastName
+                ? `${user.firstName} ${user.lastName}`
+                : (user?.username || 'Buyer'),
+              paymentAmount: payment.amount,
+              paymentCurrency: payment.currency,
+              paymentGateway: payment.gateway,
+              listingId: listing._id
+            });
+            console.log(`✅ Seller payment notification email sent to: ${seller.email}`);
+          }
+        } catch (sellerEmailError) {
+          console.error('Error sending seller payment notification email:', sellerEmailError);
+        }
       }
     }
 
     // DELAYED SAVE: Finally save the payment as completed, ensures Wallet is already updated first.
     await payment.save();
+
+    const targetUserId = user?._id || payment.userId;
 
     // Emit socket event for real-time payment status update (Moved to end ensures DB consistency)
     if (io) {
@@ -979,19 +1003,23 @@ router.post("/verify", verifyToken, async (req, res) => {
         contractId: payment.contractId,
         paymentConfirmed: true
       });
-      io.to(`user_${user._id}`).emit('paymentStatusUpdated', {
-        appointmentId: payment.appointmentId,
-        paymentId: payment.paymentId,
-        contractId: payment.contractId,
-        paymentConfirmed: true
-      });
+      if (targetUserId) {
+        io.to(`user_${targetUserId}`).emit('paymentStatusUpdated', {
+          appointmentId: payment.appointmentId,
+          paymentId: payment.paymentId,
+          contractId: payment.contractId,
+          paymentConfirmed: true
+        });
+      }
     }
 
     // --- Get Updated Gamification Stats ---
     let gamification = null;
     try {
       const CoinService = (await import('../services/coinService.js')).default;
-      gamification = await CoinService.getBalance(user._id);
+      if (targetUserId) {
+        gamification = await CoinService.getBalance(targetUserId);
+      }
     } catch (err) {
       console.error("Error fetching updated gamification for PayPal response:", err);
     }
@@ -1021,13 +1049,25 @@ router.post('/razorpay/verify', verifyToken, async (req, res) => {
       return res.status(400).json({ message: 'Invalid gateway for this payment' });
     }
 
-    // Get appointment and user details for email
-    const appointment = await Booking.findById(payment.appointmentId)
-      .populate('buyerId', 'email username')
-      .populate('listingId', 'name');
+    // Get appointment/listing and user details safely (supports non-appointment payments too)
+    const appointment = payment.appointmentId
+      ? await Booking.findById(payment.appointmentId)
+          .populate('buyerId', 'email username firstName lastName')
+          .populate('listingId', 'name description address regularPrice discountPrice imageUrls')
+      : null;
 
-    const user = appointment.buyerId;
-    const listing = appointment.listingId;
+    const user = appointment?.buyerId || await User.findById(payment.userId).select('email username firstName lastName');
+    const listing = appointment?.listingId || (payment.listingId
+      ? await Listing.findById(payment.listingId).select('name description address regularPrice discountPrice imageUrls')
+      : null);
+    const paymentTargetName =
+      listing?.name ||
+      (payment.metadata?.get ? payment.metadata.get('planName') : payment.metadata?.planName) ||
+      (payment.paymentType === 'service_booking'
+        ? 'Home Service Booking'
+        : payment.paymentType === 'movers_booking'
+          ? 'Packers & Movers Booking'
+          : 'UrbanSetu Payment');
 
     // Check if payment was successful or failed
     if (paymentStatus === 'failed' || !razorpay_payment_id) {
@@ -1038,19 +1078,21 @@ router.post('/razorpay/verify', verifyToken, async (req, res) => {
       await payment.save();
 
       // Send payment failed email
-      try {
-        await sendPaymentFailedEmail(user.email, {
-          paymentId: payment.paymentId,
-          amount: payment.amount,
-          currency: payment.currency,
-          propertyName: listing.name,
-          appointmentDate: appointment.date ? new Date(appointment.date).toLocaleDateString() : 'N/A',
-          paymentType: payment.paymentType,
-          gateway: payment.gateway,
-          reason: 'Payment was declined or failed during processing'
-        });
-      } catch (emailError) {
-        console.error('Error sending payment failed email:', emailError);
+      if (user?.email) {
+        try {
+          await sendPaymentFailedEmail(user.email, {
+            paymentId: payment.paymentId,
+            amount: payment.amount,
+            currency: payment.currency,
+            propertyName: paymentTargetName,
+            appointmentDate: appointment?.date ? new Date(appointment.date).toLocaleDateString() : 'N/A',
+            paymentType: payment.paymentType,
+            gateway: payment.gateway,
+            reason: 'Payment was declined or failed during processing'
+          });
+        } catch (emailError) {
+          console.error('Error sending payment failed email:', emailError);
+        }
       }
 
       return res.status(400).json({
@@ -1075,19 +1117,21 @@ router.post('/razorpay/verify', verifyToken, async (req, res) => {
       await payment.save();
 
       // Send payment failed email for signature verification failure
-      try {
-        await sendPaymentFailedEmail(user.email, {
-          paymentId: payment.paymentId,
-          amount: payment.amount,
-          currency: payment.currency,
-          propertyName: listing.name,
-          appointmentDate: appointment.date ? new Date(appointment.date).toLocaleDateString() : 'N/A',
-          paymentType: payment.paymentType,
-          gateway: payment.gateway,
-          reason: 'Payment signature verification failed'
-        });
-      } catch (emailError) {
-        console.error('Error sending payment failed email:', emailError);
+      if (user?.email) {
+        try {
+          await sendPaymentFailedEmail(user.email, {
+            paymentId: payment.paymentId,
+            amount: payment.amount,
+            currency: payment.currency,
+            propertyName: paymentTargetName,
+            appointmentDate: appointment?.date ? new Date(appointment.date).toLocaleDateString() : 'N/A',
+            paymentType: payment.paymentType,
+            gateway: payment.gateway,
+            reason: 'Payment signature verification failed'
+          });
+        } catch (emailError) {
+          console.error('Error sending payment failed email:', emailError);
+        }
       }
 
       return res.status(400).json({
@@ -1115,11 +1159,13 @@ router.post('/razorpay/verify', verifyToken, async (req, res) => {
     const receiptUrl = payment.receiptUrl || `${backendUrl}/api/payments/${payment.paymentId}/receipt`;
     payment.receiptUrl = receiptUrl;
 
-    await Booking.findByIdAndUpdate(payment.appointmentId, {
-      paymentConfirmed: true,
-      visibleToBuyer: true,
-      visibleToSeller: true
-    });
+    if (payment.appointmentId) {
+      await Booking.findByIdAndUpdate(payment.appointmentId, {
+        paymentConfirmed: true,
+        visibleToBuyer: true,
+        visibleToSeller: true
+      });
+    }
 
     // DELAYED SAVE: Do not save here to prevent race condition.
     // await payment.save();
@@ -1695,48 +1741,53 @@ router.post('/razorpay/verify', verifyToken, async (req, res) => {
       }
 
       // Send payment success email to buyer (reusing existing appointment, user, listing variables)
-      try {
-        await sendPaymentSuccessEmail(user.email, {
-          paymentId: payment.paymentId,
-          amount: payment.amount,
-          currency: payment.currency,
-          propertyName: listing.name,
-          appointmentDate: appointment.date ? new Date(appointment.date).toLocaleDateString() : 'N/A',
-          receiptUrl: receiptUrl,
-          paymentType: payment.paymentType,
-          gateway: payment.gateway
-        });
-        console.log(`✅ Payment success email sent to buyer: ${user.email}`);
-      } catch (emailError) {
-        console.error('Error sending payment success email:', emailError);
+      if (user?.email) {
+        try {
+          await sendPaymentSuccessEmail(user.email, {
+            paymentId: payment.paymentId,
+            amount: payment.amount,
+            currency: payment.currency,
+            propertyName: paymentTargetName,
+            appointmentDate: appointment?.date ? new Date(appointment.date).toLocaleDateString() : 'N/A',
+            receiptUrl: receiptUrl,
+            paymentType: payment.paymentType,
+            gateway: payment.gateway
+          });
+          console.log(`✅ Payment success email sent to buyer: ${user.email}`);
+        } catch (emailError) {
+          console.error('Error sending payment success email:', emailError);
+        }
       }
 
-      // Send payment notification email to seller
-      try {
-        // Get seller details
-        await appointment.populate('sellerId', 'email username firstName lastName');
-        const seller = appointment.sellerId;
+      // Send payment notification email to seller when linked to an appointment & listing
+      if (appointment && listing) {
+        try {
+          await appointment.populate('sellerId', 'email username firstName lastName');
+          const seller = appointment.sellerId;
 
-        await sendSellerPaymentNotificationEmail(seller.email, {
-          appointmentId: appointment._id,
-          propertyName: listing.name,
-          propertyDescription: listing.description,
-          propertyAddress: listing.address,
-          propertyPrice: listing.regularPrice || listing.discountPrice,
-          propertyImages: listing.imageUrls || [],
-          date: appointment.date,
-          time: appointment.time,
-          buyerName: user.firstName && user.lastName
-            ? `${user.firstName} ${user.lastName}`
-            : user.username,
-          paymentAmount: payment.amount,
-          paymentCurrency: payment.currency,
-          paymentGateway: payment.gateway,
-          listingId: listing._id
-        });
-        console.log(`✅ Seller payment notification email sent to: ${seller.email}`);
-      } catch (sellerEmailError) {
-        console.error('Error sending seller payment notification email:', sellerEmailError);
+          if (seller?.email) {
+            await sendSellerPaymentNotificationEmail(seller.email, {
+              appointmentId: appointment._id,
+              propertyName: listing.name,
+              propertyDescription: listing.description,
+              propertyAddress: listing.address,
+              propertyPrice: listing.regularPrice || listing.discountPrice,
+              propertyImages: listing.imageUrls || [],
+              date: appointment.date,
+              time: appointment.time,
+              buyerName: user?.firstName && user?.lastName
+                ? `${user.firstName} ${user.lastName}`
+                : (user?.username || 'Buyer'),
+              paymentAmount: payment.amount,
+              paymentCurrency: payment.currency,
+              paymentGateway: payment.gateway,
+              listingId: listing._id
+            });
+            console.log(`✅ Seller payment notification email sent to: ${seller.email}`);
+          }
+        } catch (sellerEmailError) {
+          console.error('Error sending seller payment notification email:', sellerEmailError);
+        }
       }
     }
 
@@ -1744,7 +1795,10 @@ router.post('/razorpay/verify', verifyToken, async (req, res) => {
     let gamification = null;
     try {
       const CoinService = (await import('../services/coinService.js')).default;
-      gamification = await CoinService.getBalance(user._id);
+      const targetUserId = user?._id || payment.userId;
+      if (targetUserId) {
+        gamification = await CoinService.getBalance(targetUserId);
+      }
     } catch (err) {
       console.error("Error fetching updated gamification for Razorpay response:", err);
     }
@@ -2891,6 +2945,8 @@ router.get("/history", verifyToken, async (req, res) => {
         return res.status(404).json({ message: 'Appointment not found' });
       }
     } else {
+      // Backfill any historical completed PromotionOrders for this user before reading Payment history
+      await syncMissingPromotionPayments(userId);
       // For general payment history, only show user's own payments
       query.userId = userId;
     }
@@ -3043,6 +3099,8 @@ router.get("/stats/overview", verifyToken, async (req, res) => {
     if (user.role !== 'admin' && user.role !== 'rootadmin') {
       return res.status(403).json({ message: "Unauthorized" });
     }
+
+    await syncMissingPromotionPayments();
 
     const stats = await Payment.aggregate([
       {
@@ -3807,6 +3865,7 @@ router.get('/admin/list', verifyToken, async (req, res) => {
     if (user.role !== 'admin' && user.role !== 'rootadmin') {
       return res.status(403).json({ message: 'Unauthorized' });
     }
+    await syncMissingPromotionPayments();
     const { currency, status, gateway, paymentType, page = 1, limit = 20, q, fromDate, toDate, contractId } = req.query;
     const query = {};
     if (currency) query.currency = currency.toUpperCase();

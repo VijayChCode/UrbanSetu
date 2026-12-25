@@ -579,8 +579,10 @@ const MyPayments = () => {
               <option value="security_deposit">Security Deposit</option>
               <option value="booking_fee">Booking Fee</option>
               <option value="emi">Loan EMI</option>
-              <option value="listing_boost">Listing Boost</option>
+              <option value="listing_boost">Portfolio / Listing Boost</option>
               <option value="agent_subscription">Agent Subscription</option>
+              <option value="service_booking">Home Service Booking</option>
+              <option value="movers_booking">Packers &amp; Movers</option>
             </select>
             <button
               onClick={() => {
@@ -623,14 +625,17 @@ const MyPayments = () => {
                               p.paymentType === 'security_deposit' ? 'bg-yellow-100 text-yellow-700' :
                                 p.paymentType === 'listing_boost' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300' :
                                   p.paymentType === 'agent_subscription' ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300' :
-                                    'bg-gray-100 text-gray-700'
+                                    p.paymentType === 'service_booking' || p.paymentType === 'movers_booking' ? 'bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-300' :
+                                      'bg-gray-100 text-gray-700'
                             }`}>
                             {p.paymentType === 'monthly_rent' ? 'Rent' :
                               p.paymentType === 'advance' ? 'Advance' :
                                 p.paymentType === 'security_deposit' ? 'Security Deposit' :
-                                  p.paymentType === 'listing_boost' ? 'Listing Boost' :
+                                  p.paymentType === 'listing_boost' ? 'Portfolio Boost' :
                                     p.paymentType === 'agent_subscription' ? 'Agent Tier' :
-                                      p.paymentType?.replace('_', ' ')}
+                                      p.paymentType === 'service_booking' ? 'Service Booking' :
+                                        p.paymentType === 'movers_booking' ? 'Movers Booking' :
+                                          p.paymentType?.replace('_', ' ')}
                           </span>
                         )}
                       </div>
