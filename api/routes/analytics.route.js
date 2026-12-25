@@ -188,12 +188,17 @@ router.get('/property/:id/analytics', verifyToken, async (req, res) => {
       city: property.city,
       district: property.district,
       state: property.state,
+      landmark: property.landmark,
+      pincode: property.pincode,
       address: property.address,
+      locationLink: property.locationLink,
       type: property.type,
       bedrooms: property.bedrooms,
       latitude: property.latitude,
       longitude: property.longitude
     };
+
+    const forceRefresh = req.query.refresh === 'true';
 
     // Get all analytics data
     const [
@@ -203,7 +208,7 @@ router.get('/property/:id/analytics', verifyToken, async (req, res) => {
       trendsData
     ] = await Promise.all([
       realTimeDataService.getPropertyMarketData(id, location),
-      realTimeDataService.getLocationIntelligence(location),
+      realTimeDataService.getLocationIntelligence(location, { forceRefresh }),
       realTimeDataService.getWeatherData(location),
       realTimeDataService.getMarketTrends(location)
     ]);
@@ -240,6 +245,43 @@ router.get('/property/:id/analytics', verifyToken, async (req, res) => {
   } catch (error) {
     console.error('Error fetching comprehensive analytics:', error);
     res.status(500).json({ error: 'Failed to fetch comprehensive analytics' });
+  }
+});
+
+// Get live nearby POIs, Transit Score, and Walkability Score for a property
+router.get('/property/:id/nearby-transit', verifyToken, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const forceRefresh = req.query.refresh === 'true';
+
+    const property = await Listing.findById(id);
+    if (!property) {
+      return res.status(404).json({ success: false, error: 'Property not found' });
+    }
+
+    const location = {
+      city: property.city,
+      district: property.district,
+      state: property.state,
+      landmark: property.landmark,
+      pincode: property.pincode,
+      address: property.address,
+      locationLink: property.locationLink,
+      type: property.type,
+      bedrooms: property.bedrooms,
+      latitude: property.latitude,
+      longitude: property.longitude
+    };
+
+    const locationData = await realTimeDataService.getLocationIntelligence(location, { forceRefresh });
+
+    res.json({
+      success: true,
+      data: locationData
+    });
+  } catch (error) {
+    console.error('Error fetching live nearby POIs & transit score:', error);
+    res.status(500).json({ success: false, error: 'Failed to fetch live nearby POIs and transit score' });
   }
 });
 

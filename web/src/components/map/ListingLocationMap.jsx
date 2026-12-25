@@ -3,7 +3,8 @@ import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import {
   FaMapMarkerAlt, FaRoute, FaLock, FaSchool, FaHospital,
-  FaUtensils, FaShoppingCart, FaSubway, FaExternalLinkAlt
+  FaUtensils, FaShoppingCart, FaSubway, FaExternalLinkAlt,
+  FaTree, FaPills
 } from 'react-icons/fa';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -23,11 +24,13 @@ const MAP_STYLES = {
 };
 
 const POI_CATEGORIES = [
-  { id: 'school', label: 'Schools', query: 'school', icon: FaSchool, color: '#2563eb' },
-  { id: 'hospital', label: 'Hospitals', query: 'hospital', icon: FaHospital, color: '#dc2626' },
-  { id: 'transit', label: 'Transit', query: 'metro station bus stand', icon: FaSubway, color: '#7c3aed' },
-  { id: 'restaurant', label: 'Dining', query: 'restaurant cafe', icon: FaUtensils, color: '#d97706' },
-  { id: 'shopping', label: 'Shopping', query: 'supermarket mall', icon: FaShoppingCart, color: '#059669' }
+  { id: 'transit', label: 'Transit', query: 'metro station bus stand', backendKey: 'transit', icon: FaSubway, color: '#7c3aed' },
+  { id: 'school', label: 'Schools', query: 'school', backendKey: 'school', icon: FaSchool, color: '#2563eb' },
+  { id: 'hospital', label: 'Hospitals', query: 'hospital', backendKey: 'hospital', icon: FaHospital, color: '#dc2626' },
+  { id: 'restaurant', label: 'Dining', query: 'restaurant cafe', backendKey: 'restaurant', icon: FaUtensils, color: '#d97706' },
+  { id: 'shopping', label: 'Shopping', query: 'supermarket mall', backendKey: 'shopping_mall', icon: FaShoppingCart, color: '#059669' },
+  { id: 'park', label: 'Parks', query: 'park', backendKey: 'park', icon: FaTree, color: '#16a34a' },
+  { id: 'pharmacy', label: 'Pharmacy', query: 'pharmacy', backendKey: 'pharmacy', icon: FaPills, color: '#0d9488' }
 ];
 
 const EMPTY_FC = { type: 'FeatureCollection', features: [] };
@@ -42,7 +45,9 @@ const escapeHtml = (str = '') =>
 export default function ListingLocationMap({
   listing,
   isAuthenticated = false,
-  isAdminContext = false
+  isAdminContext = false,
+  locationData = null,
+  externalPoiCategory = null
 }) {
   const navigate = useNavigate();
   const mapContainerRef = useRef(null);
@@ -223,11 +228,11 @@ export default function ListingLocationMap({
     drawRadiusLayer(map, resolved.coords, isAuthenticated ? radiusKm : 3);
   }, [radiusKm, mapLoaded, resolved?.coords, isAuthenticated]);
 
-  // Fetch & display nearby POIs via Mapbox Geocoding API
-  const handleSelectPoiCategory = async (category) => {
+  // Fetch & plot POIs prioritizing verified live backend OSM/provider coords, falling back to Mapbox Places
+  const handleSelectPoiCategory = async (category, forceOpen = false) => {
     if (!isAuthenticated || !resolved?.coords || !MAPBOX_ACCESS_TOKEN) return;
 
-    if (activePoiCategory === category.id) {
+    if (!forceOpen && activePoiCategory === category.id) {
       setActivePoiCategory(null);
       setPois([]);
       poiMarkersRef.current.forEach((m) => m.remove());
@@ -240,33 +245,14 @@ export default function ListingLocationMap({
     poiMarkersRef.current.forEach((m) => m.remove());
     poiMarkersRef.current = [];
 
-    try {
-      const [lng, lat] = resolved.coords;
-      const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(category.query)}.json?proximity=${lng},${lat}&country=in&types=poi&limit=6&access_token=${MAPBOX_ACCESS_TOKEN}`;
-      const res = await fetch(url);
-      if (!res.ok) throw new Error('POI lookup failed');
-      const data = await res.json();
-      const features = Array.isArray(data.features) ? data.features : [];
-
-      const mapped = features
-        .filter((f) => Array.isArray(f.center) && f.center.length === 2)
-        .map((f) => ({
-          id: f.id,
-          name: f.text || f.place_name,
-          fullAddress: f.place_name,
-          coords: f.center,
-          distanceKm: haversineDistanceKm(resolved.coords, f.center)
-        }))
-        .sort((a, b) => a.distanceKm - b.distanceKm);
-
-      setPois(mapped);
-
+    const plotPoisOnMap = (items) => {
+      setPois(items);
       const map = mapRef.current;
-      if (map && mapped.length > 0) {
+      if (map && items.length > 0) {
         const bounds = new mapboxgl.LngLatBounds();
         bounds.extend(resolved.coords);
 
-        mapped.forEach((poi) => {
+        items.forEach((poi) => {
           bounds.extend(poi.coords);
           const el = document.createElement('div');
           el.style.backgroundColor = category.color;
@@ -286,12 +272,70 @@ export default function ListingLocationMap({
 
         map.fitBounds(bounds, { padding: 55, maxZoom: 15, duration: 600 });
       }
+    };
+
+    try {
+      // 1. Try pre-fetched live Overpass + provider POIs from locationData first
+      const backendArr = category.backendKey === 'transit'
+        ? locationData?.transportData?.stations
+        : locationData?.amenities?.[category.backendKey];
+
+      const liveItemsWithCoords = Array.isArray(backendArr)
+        ? backendArr
+            .filter((p) => Number.isFinite(p?.lat) && Number.isFinite(p?.lng))
+            .slice(0, 8)
+            .map((p, idx) => ({
+              id: `${category.id}-${idx}-${p.name}`,
+              name: p.name,
+              fullAddress: p.vicinity || p.name,
+              coords: [p.lng, p.lat],
+              distanceKm: Number.isFinite(Number(p.distance))
+                ? Number(p.distance)
+                : haversineDistanceKm(resolved.coords, [p.lng, p.lat])
+            }))
+            .sort((a, b) => a.distanceKm - b.distanceKm)
+        : [];
+
+      if (liveItemsWithCoords.length > 0) {
+        plotPoisOnMap(liveItemsWithCoords);
+        setLoadingPois(false);
+        return;
+      }
+
+      // 2. Fallback to live Mapbox Places search centered at resolved coordinates
+      const [lng, lat] = resolved.coords;
+      const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(category.query)}.json?proximity=${lng},${lat}&country=in&types=poi&limit=6&access_token=${MAPBOX_ACCESS_TOKEN}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('POI lookup failed');
+      const data = await res.json();
+      const features = Array.isArray(data.features) ? data.features : [];
+
+      const mapped = features
+        .filter((f) => Array.isArray(f.center) && f.center.length === 2)
+        .map((f) => ({
+          id: f.id,
+          name: f.text || f.place_name,
+          fullAddress: f.place_name,
+          coords: f.center,
+          distanceKm: haversineDistanceKm(resolved.coords, f.center)
+        }))
+        .sort((a, b) => a.distanceKm - b.distanceKm);
+
+      plotPoisOnMap(mapped);
     } catch {
       setPois([]);
     } finally {
       setLoadingPois(false);
     }
   };
+
+  useEffect(() => {
+    if (!externalPoiCategory?.key || !mapLoaded || !resolved?.coords || !isAuthenticated) return;
+    const cat = POI_CATEGORIES.find((c) => c.id === externalPoiCategory.key || c.backendKey === externalPoiCategory.key);
+    if (cat) {
+      handleSelectPoiCategory(cat, true);
+    }
+  }, [externalPoiCategory?.nonce, mapLoaded, resolved?.coords?.[0], isAuthenticated]);
 
   const handleOpenRoutePlanner = () => {
     const base = isAdminContext ? '/admin/route-planner' : '/user/route-planner';

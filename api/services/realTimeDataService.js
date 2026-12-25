@@ -85,31 +85,100 @@ class RealTimeDataService {
     });
   }
 
-  // 2. Location Intelligence
-  async getLocationIntelligence(location) {
-    // Ensure we have coordinates first, then compose cache key
+  // 2. Location Intelligence (Multi-source Live POIs + Transit Score + Walkability)
+  async getLocationIntelligence(location, options = {}) {
+    const forceRefresh = Boolean(options.forceRefresh);
     const coords = await this.resolveCoordinates(location);
-    const latKey = (typeof coords.lat === 'number' && !isNaN(coords.lat)) ? coords.lat.toFixed(3) : 'nil';
-    const lngKey = (typeof coords.lng === 'number' && !isNaN(coords.lng)) ? coords.lng.toFixed(3) : 'nil';
-    const cacheKey = `location_intel_${location.city || 'NA'}_${location.district || 'NA'}_${latKey}_${lngKey}`;
+    const hasValidCoords = coords.precision !== 'unresolved' && !(coords.lat === 0 && coords.lng === 0);
+    const latKey = hasValidCoords ? coords.lat.toFixed(4) : 'nil';
+    const lngKey = hasValidCoords ? coords.lng.toFixed(4) : 'nil';
+    const cacheKey = `location_intel_v2_${location.city || 'NA'}_${location.district || 'NA'}_${latKey}_${lngKey}`;
+
+    if (forceRefresh) {
+      this.cache.delete(cacheKey);
+    }
 
     return await this.getCachedData(cacheKey, async () => {
       try {
-        const locWithCoords = { ...location, latitude: coords.lat, longitude: coords.lng };
+        const locWithCoords = {
+          ...location,
+          latitude: hasValidCoords ? coords.lat : null,
+          longitude: hasValidCoords ? coords.lng : null,
+          coordPrecision: coords.precision
+        };
 
-        const [amenities, crimeData, schoolData, transportData] = await Promise.all([
-          this.getNearbyAmenities(locWithCoords),
+        // Run OSM Overpass unified query + existing provider enrichment in parallel when coordinates are valid
+        const [overpassData, mapboxAndProviderAmenities, crimeData, schoolData, transportProviderData] = await Promise.all([
+          hasValidCoords ? this.fetchOverpassPOIsAndTransit(coords.lat, coords.lng) : Promise.resolve(null),
+          hasValidCoords ? this.getNearbyAmenities(locWithCoords) : Promise.resolve({}),
           this.getCrimeData(locWithCoords),
-          this.getSchoolData(locWithCoords),
-          this.getTransportData(locWithCoords)
+          hasValidCoords ? this.getSchoolData(locWithCoords) : Promise.resolve({ schools: [], averageRating: 0, totalSchools: 0 }),
+          hasValidCoords ? this.getTransportData(locWithCoords) : Promise.resolve({ stations: [], connectivityScore: 0, totalStations: 0 })
         ]);
+
+        const amenities = this.mergeCategorizedPOIs(overpassData?.amenities, mapboxAndProviderAmenities, coords.lat, coords.lng);
+        const rawStations = this.deduplicatePOIs([
+          ...(overpassData?.stations || []),
+          ...(transportProviderData?.stations || [])
+        ]).sort((a, b) => a.distance - b.distance);
+
+        const rawAirports = this.deduplicatePOIs([
+          ...(overpassData?.airports || []),
+          ...(amenities.airport || [])
+        ]).sort((a, b) => a.distance - b.distance);
+        if (rawAirports.length > 0) {
+          amenities.airport = rawAirports.slice(0, 3);
+        }
+
+        // Merge enriched school data into schools array if needed
+        const mergedSchools = this.deduplicatePOIs([
+          ...(amenities.school || []),
+          ...(schoolData?.schools || [])
+        ]).sort((a, b) => a.distance - b.distance);
+        amenities.school = mergedSchools.slice(0, 12);
+
+        const transitMetrics = this.calculateTransitScore(rawStations, amenities.airport || []);
+        const walkability = this.calculateWalkabilityScore(amenities);
+
+        const transportData = {
+          stations: rawStations.slice(0, 12),
+          airports: (amenities.airport || []).slice(0, 3),
+          connectivityScore: transitMetrics.connectivityComponent,
+          transitScore: transitMetrics.score,
+          transitGrade: transitMetrics.grade,
+          transitBreakdown: transitMetrics.breakdown,
+          nearestStation: transitMetrics.nearestStation,
+          nearestMetroOrRail: transitMetrics.nearestMetroOrRail,
+          nearestBus: transitMetrics.nearestBus,
+          nearestAirport: transitMetrics.nearestAirport,
+          commuteEstimates: transitMetrics.commuteEstimates,
+          totalStations: rawStations.length
+        };
+
+        const sourcesUsed = new Set();
+        if (overpassData?.sourceUsed) sourcesUsed.add('OpenStreetMap Live');
+        if (this.apiKeys.mapbox && hasValidCoords) sourcesUsed.add('Mapbox Places');
+        if (this.apiKeys.googlePlaces && hasValidCoords) sourcesUsed.add('Google Places');
+
+        const enrichedSchoolData = {
+          schools: mergedSchools.slice(0, 10),
+          averageRating: schoolData?.averageRating || (mergedSchools.length > 0 ? 4.2 : 0),
+          totalSchools: mergedSchools.length
+        };
 
         return {
           amenities,
           crimeData,
-          schoolData,
+          schoolData: enrichedSchoolData,
           transportData,
-          locationScore: this.calculateLocationScore(amenities, crimeData, schoolData, transportData),
+          transitMetrics,
+          walkability,
+          resolvedCoordinates: hasValidCoords
+            ? { lat: coords.lat, lng: coords.lng, precision: coords.precision, source: coords.source }
+            : null,
+          dataSource: sourcesUsed.size > 0 ? Array.from(sourcesUsed).join(' + ') : 'Unavailable',
+          isLive: sourcesUsed.size > 0 && hasValidCoords,
+          locationScore: this.calculateLocationScore(amenities, crimeData, enrichedSchoolData, transportData),
           lastUpdated: new Date()
         };
       } catch (error) {
@@ -119,39 +188,134 @@ class RealTimeDataService {
     });
   }
 
-  // Resolve coordinates from location using Mapbox (preferred) or fallback to zeros
-  async resolveCoordinates(location) {
-    const hasCoords = typeof location.latitude === 'number' && typeof location.longitude === 'number' && !isNaN(location.latitude) && !isNaN(location.longitude);
-    if (hasCoords) {
-      return { lat: location.latitude, lng: location.longitude };
+  // Extract [lat, lng] from Google Maps / Mapbox / OpenStreetMap locationLink URLs
+  parseCoordsFromLocationLink(url) {
+    if (!url || typeof url !== 'string') return null;
+
+    const isValid = (lat, lng) =>
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      lat >= -90 &&
+      lat <= 90 &&
+      lng >= -180 &&
+      lng <= 180 &&
+      !(lat === 0 && lng === 0);
+
+    const atMatch = url.match(/@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/);
+    if (atMatch) {
+      const lat = parseFloat(atMatch[1]);
+      const lng = parseFloat(atMatch[2]);
+      if (isValid(lat, lng)) return { lat, lng };
     }
 
-    // Try Mapbox geocoding if available
+    const queryMatch = url.match(/[?&](?:q|ll|destination|query|center)=(-?\d+(?:\.\d+)?)(?:,|%2C)\s*(-?\d+(?:\.\d+)?)/i);
+    if (queryMatch) {
+      const lat = parseFloat(queryMatch[1]);
+      const lng = parseFloat(queryMatch[2]);
+      if (isValid(lat, lng)) return { lat, lng };
+    }
+
+    const dataMatch = url.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);
+    if (dataMatch) {
+      const lat = parseFloat(dataMatch[1]);
+      const lng = parseFloat(dataMatch[2]);
+      if (isValid(lat, lng)) return { lat, lng };
+    }
+
+    const osmMatch = url.match(/#map=\d+\/(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)/);
+    if (osmMatch) {
+      const lat = parseFloat(osmMatch[1]);
+      const lng = parseFloat(osmMatch[2]);
+      if (isValid(lat, lng)) return { lat, lng };
+    }
+
+    return null;
+  }
+
+  // Resolve coordinates from numeric lat/lng, locationLink, Mapbox Geocoding, or OSM Nominatim
+  async resolveCoordinates(location = {}) {
+    const hasCoords =
+      typeof location.latitude === 'number' &&
+      typeof location.longitude === 'number' &&
+      !isNaN(location.latitude) &&
+      !isNaN(location.longitude) &&
+      !(location.latitude === 0 && location.longitude === 0);
+    if (hasCoords) {
+      return { lat: location.latitude, lng: location.longitude, precision: 'exact', source: 'stored_coords' };
+    }
+
+    const parsedLink = this.parseCoordsFromLocationLink(location.locationLink);
+    if (parsedLink) {
+      return { ...parsedLink, precision: 'exact', source: 'location_link' };
+    }
+
+    const queries = [
+      [location.landmark, location.city, location.district, location.state, location.pincode].filter(Boolean).join(', ').trim(),
+      [location.address, location.city, location.state].filter(Boolean).join(', ').trim(),
+      [location.city, location.district, location.state].filter(Boolean).join(', ').trim(),
+      [location.city || location.state].filter(Boolean).join(', ').trim()
+    ].filter(Boolean);
+
+    // Deduplicate query variants
+    const uniqueQueries = [...new Set(queries)];
+
     if (this.apiKeys.mapbox) {
-      try {
-        const queryParts = [location.address, location.district, location.city, location.state].filter(Boolean);
-        const query = (queryParts.join(', ')).trim() || location.city || location.state;
-        if (query) {
-          const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json`;
+      for (let i = 0; i < uniqueQueries.length; i++) {
+        try {
+          const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(uniqueQueries[i])}.json`;
           const response = await axios.get(url, {
             params: {
+              country: 'in',
               limit: 1,
               access_token: this.apiKeys.mapbox
-            }
+            },
+            timeout: 5000
           });
-          const feature = response.data && response.data.features && response.data.features[0];
+          const feature = response.data?.features?.[0];
           if (feature && Array.isArray(feature.center) && feature.center.length === 2) {
-            return { lat: feature.center[1], lng: feature.center[0] };
+            return {
+              lat: feature.center[1],
+              lng: feature.center[0],
+              precision: i === 0 && location.landmark ? 'locality' : 'city',
+              source: 'mapbox_geocoding'
+            };
           }
+        } catch (err) {
+          console.error('Error resolving coordinates via Mapbox:', err?.message || err);
         }
-      } catch (err) {
-        console.error('Error resolving coordinates via Mapbox:', err);
       }
     }
 
-  // Fallback to 0,0 to avoid crashing; downstream will produce mock or empty
-  return { lat: 0, lng: 0 };
-}
+    // Fallback to OpenStreetMap Nominatim Geocoding (no API key required)
+    for (let i = 0; i < uniqueQueries.length; i++) {
+      try {
+        const response = await axios.get('https://nominatim.openstreetmap.org/search', {
+          params: {
+            q: uniqueQueries[i],
+            format: 'json',
+            limit: 1
+          },
+          headers: {
+            'User-Agent': 'UrbanSetu-RealEstate-Platform/1.0'
+          },
+          timeout: 5000
+        });
+        const top = Array.isArray(response.data) ? response.data[0] : null;
+        if (top && top.lat && top.lon) {
+          return {
+            lat: parseFloat(top.lat),
+            lng: parseFloat(top.lon),
+            precision: i === 0 && location.landmark ? 'locality' : 'city',
+            source: 'osm_nominatim'
+          };
+        }
+      } catch (nomErr) {
+        console.error('Error resolving coordinates via Nominatim:', nomErr?.message || nomErr);
+      }
+    }
+
+    return { lat: 0, lng: 0, precision: 'unresolved', source: 'none' };
+  }
 
   // Check if Foursquare API should be used
   isFoursquareAvailable() {
@@ -172,51 +336,235 @@ class RealTimeDataService {
     }
   }
 
-  // Mock data generators for when APIs are unavailable
+  // Unified live OpenStreetMap Overpass query for real nearby POIs, transit stations & airports
+  async fetchOverpassPOIsAndTransit(lat, lng) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) {
+      return null;
+    }
+
+    const query = `
+      [out:json][timeout:10];
+      (
+        nwr(around:4500,${lat},${lng})["amenity"~"^(hospital|clinic|doctors|pharmacy|school|college|university|restaurant|cafe|fast_food|bank|atm|fuel|bus_station|marketplace)$"];
+        nwr(around:4000,${lat},${lng})["shop"~"^(supermarket|mall|department_store|convenience)$"];
+        nwr(around:3500,${lat},${lng})["leisure"~"^(park|garden|fitness_centre|sports_centre)$"];
+        nwr(around:4500,${lat},${lng})["railway"~"^(station|halt|subway_entrance|tram_stop)$"];
+        nwr(around:2500,${lat},${lng})["highway"="bus_stop"];
+        nwr(around:3500,${lat},${lng})["public_transport"~"^(station|platform)$"];
+        nwr(around:45000,${lat},${lng})["aeroway"="aerodrome"];
+      );
+      out center 120;
+    `;
+
+    const endpoints = [
+      'https://overpass-api.de/api/interpreter',
+      'https://overpass.kumi.systems/api/interpreter'
+    ];
+
+    let elements = null;
+    for (const endpoint of endpoints) {
+      try {
+        const response = await axios.post(
+          endpoint,
+          `data=${encodeURIComponent(query)}`,
+          {
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              'User-Agent': 'UrbanSetu-RealEstate-Platform/1.0'
+            },
+            timeout: 9000
+          }
+        );
+        if (Array.isArray(response.data?.elements)) {
+          elements = response.data.elements;
+          break;
+        }
+      } catch (err) {
+        console.warn(`Overpass endpoint ${endpoint} failed:`, err?.message || err);
+      }
+    }
+
+    if (!elements) return null;
+
+    const amenities = {
+      restaurant: [],
+      hospital: [],
+      school: [],
+      shopping_mall: [],
+      park: [],
+      gym: [],
+      pharmacy: [],
+      bank: [],
+      gas_station: [],
+      airport: []
+    };
+    const stations = [];
+    const airports = [];
+
+    for (const el of elements) {
+      const elLat = el.lat ?? el.center?.lat;
+      const elLng = el.lon ?? el.center?.lon;
+      if (!Number.isFinite(elLat) || !Number.isFinite(elLng)) continue;
+
+      const tags = el.tags || {};
+      const name = (tags.name || tags['name:en'] || '').trim();
+      if (!name) continue; // Only include real named POIs
+
+      const distance = Number(this.calculateDistance(lat, lng, elLat, elLng).toFixed(2));
+      const vicinity = [tags['addr:street'], tags['addr:suburb'] || tags['addr:city']].filter(Boolean).join(', ');
+      const eta = this.estimateTravelTimes(distance);
+
+      const baseItem = {
+        name,
+        lat: elLat,
+        lng: elLng,
+        distance,
+        walkMinutes: eta.walkMinutes,
+        driveMinutes: eta.driveMinutes,
+        vicinity,
+        source: 'osm_overpass'
+      };
+
+      // Airport check (up to 45 km)
+      if (tags.aeroway === 'aerodrome') {
+        if (distance <= 45) {
+          airports.push({ ...baseItem, category: 'airport', subType: 'airport' });
+        }
+        continue;
+      }
+
+      // Transit station check (within 4.5 km)
+      const isRailOrMetro = Boolean(
+        tags.railway ||
+        tags.station === 'subway' ||
+        tags.subway === 'yes' ||
+        /metro|rail|station|junction|terminal/i.test(name)
+      );
+      const isBus = Boolean(tags.highway === 'bus_stop' || tags.amenity === 'bus_station');
+
+      if (tags.railway || tags.amenity === 'bus_station' || tags.highway === 'bus_stop' || tags.public_transport) {
+        if (distance <= 4.5) {
+          const mode = tags.station === 'subway' || tags.subway === 'yes' || /metro/i.test(name)
+            ? 'metro'
+            : tags.railway
+              ? 'rail'
+              : isBus
+                ? 'bus'
+                : isRailOrMetro
+                  ? 'rail'
+                  : 'transit';
+          stations.push({ ...baseItem, mode, subType: mode, category: 'transit' });
+        }
+        continue;
+      }
+
+      if (distance > 5.0) continue;
+
+      if (['restaurant', 'cafe', 'fast_food'].includes(tags.amenity)) {
+        amenities.restaurant.push({ ...baseItem, category: 'restaurant', subType: tags.amenity });
+      } else if (['hospital', 'clinic', 'doctors'].includes(tags.amenity)) {
+        amenities.hospital.push({ ...baseItem, category: 'hospital', subType: tags.amenity });
+      } else if (tags.amenity === 'pharmacy') {
+        amenities.pharmacy.push({ ...baseItem, category: 'pharmacy', subType: 'pharmacy' });
+      } else if (['school', 'college', 'university'].includes(tags.amenity)) {
+        amenities.school.push({ ...baseItem, category: 'school', subType: tags.amenity });
+      } else if (['mall', 'supermarket', 'department_store', 'convenience'].includes(tags.shop) || tags.amenity === 'marketplace') {
+        amenities.shopping_mall.push({ ...baseItem, category: 'shopping_mall', subType: tags.shop || 'marketplace' });
+      } else if (['park', 'garden'].includes(tags.leisure)) {
+        amenities.park.push({ ...baseItem, category: 'park', subType: tags.leisure });
+      } else if (['fitness_centre', 'sports_centre'].includes(tags.leisure)) {
+        amenities.gym.push({ ...baseItem, category: 'gym', subType: tags.leisure });
+      } else if (['bank', 'atm'].includes(tags.amenity)) {
+        amenities.bank.push({ ...baseItem, category: 'bank', subType: tags.amenity });
+      } else if (tags.amenity === 'fuel') {
+        amenities.gas_station.push({ ...baseItem, category: 'gas_station', subType: 'fuel' });
+      }
+    }
+
+    Object.keys(amenities).forEach((k) => {
+      amenities[k] = this.deduplicatePOIs(amenities[k]).sort((a, b) => a.distance - b.distance).slice(0, 12);
+    });
+    if (airports.length > 0) {
+      amenities.airport = this.deduplicatePOIs(airports).sort((a, b) => a.distance - b.distance).slice(0, 3);
+    }
+
+    return {
+      amenities,
+      stations: this.deduplicatePOIs(stations).sort((a, b) => a.distance - b.distance).slice(0, 15),
+      airports: amenities.airport,
+      sourceUsed: true
+    };
+  }
+
+  estimateTravelTimes(distanceKm) {
+    const dist = Number(distanceKm);
+    if (!Number.isFinite(dist) || dist < 0) return { walkMinutes: null, driveMinutes: null };
+    return {
+      walkMinutes: Math.max(1, Math.round(dist * 12)), // ~5 km/h walk
+      driveMinutes: Math.max(1, Math.round(dist * 2.4)) // ~25 km/h city speed
+    };
+  }
+
+  deduplicatePOIs(list = []) {
+    const seen = new Set();
+    const out = [];
+    for (const item of list) {
+      if (!item || !item.name) continue;
+      const key = item.name.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 28);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        ...item,
+        distance: Number((Number(item.distance) || 0).toFixed(2)),
+        walkMinutes: item.walkMinutes ?? this.estimateTravelTimes(item.distance).walkMinutes,
+        driveMinutes: item.driveMinutes ?? this.estimateTravelTimes(item.distance).driveMinutes
+      });
+    }
+    return out;
+  }
+
+  mergeCategorizedPOIs(primary = {}, secondary = {}, refLat = 0, refLng = 0) {
+    const categories = ['restaurant', 'hospital', 'school', 'shopping_mall', 'park', 'gym', 'pharmacy', 'bank', 'gas_station', 'airport'];
+    const merged = {};
+    for (const cat of categories) {
+      const a = Array.isArray(primary?.[cat]) ? primary[cat] : [];
+      const b = Array.isArray(secondary?.[cat]) ? secondary[cat] : [];
+      const maxKm = cat === 'airport' ? 60 : 6.0;
+      const combined = this.deduplicatePOIs([...a, ...b]).filter((item) => item.distance <= maxKm);
+      merged[cat] = combined.sort((x, y) => x.distance - y.distance).slice(0, 12);
+    }
+    return merged;
+  }
+
+  // Fallback helper for empty live POI state when providers are unreachable
   getMockAmenities() {
     return {
-      restaurant: [
-        { name: 'Local Restaurant', rating: 4.2, distance: 0.5, vicinity: 'Nearby area' },
-        { name: 'Cafe Corner', rating: 4.0, distance: 0.8, vicinity: 'Main street' }
-      ],
-      hospital: [
-        { name: 'City Hospital', rating: 4.5, distance: 1.2, vicinity: 'Medical district' }
-      ],
-      school: [
-        { name: 'Public School', rating: 4.0, distance: 0.6, vicinity: 'Education zone' }
-      ],
-      shopping_mall: [
-        { name: 'Shopping Center', rating: 4.1, distance: 1.0, vicinity: 'Commercial area' }
-      ],
-      bank: [
-        { name: 'Local Bank', rating: 4.0, distance: 0.7, vicinity: 'Financial district' }
-      ],
-      pharmacy: [
-        { name: 'Health Pharmacy', rating: 4.3, distance: 0.4, vicinity: 'Health center' }
-      ]
+      restaurant: [],
+      hospital: [],
+      school: [],
+      shopping_mall: [],
+      park: [],
+      gym: [],
+      pharmacy: [],
+      bank: [],
+      gas_station: [],
+      airport: []
     };
   }
 
   getMockSchoolData() {
     return {
-      schools: [
-        { name: 'Public Elementary School', rating: 4.2, distance: 0.6, vicinity: 'Education zone' },
-        { name: 'High School', rating: 4.0, distance: 1.2, vicinity: 'School district' },
-        { name: 'Private Academy', rating: 4.5, distance: 1.8, vicinity: 'Upscale area' }
-      ],
-      averageRating: 4.2,
-      totalSchools: 3
+      schools: [],
+      averageRating: 0,
+      totalSchools: 0
     };
   }
 
   getMockTransportData() {
     return {
-      stations: [
-        { name: 'Central Station', distance: 0.8, vicinity: 'Transport hub' },
-        { name: 'Bus Terminal', distance: 1.2, vicinity: 'Transit center' }
-      ],
-      connectivityScore: 75,
-      totalStations: 2
+      stations: [],
+      connectivityScore: 0,
+      totalStations: 0
     };
   }
 
@@ -326,12 +674,25 @@ class RealTimeDataService {
               }
             });
 
-            amenities[item.key] = (response.data.features || []).map(place => ({
-              name: place.text || place.place_name,
-              rating: 0, // Mapbox does not provide ratings
-              distance: this.calculateDistance(lat, lng, place.center[1], place.center[0]),
-              vicinity: place.properties && place.properties.address ? place.properties.address : (place.place_name || '')
-            }));
+            amenities[item.key] = (response.data.features || [])
+              .map(place => {
+                const pLat = place.center?.[1];
+                const pLng = place.center?.[0];
+                const dist = Number(this.calculateDistance(lat, lng, pLat, pLng).toFixed(2));
+                const eta = this.estimateTravelTimes(dist);
+                return {
+                  name: place.text || place.place_name,
+                  lat: pLat,
+                  lng: pLng,
+                  rating: 0,
+                  distance: dist,
+                  walkMinutes: eta.walkMinutes,
+                  driveMinutes: eta.driveMinutes,
+                  vicinity: place.properties && place.properties.address ? place.properties.address : (place.place_name || ''),
+                  source: 'mapbox'
+                };
+              })
+              .filter(p => p.distance <= (item.key === 'airport' ? 60 : 6));
           } catch (error) {
             console.error(`Error fetching ${item.key} amenities from Mapbox:`, error);
           }
@@ -465,12 +826,25 @@ class RealTimeDataService {
         });
 
         const features = response.data.features || [];
-        const schools = features.map(school => ({
-          name: school.text || school.place_name,
-          rating: 0,
-          distance: this.calculateDistance(lat, lng, school.center[1], school.center[0]),
-          vicinity: school.properties && school.properties.address ? school.properties.address : (school.place_name || '')
-        }));
+        const schools = features
+          .map(school => {
+            const sLat = school.center?.[1];
+            const sLng = school.center?.[0];
+            const dist = Number(this.calculateDistance(lat, lng, sLat, sLng).toFixed(2));
+            const eta = this.estimateTravelTimes(dist);
+            return {
+              name: school.text || school.place_name,
+              lat: sLat,
+              lng: sLng,
+              rating: 0,
+              distance: dist,
+              walkMinutes: eta.walkMinutes,
+              driveMinutes: eta.driveMinutes,
+              vicinity: school.properties && school.properties.address ? school.properties.address : (school.place_name || ''),
+              source: 'mapbox'
+            };
+          })
+          .filter(s => s.distance <= 6);
 
         return {
           schools: schools.slice(0, 10),
@@ -613,11 +987,27 @@ class RealTimeDataService {
               }
             });
 
-            const items = (response.data.features || []).map(station => ({
-              name: station.text || station.place_name,
-              distance: this.calculateDistance(lat, lng, station.center[1], station.center[0]),
-              vicinity: station.properties && station.properties.address ? station.properties.address : (station.place_name || '')
-            }));
+            const items = (response.data.features || [])
+              .map(station => {
+                const stLat = station.center?.[1];
+                const stLng = station.center?.[0];
+                const dist = Number(this.calculateDistance(lat, lng, stLat, stLng).toFixed(2));
+                const eta = this.estimateTravelTimes(dist);
+                const mode = q.includes('metro') ? 'metro' : q.includes('train') ? 'rail' : q.includes('bus') ? 'bus' : 'transit';
+                return {
+                  name: station.text || station.place_name,
+                  lat: stLat,
+                  lng: stLng,
+                  mode,
+                  subType: mode,
+                  distance: dist,
+                  walkMinutes: eta.walkMinutes,
+                  driveMinutes: eta.driveMinutes,
+                  vicinity: station.properties && station.properties.address ? station.properties.address : (station.place_name || ''),
+                  source: 'mapbox'
+                };
+              })
+              .filter(s => s.distance <= 6);
 
             stationsCombined = stationsCombined.concat(items);
           } catch (innerErr) {
@@ -794,27 +1184,158 @@ class RealTimeDataService {
 
   calculateLocationScore(amenities, crimeData, schoolData, transportData) {
     let score = 0;
-    
+
     // Amenities score (0-30)
-    const amenityCount = Object.values(amenities).reduce((sum, arr) => sum + arr.length, 0);
-    score += Math.min(amenityCount * 2, 30);
-    
+    const amenityCount = Object.values(amenities || {}).reduce((sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0), 0);
+    score += Math.min(amenityCount * 1.5, 30);
+
     // Crime score (0-25)
-    score += crimeData.safetyScore * 0.25;
-    
+    score += (crimeData?.safetyScore || 75) * 0.25;
+
     // School score (0-25)
-    score += schoolData.averageRating * 5;
-    
+    score += Math.min(25, (schoolData?.averageRating || 4) * 5);
+
     // Transport score (0-20)
-    score += transportData.connectivityScore;
-    
-    return Math.min(score, 100);
+    const conn = transportData?.connectivityScore ?? 0;
+    score += conn > 20 ? Math.min(20, conn * 0.2) : Math.min(20, conn);
+
+    return Math.round(Math.min(score, 100));
   }
 
-  calculateConnectivityScore(stations) {
-    if (stations.length === 0) return 0;
-    const avgDistance = stations.reduce((sum, station) => sum + station.distance, 0) / stations.length;
-    return Math.max(0, 20 - (avgDistance / 100)); // Closer stations = higher score
+  // Normalized 0-20 component for calculateLocationScore (fixing km-vs-meters unit bug)
+  calculateConnectivityScore(stations = []) {
+    const metrics = this.calculateTransitScore(stations, []);
+    return metrics.connectivityComponent;
+  }
+
+  // Comprehensive 0-100 Transit Score engine
+  calculateTransitScore(stations = [], airports = []) {
+    const validStations = (stations || []).filter(s => Number.isFinite(Number(s.distance)));
+    const sorted = [...validStations].sort((a, b) => a.distance - b.distance);
+    const nearestStation = sorted[0] || null;
+
+    const railMetroStations = sorted.filter(s =>
+      ['metro', 'rail'].includes(s.mode) || /metro|rail|station|junction|terminal/i.test(s.name || '')
+    );
+    const busStations = sorted.filter(s =>
+      s.mode === 'bus' || /bus/i.test(s.name || '')
+    );
+    const nearestMetroOrRail = railMetroStations[0] || null;
+    const nearestBus = busStations[0] || null;
+    const nearestAirport = (airports || []).filter(a => Number.isFinite(Number(a.distance))).sort((a, b) => a.distance - b.distance)[0] || null;
+
+    // 1. Proximity to nearest transit stop (max 40 pts)
+    let proximityPts = 0;
+    if (nearestStation) {
+      const d = nearestStation.distance;
+      if (d <= 0.3) proximityPts = 40;
+      else if (d <= 0.6) proximityPts = 35;
+      else if (d <= 1.0) proximityPts = 28;
+      else if (d <= 2.0) proximityPts = 20;
+      else if (d <= 3.5) proximityPts = 12;
+      else if (d <= 6.0) proximityPts = 6;
+    }
+
+    // 2. Rapid transit (Metro / Rail) bonus (max 25 pts)
+    let rapidTransitPts = 0;
+    if (nearestMetroOrRail) {
+      const d = nearestMetroOrRail.distance;
+      if (d <= 1.0) rapidTransitPts = 25;
+      else if (d <= 2.5) rapidTransitPts = 20;
+      else if (d <= 4.5) rapidTransitPts = 13;
+      else if (d <= 6.0) rapidTransitPts = 7;
+    }
+
+    // 3. Stop density within 2.5 km (max 20 pts)
+    const nearbyStopCount = sorted.filter(s => s.distance <= 2.5).length;
+    const densityPts = Math.min(20, nearbyStopCount * 3);
+
+    // 4. Multi-modal diversity & airport reach (max 15 pts)
+    let multimodalPts = 0;
+    if (nearestBus && nearestBus.distance <= 3.0) multimodalPts += 5;
+    if (nearestMetroOrRail && nearestMetroOrRail.distance <= 5.0) multimodalPts += 5;
+    if (nearestAirport && nearestAirport.distance <= 45.0) multimodalPts += 5;
+
+    const score = Math.max(0, Math.min(100, Math.round(proximityPts + rapidTransitPts + densityPts + multimodalPts)));
+
+    let grade = 'Minimal Transit';
+    if (score >= 85) grade = "Rider's Paradise";
+    else if (score >= 70) grade = 'Excellent Transit';
+    else if (score >= 50) grade = 'Good Transit';
+    else if (score >= 30) grade = 'Some Transit';
+
+    const commuteEstimates = {
+      nearestStopWalk: nearestStation ? `${nearestStation.walkMinutes || Math.max(1, Math.round(nearestStation.distance * 12))} min walk` : 'N/A',
+      metroOrRail: nearestMetroOrRail ? `${nearestMetroOrRail.driveMinutes || Math.max(2, Math.round(nearestMetroOrRail.distance * 2.4))} min drive (${nearestMetroOrRail.distance.toFixed(1)} km)` : 'Not within 6 km',
+      busStop: nearestBus ? `${nearestBus.walkMinutes || Math.max(1, Math.round(nearestBus.distance * 12))} min walk (${nearestBus.distance.toFixed(1)} km)` : 'Not within 6 km',
+      airport: nearestAirport ? `${nearestAirport.driveMinutes || Math.max(10, Math.round(nearestAirport.distance * 2))} min drive (${nearestAirport.distance.toFixed(0)} km)` : '45+ km away'
+    };
+
+    return {
+      score,
+      grade,
+      connectivityComponent: Number(((score / 100) * 20).toFixed(1)),
+      breakdown: {
+        proximity: proximityPts,
+        rapidTransit: rapidTransitPts,
+        stopDensity: densityPts,
+        multimodal: multimodalPts
+      },
+      nearbyStopCount,
+      nearestStation,
+      nearestMetroOrRail,
+      nearestBus,
+      nearestAirport,
+      commuteEstimates
+    };
+  }
+
+  // Daily Essentials & Walkability Score (0-100) based on live POI proximity across 6 lifestyle pillars
+  calculateWalkabilityScore(amenities = {}) {
+    const pillars = [
+      { key: 'shopping_mall', label: 'Groceries & Shopping', maxPts: 20 },
+      { key: 'hospital', label: 'Hospitals & Clinics', maxPts: 15 },
+      { key: 'pharmacy', label: 'Pharmacies', maxPts: 15 },
+      { key: 'school', label: 'Schools & Colleges', maxPts: 15 },
+      { key: 'restaurant', label: 'Dining & Cafes', maxPts: 15 },
+      { key: 'park', label: 'Parks & Fitness', maxPts: 10, altKey: 'gym' },
+      { key: 'bank', label: 'Banks & ATMs', maxPts: 10 }
+    ];
+
+    let total = 0;
+    const pillarScores = {};
+
+    for (const p of pillars) {
+      const list = [
+        ...(Array.isArray(amenities[p.key]) ? amenities[p.key] : []),
+        ...(p.altKey && Array.isArray(amenities[p.altKey]) ? amenities[p.altKey] : [])
+      ].sort((a, b) => a.distance - b.distance);
+
+      const nearest = list[0];
+      let pts = 0;
+      if (nearest) {
+        if (nearest.distance <= 0.8) pts = p.maxPts;
+        else if (nearest.distance <= 1.5) pts = Math.round(p.maxPts * 0.8);
+        else if (nearest.distance <= 2.5) pts = Math.round(p.maxPts * 0.55);
+        else if (nearest.distance <= 4.5) pts = Math.round(p.maxPts * 0.3);
+      }
+      total += pts;
+      pillarScores[p.key] = {
+        label: p.label,
+        score: pts,
+        maxPts: p.maxPts,
+        nearestDistance: nearest ? nearest.distance : null,
+        count: list.length
+      };
+    }
+
+    const score = Math.max(0, Math.min(100, total));
+    let label = 'Car-Dependent';
+    if (score >= 85) label = "Walker's Paradise";
+    else if (score >= 70) label = 'Very Walkable';
+    else if (score >= 50) label = 'Somewhat Walkable';
+
+    return { score, label, pillarScores };
   }
 
   calculateROI(currentPrice, marketData, property) {
@@ -909,26 +1430,7 @@ class RealTimeDataService {
     };
   }
 
-  // Mock data methods (fallback when APIs are not available)
-  getMockAmenities() {
-    return {
-      hospital: [{ name: 'City Hospital', rating: 4.2, distance: 0.8 }],
-      school: [{ name: 'ABC School', rating: 4.5, distance: 1.2 }],
-      shopping_mall: [{ name: 'City Mall', rating: 4.0, distance: 2.1 }],
-      restaurant: [{ name: 'Local Restaurant', rating: 4.3, distance: 0.5 }]
-    };
-  }
-
-  getMockSchoolData() {
-    return {
-      schools: [
-        { name: 'ABC School', rating: 4.5, distance: 1.2 },
-        { name: 'XYZ School', rating: 4.2, distance: 2.1 }
-      ],
-      averageRating: 4.35,
-      totalSchools: 2
-    };
-  }
+  // Legacy duplicate mock definitions removed — primary empty fallbacks defined above
 
 
   getMockWeatherData() {

@@ -35,7 +35,7 @@
 |---|---|---|---|
 | 1 | **Saved Searches & Alert Management** | ✅ **Implemented:** Full CRUD routes (`/api/saved-searches`), `/user/saved-searches` & `/admin/saved-searches` UI (`SavedSearches.jsx`), "Save Search" flow in `Search.jsx`, live match previews, and frequency-aware email alerts (`engagementService.js`). | High (Quick Win — Completed) |
 | 2 | **Map-Based Property Search** | ✅ **Implemented:** Split-screen & full Mapbox GL view (`PropertySearchMap.jsx`) in `Search.jsx`, `PublicSearch.jsx`, and `AdminExplore.jsx` with price-pin clustering, bounds filtering, radius search, and custom polygon area draw, plus interactive `ListingLocationMap.jsx` on `Listing.jsx`. | High (Completed) |
-| 3 | **Live Nearby Places / Transit Scores** | `getNearbyPlaces()` in `Listing.jsx` uses a deterministic hash fallback when listing metadata lacks amenities instead of real POI/transit APIs. | Medium-High |
+| 3 | **Live Nearby POIs & Transit Scores** | ✅ **Implemented:** Live OpenStreetMap Overpass + Mapbox/Google POI & Transit engine (`realTimeDataService.js`, `GET /api/analytics/property/:id/nearby-transit`) with 0–100 Transit & Walkability scores, commute estimates, `TransitScoreCard.jsx`, and synchronized map POI plotting (`ListingLocationMap.jsx`), replacing hash-based mock fallbacks. | Medium-High (Completed) |
 | 4 | **Expo Mobile Screen Parity** | Out of 116 screen files in `mobile/app/`, 38 are migration placeholder stubs (e.g., `rental-loans.tsx`, `rental-contracts.tsx`), plus no admin mobile workflows. | High |
 | 5 | **Automated Testing & CI Safety** | No `Vitest` / `Jest` unit/integration tests or `Playwright` / `Cypress` E2E test suites configured in `package.json` or `web/package.json`. | High |
 | 6 | **PWA Service Worker & Web Push** | `manifest.json` and Expo/FCM mobile push exist, but web lacks a Service Worker (`sw.js`), offline fallback, and browser Web Push subscriptions. | Medium |
@@ -54,8 +54,8 @@
    - Frontend: `/user/saved-searches` (`SavedSearches.jsx` + `SavedSearchesSkeleton.jsx`), "Save Search" modal & button in `Search.jsx`, navigation link in `Header.jsx`.
 2. **Interactive Map View on `Search.jsx`, `PublicSearch.jsx`, `AdminExplore.jsx` & `Listing.jsx`** — *Status: **Implemented***
    - Shared Mapbox components (`PropertySearchMap.jsx`, `ListingLocationMap.jsx`) + spatial helpers (`mapboxPropertyCoords.js`) with clustered price pins, map-bounds filtering, radius filter circles, custom area polygon drawing, and privacy-respecting location views + POI overlays on `Listing.jsx`.
-3. **Live Nearby POIs & Transit Score (`Listing.jsx`)**
-   - Replace hash-based fallback with cached Mapbox/OpenStreetMap POI lookups.
+3. **Live Nearby POIs & Transit Score (`Listing.jsx`)** — *Status: **Implemented***
+   - Upgraded `realTimeDataService.js` + `analytics.route.js` (`/api/analytics/property/:id/nearby-transit`) with live OSM Overpass + Mapbox/Google POI aggregation, 0–100 Transit & Walkability scores, and `TransitScoreCard.jsx` synced with `ListingLocationMap.jsx`.
 4. **Persistent Compare Tray & PDF Export**
    - Store compared listing IDs in `localStorage`/Redux and add a dedicated `/compare` or enhanced Compare drawer with Rent-vs-Buy math.
 

@@ -43,6 +43,7 @@ import VerifiedBadge from '../components/VerifiedBadge';
 import PropertyDeleteModal from "../components/PropertyDeleteModal";
 import PropertyOwnershipModal from "../components/PropertyOwnershipModal";
 import ListingLocationMap from "../components/map/ListingLocationMap";
+import TransitScoreCard from "../components/map/TransitScoreCard";
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
 const UNAVAILABLE_STATUSES = ['reserved', 'under_contract', 'rented', 'sold', 'suspended'];
@@ -161,10 +162,13 @@ export default function Listing() {
   const [showPriceAnalysis, setShowPriceAnalysis] = useState(false);
   const [showSmartPriceInsights, setShowSmartPriceInsights] = useState(false);
   const [showImmersiveTour, setShowImmersiveTour] = useState(false);
-  // Real-time analytics data
+  // Real-time analytics & live POI data
   const [rtAnalytics, setRtAnalytics] = useState(null);
   const [rtAnalyticsLoading, setRtAnalyticsLoading] = useState(false);
   const [rtAnalyticsError, setRtAnalyticsError] = useState(null);
+  const [livePoiRefreshing, setLivePoiRefreshing] = useState(false);
+  const [focusedMapPoi, setFocusedMapPoi] = useState({ key: null, nonce: 0 });
+  const locationMapRef = React.useRef(null);
   const [showContactInfo, setShowContactInfo] = useState(false);
   const [viewCount, setViewCount] = useState(0);
   const [similarProperties, setSimilarProperties] = useState([]);
@@ -1396,97 +1400,36 @@ export default function Listing() {
     return amenities;
   };
 
-  // Function to get nearby places with static data based on property
-  const getNearbyPlaces = () => {
-    if (!listing) return [];
-
-    // Prefer real-time analytics if available
-    if (rtAnalytics && rtAnalytics.locationData) {
-      const { locationData } = rtAnalytics;
-      const amenities = locationData.amenities || {};
-      const transport = locationData.transportData || { stations: [] };
-
-      const mk = (name, icon, arrOrCount) => ({
-        name,
-        icon,
-        distance: arrOrCount && Array.isArray(arrOrCount) && arrOrCount.length > 0 && typeof arrOrCount[0].distance === 'number'
-          ? `${Math.max(0.1, Math.min(...arrOrCount.map(i => i.distance))).toFixed(1)} km`
-          : '—',
-        count: Array.isArray(arrOrCount) ? `${arrOrCount.length}` : `${arrOrCount || 0}`,
-        category: name.toLowerCase()
-      });
-
-      const items = [
-        mk('Restaurants', <FaUtensils />, amenities.restaurant || amenities.restaurants || []),
-        mk('Hospitals', <FaHospital />, amenities.hospital || amenities.hospitals || []),
-        mk('Schools', <FaSchool />, amenities.school || amenities.schools || []),
-        mk('Shopping Malls', <FaShoppingCart />, amenities.shopping_mall || amenities.mall || amenities.malls || []),
-        mk('Airport', <FaPlane />, amenities.airport || []),
-        mk('Transit Stations', <FaPlane />, transport.stations || [])
-      ];
-
-      // Always show items, including zero-count categories
-      return items;
-    }
-
-    // Use property ID hash to generate consistent values
-    const propertyId = listing._id;
-    const hash = propertyId.split('').reduce((a, b) => {
-      a = ((a << 5) - a) + b.charCodeAt(0);
-      return a & a;
-    }, 0);
-
-    // Generate consistent distances based on property ID
-    const baseDistance = (Math.abs(hash) % 200) / 100 + 0.3; // 0.3 to 2.3 km
-    const hospitalDistance = (Math.abs(hash * 2) % 300) / 100 + 0.5; // 0.5 to 3.5 km
-    const schoolDistance = (Math.abs(hash * 3) % 200) / 100 + 0.2; // 0.2 to 2.2 km
-    const mallDistance = (Math.abs(hash * 4) % 500) / 100 + 1; // 1 to 6 km
-    const airportDistance = (Math.abs(hash * 5) % 3000) / 100 + 15; // 15 to 45 km
-
-    // Generate consistent counts based on city and property ID
-    const cityMultiplier = listing.city === 'Mumbai' || listing.city === 'Delhi' || listing.city === 'Bangalore' ? 1.5 : 1;
-    const restaurantCount = Math.floor((Math.abs(hash * 6) % 200) / 10 * cityMultiplier) + 10;
-    const hospitalCount = Math.floor((Math.abs(hash * 7) % 50) / 10 * cityMultiplier) + 3;
-    const schoolCount = Math.floor((Math.abs(hash * 8) % 80) / 10 * cityMultiplier) + 5;
-    const mallCount = Math.floor((Math.abs(hash * 9) % 30) / 10 * cityMultiplier) + 2;
-
-    return [
-      {
-        name: 'Restaurants',
-        icon: <FaUtensils />,
-        distance: `${baseDistance.toFixed(1)} km`,
-        count: `${restaurantCount}+`,
-        category: 'food'
-      },
-      {
-        name: 'Hospitals',
-        icon: <FaHospital />,
-        distance: `${hospitalDistance.toFixed(1)} km`,
-        count: `${hospitalCount}`,
-        category: 'healthcare'
-      },
-      {
-        name: 'Schools',
-        icon: <FaSchool />,
-        distance: `${schoolDistance.toFixed(1)} km`,
-        count: `${schoolCount}`,
-        category: 'education'
-      },
-      {
-        name: 'Shopping Malls',
-        icon: <FaShoppingCart />,
-        distance: `${mallDistance.toFixed(1)} km`,
-        count: `${mallCount}`,
-        category: 'shopping'
-      },
-      {
-        name: 'Airport',
-        icon: <FaPlane />,
-        distance: `${airportDistance.toFixed(0)} km`,
-        count: '1',
-        category: 'transport'
+  // Live nearby POIs & transit fetch/refresh (replaces legacy hash-generated mock fallback)
+  const handleRefreshNearbyTransit = async (forceRefresh = true) => {
+    if (!listing?._id || !currentUser) return;
+    try {
+      setLivePoiRefreshing(true);
+      setRtAnalyticsError(null);
+      const url = `${API_BASE_URL}/api/analytics/property/${listing._id}/nearby-transit${forceRefresh ? '?refresh=true' : ''}`;
+      const res = await authenticatedFetch(url, { method: 'GET', autoRedirect: false });
+      if (!res.ok) throw new Error('Failed to load live POIs');
+      const json = await res.json();
+      const locData = json?.data || null;
+      if (locData) {
+        setRtAnalytics(prev => ({
+          ...(prev || {}),
+          locationData: locData
+        }));
       }
-    ];
+    } catch (err) {
+      setRtAnalyticsError(err.message || 'Unable to fetch live nearby POIs');
+    } finally {
+      setLivePoiRefreshing(false);
+    }
+  };
+
+  const handleFocusPoiOnMap = (mapKey) => {
+    setShowLocationMap(true);
+    setFocusedMapPoi({ key: mapKey, nonce: Date.now() });
+    setTimeout(() => {
+      locationMapRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 100);
   };
 
   useEffect(() => {
@@ -3098,12 +3041,16 @@ export default function Listing() {
                         showSignInPrompt('nearby');
                         return;
                       }
-                      setShowNearbyPlaces(!showNearbyPlaces);
+                      const next = !showNearbyPlaces;
+                      setShowNearbyPlaces(next);
+                      if (next && !rtAnalytics?.locationData && !rtAnalyticsLoading) {
+                        handleRefreshNearbyTransit(false);
+                      }
                     }}
                     className="bg-gradient-to-r from-green-500 to-green-600 text-white p-3 rounded-lg hover:from-green-600 hover:to-green-700 transition-all flex items-center justify-center gap-2 w-full"
                   >
                     <FaMapMarkerAlt />
-                    <span className="text-sm font-medium">Nearby</span>
+                    <span className="text-sm font-medium">Nearby &amp; Transit</span>
                   </button>
                   {showNearbyTooltip && (
                     <div className="absolute top-full left-0 mt-2 bg-red-600 text-white px-3 py-2 rounded-lg text-sm whitespace-nowrap z-50">
@@ -3232,39 +3179,26 @@ export default function Listing() {
 
           {/* Property Location & Interactive Map View */}
           {showLocationMap && (
-            <ListingLocationMap
-              listing={listing}
-              isAuthenticated={Boolean(currentUser)}
-              isAdminContext={isAdminContext}
-            />
+            <div ref={locationMapRef}>
+              <ListingLocationMap
+                listing={listing}
+                isAuthenticated={Boolean(currentUser)}
+                isAdminContext={isAdminContext}
+                locationData={rtAnalytics?.locationData || null}
+                externalPoiCategory={focusedMapPoi}
+              />
+            </div>
           )}
 
-          {/* Nearby Places Section */}
+          {/* Live Nearby POIs & Transit Score Section */}
           {showNearbyPlaces && currentUser && (
-            <div className="p-6 bg-white dark:bg-gray-800 shadow-md rounded-lg mb-6">
-              <h4 className="text-xl font-bold text-gray-800 dark:text-white mb-4 flex items-center gap-2">
-                <FaMapMarkerAlt className="text-green-600" />
-                Nearby Places
-              </h4>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {getNearbyPlaces().map((place, index) => (
-                  <div key={index} className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-700 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors">
-                    <div className="flex items-center">
-                      <span className="mr-3 text-blue-600">{place.icon}</span>
-                      <div>
-                        <p className="font-medium text-gray-800 dark:text-gray-200">{place.name}</p>
-                        <p className="text-sm text-gray-600 dark:text-gray-400">{place.count} {place.count === '1' ? 'place' : 'places'}</p>
-                        <p className="text-xs text-gray-500 dark:text-gray-500 capitalize">{place.category}</p>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <span className="text-sm font-semibold text-green-600">{place.distance}</span>
-                      <p className="text-xs text-gray-500 dark:text-gray-400">away</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <TransitScoreCard
+              locationData={rtAnalytics?.locationData || null}
+              loading={rtAnalyticsLoading || livePoiRefreshing}
+              error={rtAnalyticsError}
+              onRefresh={() => handleRefreshNearbyTransit(true)}
+              onFocusMapCategory={handleFocusPoiOnMap}
+            />
           )}
 
           {/* Price Analysis Section */}
@@ -3987,10 +3921,30 @@ export default function Listing() {
                   <p className="text-gray-600 dark:text-gray-400">Safety Score</p>
                   <p className="font-semibold text-gray-800 dark:text-white">{neighborhood.safetyScore}</p>
                 </div>
+                {rtAnalytics?.locationData?.transitMetrics && (
+                  <div>
+                    <p className="text-gray-600 dark:text-gray-400">Live Transit Score</p>
+                    <p className="font-semibold text-purple-600 dark:text-purple-400">
+                      {rtAnalytics.locationData.transitMetrics.score}/100 ({rtAnalytics.locationData.transitMetrics.grade})
+                    </p>
+                  </div>
+                )}
+                {rtAnalytics?.locationData?.walkability && (
+                  <div>
+                    <p className="text-gray-600 dark:text-gray-400">Walkability Score</p>
+                    <p className="font-semibold text-emerald-600 dark:text-emerald-400">
+                      {rtAnalytics.locationData.walkability.score}/100 ({rtAnalytics.locationData.walkability.label})
+                    </p>
+                  </div>
+                )}
               </div>
               <div className="mt-3">
                 <p className="text-gray-600 dark:text-gray-400">Commute Times</p>
-                <p className="font-semibold text-gray-800 dark:text-white">Metro: {neighborhood.commuteTimes?.metro}, Bus: {neighborhood.commuteTimes?.bus}, Car: {neighborhood.commuteTimes?.car}</p>
+                <p className="font-semibold text-gray-800 dark:text-white">
+                  {rtAnalytics?.locationData?.transitMetrics?.commuteEstimates
+                    ? `Metro/Rail: ${rtAnalytics.locationData.transitMetrics.commuteEstimates.metroOrRail}, Bus: ${rtAnalytics.locationData.transitMetrics.commuteEstimates.busStop}, Nearest Walk: ${rtAnalytics.locationData.transitMetrics.commuteEstimates.nearestStopWalk}`
+                    : `Metro: ${neighborhood.commuteTimes?.metro}, Bus: ${neighborhood.commuteTimes?.bus}, Car: ${neighborhood.commuteTimes?.car}`}
+                </p>
               </div>
               <div className="mt-3">
                 <p className="text-gray-600 dark:text-gray-400">Nearby Amenities</p>

@@ -255,9 +255,11 @@ export const calculateLocalityScore = (listing, neighborhoodData = {}, analytics
     }
   }
   
-  // Enhance accessibility based on transport data
-  if (transportData.stations && Array.isArray(transportData.stations) && transportData.stations.length > 0) {
-    // More transport stations = better accessibility (max 9.5)
+  // Enhance accessibility based on live Transit Score & transit stations
+  if (typeof transportData.transitScore === 'number' && transportData.transitScore > 0) {
+    const scoreFromTransit = Math.min(9.8, Math.max(4.0, transportData.transitScore / 10));
+    accessibility = Math.max(accessibility, Math.round(scoreFromTransit * 10) / 10);
+  } else if (transportData.stations && Array.isArray(transportData.stations) && transportData.stations.length > 0) {
     const stationCount = transportData.stations.length;
     accessibility = Math.min(9.5, accessibility + (stationCount * 0.3));
   }
@@ -318,11 +320,12 @@ export const calculateLocalityScore = (listing, neighborhoodData = {}, analytics
   let grocery = 6.0;
   if (amenities.grocery && Array.isArray(amenities.grocery)) {
     const groceryCount = amenities.grocery.length;
-    // More grocery stores = better (1 store = 6.5, 5+ stores = 9.0)
     grocery = Math.min(9.0, 6.0 + (groceryCount * 0.6));
   } else if (amenities.supermarket && Array.isArray(amenities.supermarket)) {
     const marketCount = amenities.supermarket.length;
     grocery = Math.min(9.0, 6.0 + (marketCount * 0.6));
+  } else if (amenities.shopping_mall && Array.isArray(amenities.shopping_mall) && amenities.shopping_mall.length > 0) {
+    grocery = Math.min(9.0, 6.0 + (amenities.shopping_mall.length * 0.4));
   } else {
     grocery = neighborhoodData.grocery || neighborhoodData.groceryStores || 6.0;
   }
@@ -331,8 +334,7 @@ export const calculateLocalityScore = (listing, neighborhoodData = {}, analytics
   let medical = 6.0;
   if (amenities.hospital && Array.isArray(amenities.hospital)) {
     const hospitalCount = amenities.hospital.length;
-    // More hospitals = better (1 hospital = 7.0, 3+ hospitals = 9.0)
-    medical = Math.min(9.0, 6.0 + (hospitalCount * 1.0));
+    medical = Math.min(9.0, 6.0 + (hospitalCount * 0.5));
   } else if (amenities.medical && Array.isArray(amenities.medical)) {
     const medicalCount = amenities.medical.length;
     medical = Math.min(9.0, 6.0 + (medicalCount * 1.0));
@@ -342,13 +344,9 @@ export const calculateLocalityScore = (listing, neighborhoodData = {}, analytics
 
   // Shopping (enhance with actual data)
   let shopping = 6.0;
-  if (amenities.shopping && Array.isArray(amenities.shopping)) {
-    const shoppingCount = amenities.shopping.length;
-    // More shopping centers = better (1 center = 6.5, 5+ centers = 9.0)
-    shopping = Math.min(9.0, 6.0 + (shoppingCount * 0.6));
-  } else if (amenities.mall && Array.isArray(amenities.mall)) {
-    const mallCount = amenities.mall.length;
-    shopping = Math.min(9.0, 6.0 + (mallCount * 0.8));
+  const shopArr = amenities.shopping || amenities.shopping_mall || amenities.mall;
+  if (shopArr && Array.isArray(shopArr) && shopArr.length > 0) {
+    shopping = Math.min(9.0, 6.0 + (shopArr.length * 0.45));
   } else {
     shopping = neighborhoodData.shopping || neighborhoodData.shoppingCenters || 6.0;
   }
