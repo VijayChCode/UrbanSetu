@@ -5018,13 +5018,32 @@ export const requestLeaseRenewal = async (req, res, next) => {
     const clientUrl = (process.env.CLIENT_URL || 'https://urbansetu.vercel.app').replace(/\/$/, '');
     const renewActionUrl = `${clientUrl}/user/rental-contracts?contractId=${encodeURIComponent(contract.contractId)}&action=renew`;
 
+    const updatedStatsAfterSubmit = getRenewalStats(contract);
+    const submitActorName = requester?.username || (isLandlord ? 'Landlord' : 'Tenant');
+    const submitCounterpartyName = recipient?.username || (isLandlord ? 'Tenant' : 'Landlord');
+    const submitEmailBase = {
+      eventType: 'proposed',
+      contractId: contract.contractId,
+      propertyName,
+      actorName: submitActorName,
+      counterpartyName: submitCounterpartyName,
+      actorRole: roleKey,
+      proposedPlan: plan,
+      proposedRentAmount: rentAmount,
+      proposedMaintenanceCharges: maintenanceCharges,
+      proposedSecurityDeposit: securityDeposit,
+      proposedDuration: duration,
+      proposedStartDate: startDateObj,
+      message: contract.renewalRequest.message
+    };
+
     if (recipient?._id) {
       try {
         await sendRentalNotification({
           userId: recipient._id,
           type: 'rent_renewal_requested',
           title: 'Lease Renewal Proposal Received',
-          message: `${requester?.username || 'The other party'} proposed renewing the lease for ${propertyName} (${duration} months at ₹${rentAmount.toLocaleString('en-IN')}/mo).`,
+          message: `${submitActorName} proposed renewing the lease for ${propertyName} (${duration} months at ₹${rentAmount.toLocaleString('en-IN')}/mo).`,
           meta: {
             contractId: contract._id,
             contractCode: contract.contractId,
@@ -5041,25 +5060,34 @@ export const requestLeaseRenewal = async (req, res, next) => {
       if (recipient.email) {
         try {
           await sendLeaseRenewalEmail(recipient.email, recipient.username || 'User', {
-            eventType: 'proposed',
-            contractId: contract.contractId,
-            propertyName,
-            actorName: requester?.username || (isLandlord ? 'Landlord' : 'Tenant'),
-            proposedRentAmount: rentAmount,
-            proposedDuration: duration,
-            proposedStartDate: startDateObj,
-            message: contract.renewalRequest.message
+            ...submitEmailBase,
+            audience: 'recipient'
           });
         } catch (emailErr) {
-          console.error('Error sending renewal proposal email:', emailErr);
+          console.error('Error sending renewal proposal email to recipient:', emailErr);
         }
+      }
+    }
+
+    // Confirmation notification & email to the sender (proposer)
+    if (requester?.email) {
+      try {
+        const used = updatedStatsAfterSubmit[roleKey].submissions;
+        const left = updatedStatsAfterSubmit[roleKey].submissionsRemaining;
+        await sendLeaseRenewalEmail(requester.email, requester.username || 'User', {
+          ...submitEmailBase,
+          audience: 'actor',
+          attemptsInfo: `${used} of ${MAX_RENEWAL_SUBMISSIONS} proposal${MAX_RENEWAL_SUBMISSIONS === 1 ? '' : 's'} used (${left} remaining)`
+        });
+      } catch (emailErr) {
+        console.error('Error sending renewal proposal confirmation email to sender:', emailErr);
       }
     }
 
     await contract.populate('renewalRequest.requestedBy', 'username email avatar');
 
     const responseContract = contract.toObject();
-    responseContract.renewalStats = getRenewalStats(responseContract);
+    responseContract.renewalStats = updatedStatsAfterSubmit;
 
     res.json({
       success: true,
@@ -5144,13 +5172,33 @@ export const respondToLeaseRenewal = async (req, res, next) => {
       });
       await contract.save();
 
+      const cancelledContract = contract.toObject();
+      cancelledContract.renewalStats = getRenewalStats(cancelledContract);
+      const cancelActorName = actor?.username || (isLandlord ? 'Landlord' : 'Tenant');
+      const cancelCounterpartyName = otherParty?.username || (isLandlord ? 'Tenant' : 'Landlord');
+      const cancelEmailBase = {
+        eventType: 'cancelled',
+        contractId: contract.contractId,
+        propertyName,
+        actorName: cancelActorName,
+        counterpartyName: cancelCounterpartyName,
+        actorRole,
+        proposedPlan: contract.renewalRequest.proposedPlan,
+        proposedRentAmount: contract.renewalRequest.proposedRentAmount,
+        proposedMaintenanceCharges: contract.renewalRequest.proposedMaintenanceCharges,
+        proposedSecurityDeposit: contract.renewalRequest.proposedSecurityDeposit,
+        proposedDuration: contract.renewalRequest.proposedDuration,
+        proposedStartDate: contract.renewalRequest.proposedStartDate,
+        message: note
+      };
+
       if (otherParty?._id) {
         try {
           await sendRentalNotification({
             userId: otherParty._id,
             type: 'rent_renewal_responded',
             title: 'Lease Renewal Request Cancelled',
-            message: `${actor?.username || 'The other party'} cancelled the renewal request for ${propertyName}.`,
+            message: `${cancelActorName} cancelled the renewal request for ${propertyName}.`,
             meta: { contractId: contract._id, listingId: contract.listingId?._id },
             actionUrl: `${clientUrl}/user/rental-contracts?contractId=${encodeURIComponent(contract.contractId)}`,
             io
@@ -5161,20 +5209,29 @@ export const respondToLeaseRenewal = async (req, res, next) => {
         if (otherParty.email) {
           try {
             await sendLeaseRenewalEmail(otherParty.email, otherParty.username || 'User', {
-              eventType: 'cancelled',
-              contractId: contract.contractId,
-              propertyName,
-              actorName: actor?.username || 'User',
-              message: note
+              ...cancelEmailBase,
+              audience: 'recipient'
             });
           } catch (emailErr) {
-            console.error('Error sending renewal cancel email:', emailErr);
+            console.error('Error sending renewal cancel email to recipient:', emailErr);
           }
         }
       }
 
-      const cancelledContract = contract.toObject();
-      cancelledContract.renewalStats = getRenewalStats(cancelledContract);
+      // Confirmation email to the canceller
+      if (actor?.email) {
+        try {
+          const usedCancels = cancelledContract.renewalStats[actorRole].cancellations;
+          const leftCancels = cancelledContract.renewalStats[actorRole].cancellationsRemaining;
+          await sendLeaseRenewalEmail(actor.email, actor.username || 'User', {
+            ...cancelEmailBase,
+            audience: 'actor',
+            attemptsInfo: `${usedCancels} of ${MAX_RENEWAL_CANCELLATIONS} cancellation${MAX_RENEWAL_CANCELLATIONS === 1 ? '' : 's'} used (${leftCancels} remaining)`
+          });
+        } catch (emailErr) {
+          console.error('Error sending renewal cancel confirmation email to actor:', emailErr);
+        }
+      }
 
       return res.json({
         success: true,
@@ -5210,13 +5267,34 @@ export const respondToLeaseRenewal = async (req, res, next) => {
       });
       await contract.save();
 
+      const rejectedContract = contract.toObject();
+      rejectedContract.renewalStats = getRenewalStats(rejectedContract);
+      const rejectActorName = actor?.username || (isLandlord ? 'Landlord' : 'Tenant');
+      const rejectCounterpartyName = otherParty?.username || (isLandlord ? 'Tenant' : 'Landlord');
+      const proposerRoleKey = actorRole === 'landlord' ? 'tenant' : 'landlord';
+      const rejectEmailBase = {
+        eventType: 'rejected',
+        contractId: contract.contractId,
+        propertyName,
+        actorName: rejectActorName,
+        counterpartyName: rejectCounterpartyName,
+        actorRole,
+        proposedPlan: contract.renewalRequest.proposedPlan,
+        proposedRentAmount: contract.renewalRequest.proposedRentAmount,
+        proposedMaintenanceCharges: contract.renewalRequest.proposedMaintenanceCharges,
+        proposedSecurityDeposit: contract.renewalRequest.proposedSecurityDeposit,
+        proposedDuration: contract.renewalRequest.proposedDuration,
+        proposedStartDate: contract.renewalRequest.proposedStartDate,
+        message: note
+      };
+
       if (otherParty?._id) {
         try {
           await sendRentalNotification({
             userId: otherParty._id,
             type: 'rent_renewal_responded',
             title: 'Lease Renewal Proposal Declined',
-            message: `${actor?.username || 'The other party'} declined the renewal proposal for ${propertyName}.${note ? ` Note: ${note}` : ''}`,
+            message: `${rejectActorName} declined the renewal proposal for ${propertyName}.${note ? ` Note: ${note}` : ''}`,
             meta: { contractId: contract._id, listingId: contract.listingId?._id },
             actionUrl: `${clientUrl}/user/rental-contracts?contractId=${encodeURIComponent(contract.contractId)}&action=renew`,
             io
@@ -5226,23 +5304,30 @@ export const respondToLeaseRenewal = async (req, res, next) => {
         }
         if (otherParty.email) {
           try {
+            const proposerLeft = rejectedContract.renewalStats[proposerRoleKey].submissionsRemaining;
+            const proposerUsed = rejectedContract.renewalStats[proposerRoleKey].submissions;
             await sendLeaseRenewalEmail(otherParty.email, otherParty.username || 'User', {
-              eventType: 'rejected',
-              contractId: contract.contractId,
-              propertyName,
-              actorName: actor?.username || 'User',
-              proposedRentAmount: contract.renewalRequest.proposedRentAmount,
-              proposedDuration: contract.renewalRequest.proposedDuration,
-              message: note
+              ...rejectEmailBase,
+              audience: 'recipient',
+              attemptsInfo: `${proposerUsed} of ${MAX_RENEWAL_SUBMISSIONS} proposal${MAX_RENEWAL_SUBMISSIONS === 1 ? '' : 's'} used (${proposerLeft} remaining)`
             });
           } catch (emailErr) {
-            console.error('Error sending renewal reject email:', emailErr);
+            console.error('Error sending renewal reject email to proposer:', emailErr);
           }
         }
       }
 
-      const rejectedContract = contract.toObject();
-      rejectedContract.renewalStats = getRenewalStats(rejectedContract);
+      // Confirmation email to the decliner
+      if (actor?.email) {
+        try {
+          await sendLeaseRenewalEmail(actor.email, actor.username || 'User', {
+            ...rejectEmailBase,
+            audience: 'actor'
+          });
+        } catch (emailErr) {
+          console.error('Error sending renewal reject confirmation email to actor:', emailErr);
+        }
+      }
 
       return res.json({
         success: true,
@@ -5323,15 +5408,35 @@ export const respondToLeaseRenewal = async (req, res, next) => {
     });
     await contract.save();
 
+    const acceptActorName = actor?.username || (isLandlord ? 'Landlord' : 'Tenant');
+    const acceptCounterpartyName = otherParty?.username || (isLandlord ? 'Tenant' : 'Landlord');
+    const acceptEmailBase = {
+      eventType: 'accepted',
+      contractId: contract.contractId,
+      newContractId: newContract.contractId,
+      propertyName,
+      actorName: acceptActorName,
+      counterpartyName: acceptCounterpartyName,
+      actorRole: isLandlord ? 'landlord' : 'tenant',
+      proposedPlan: newContract.rentLockPlan,
+      proposedRentAmount: newContract.lockedRentAmount,
+      proposedMaintenanceCharges: newContract.maintenanceCharges,
+      proposedSecurityDeposit: newContract.securityDeposit,
+      proposedDuration: newContract.lockDuration,
+      proposedStartDate: newContract.startDate,
+      proposedEndDate: newContract.endDate,
+      message: note
+    };
+
     // Notify requester so both parties can digitally sign the new renewal contract
     if (otherParty?._id) {
-      const signUrl = `${clientUrl}/user/rental-contracts?contractId=${encodeURIComponent(newContract.contractId)}`;
+      const signUrl = `${clientUrl}/user/rental-contracts?contractId=${encodeURIComponent(newContract.contractId)}&action=sign`;
       try {
         await sendRentalNotification({
           userId: otherParty._id,
           type: 'rent_contract_renewed',
           title: 'Lease Renewal Accepted - Ready to Sign',
-          message: `${actor?.username || 'The other party'} accepted your renewal proposal for ${propertyName}. Please review and sign the new contract (${newContract.contractId}).`,
+          message: `${acceptActorName} accepted your renewal proposal for ${propertyName}. Please review and sign the new contract (${newContract.contractId}).`,
           meta: {
             contractId: newContract._id,
             previousContractId: contract._id,
@@ -5348,19 +5453,24 @@ export const respondToLeaseRenewal = async (req, res, next) => {
       if (otherParty.email) {
         try {
           await sendLeaseRenewalEmail(otherParty.email, otherParty.username || 'User', {
-            eventType: 'accepted',
-            contractId: contract.contractId,
-            newContractId: newContract.contractId,
-            propertyName,
-            actorName: actor?.username || 'User',
-            proposedRentAmount: newContract.lockedRentAmount,
-            proposedDuration: newContract.lockDuration,
-            proposedStartDate: newContract.startDate,
-            message: note
+            ...acceptEmailBase,
+            audience: 'recipient'
           });
         } catch (emailErr) {
-          console.error('Error sending renewal accepted email:', emailErr);
+          console.error('Error sending renewal accepted email to proposer:', emailErr);
         }
+      }
+    }
+
+    // Confirmation email to the accepter
+    if (actor?.email) {
+      try {
+        await sendLeaseRenewalEmail(actor.email, actor.username || 'User', {
+          ...acceptEmailBase,
+          audience: 'actor'
+        });
+      } catch (emailErr) {
+        console.error('Error sending renewal accepted confirmation email to actor:', emailErr);
       }
     }
 

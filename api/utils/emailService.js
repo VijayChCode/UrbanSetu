@@ -15220,112 +15220,233 @@ export const sendLeaseRenewalReminderEmail = async (email, username, contractDet
   return sendEmailWithRetry(mailOptions);
 };
 
-// Send Lease Renewal Status / Proposal Notification Email
+// Send Lease Renewal Status / Proposal Notification Email (supports both sender confirmation & recipient notification)
 export const sendLeaseRenewalEmail = async (email, username, details) => {
   const clientBaseUrl = (process.env.CLIENT_URL || 'https://urbansetu.vercel.app').replace(/\/$/, '');
   const {
     eventType, // 'proposed' | 'accepted' | 'rejected' | 'cancelled'
+    audience = 'recipient', // 'actor' (sender confirmation) | 'recipient' (other party notification)
     contractId,
     newContractId,
     propertyName,
     actorName,
+    counterpartyName,
+    actorRole, // 'tenant' | 'landlord'
+    proposedPlan,
     proposedRentAmount,
+    proposedMaintenanceCharges,
+    proposedSecurityDeposit,
     proposedDuration,
     proposedStartDate,
-    message
+    proposedEndDate,
+    message,
+    attemptsInfo // optional text line like "1 of 3 proposals used (2 remaining)"
   } = details;
 
-  const encodedId = encodeURIComponent(newContractId || contractId);
-  const actionUrl = eventType === 'accepted' && newContractId
-    ? `${clientBaseUrl}/user/rental-contracts?contractId=${encodedId}`
-    : `${clientBaseUrl}/user/rental-contracts?contractId=${encodeURIComponent(contractId)}&action=renew`;
+  const isActor = audience === 'actor';
+  const safeUsername = escapeEmailHtml(username || 'User');
+  const safeProperty = escapeEmailHtml(propertyName || 'Property');
+  const safeActor = escapeEmailHtml(actorName || (actorRole === 'landlord' ? 'Landlord' : 'Tenant'));
+  const safeCounterparty = escapeEmailHtml(counterpartyName || (actorRole === 'landlord' ? 'Tenant' : 'Landlord'));
+  const safeNote = message ? escapeEmailHtml(message) : '';
+  const planLabels = { '1_year': '1 Year', '3_year': '3 Years', '5_year': '5 Years', 'custom': 'Custom' };
+  const planText = proposedPlan ? (planLabels[proposedPlan] || proposedPlan) : null;
 
-  const configMap = {
-    proposed: {
-      subject: `🔄 Lease Renewal Proposal - ${propertyName}`,
-      heading: 'Lease Renewal Proposed',
-      color: '#2563eb',
-      bg: '#eff6ff',
-      border: '#bfdbfe',
-      intro: `<strong>${actorName}</strong> has submitted a lease renewal proposal for <strong>${propertyName}</strong>.`,
-      cta: 'Review Proposal'
-    },
-    accepted: {
-      subject: `✅ Lease Renewal Accepted - ${propertyName}`,
-      heading: 'Lease Renewal Accepted',
-      color: '#059669',
-      bg: '#ecfdf5',
-      border: '#a7f3d0',
-      intro: `<strong>${actorName}</strong> accepted the lease renewal proposal for <strong>${propertyName}</strong>. A new renewal contract is ready for digital signature.`,
-      cta: 'Sign Renewal Contract'
-    },
-    rejected: {
-      subject: `Lease Renewal Declined - ${propertyName}`,
-      heading: 'Lease Renewal Declined',
-      color: '#dc2626',
-      bg: '#fef2f2',
-      border: '#fecaca',
-      intro: `<strong>${actorName}</strong> declined the lease renewal proposal for <strong>${propertyName}</strong>.`,
-      cta: 'View Contract'
-    },
-    cancelled: {
-      subject: `Lease Renewal Request Cancelled - ${propertyName}`,
-      heading: 'Renewal Request Cancelled',
-      color: '#6b7280',
-      bg: '#f9fafb',
-      border: '#e5e7eb',
-      intro: `<strong>${actorName}</strong> cancelled the pending lease renewal proposal for <strong>${propertyName}</strong>.`,
-      cta: 'View Contract'
-    }
+  const encodedContractId = encodeURIComponent(contractId || '');
+  const encodedNewContractId = encodeURIComponent(newContractId || contractId || '');
+
+  const actionUrl = eventType === 'accepted' && newContractId
+    ? `${clientBaseUrl}/user/rental-contracts?contractId=${encodedNewContractId}&action=sign`
+    : eventType === 'cancelled'
+      ? `${clientBaseUrl}/user/rental-contracts?contractId=${encodedContractId}`
+      : `${clientBaseUrl}/user/rental-contracts?contractId=${encodedContractId}&action=renew`;
+
+  const computedEndDate = (() => {
+    if (proposedEndDate) return new Date(proposedEndDate);
+    if (!proposedStartDate || !proposedDuration) return null;
+    const d = new Date(proposedStartDate);
+    if (Number.isNaN(d.getTime())) return null;
+    d.setMonth(d.getMonth() + Number(proposedDuration));
+    return d;
+  })();
+
+  const templateMap = {
+    proposed: isActor
+      ? {
+          subject: `✅ Renewal Proposal Submitted - ${propertyName}`,
+          badge: 'CONFIRMATION',
+          heading: 'Renewal Proposal Sent',
+          icon: '📨',
+          color: '#2563eb',
+          bg: '#eff6ff',
+          border: '#bfdbfe',
+          intro: `Your lease renewal proposal for <strong>${safeProperty}</strong> has been submitted successfully and sent to <strong>${safeCounterparty}</strong> for review.`,
+          nextStep: `We will notify you as soon as <strong>${safeCounterparty}</strong> accepts or declines your proposal. You can also view or cancel this pending proposal anytime from My Rental Contracts.`,
+          cta: 'View Renewal Status'
+        }
+      : {
+          subject: `🔄 New Lease Renewal Proposal - ${propertyName}`,
+          badge: 'ACTION REQUIRED',
+          heading: 'Lease Renewal Proposed',
+          icon: '🔄',
+          color: '#2563eb',
+          bg: '#eff6ff',
+          border: '#bfdbfe',
+          intro: `<strong>${safeActor}</strong> has submitted a lease renewal proposal for <strong>${safeProperty}</strong>. Please review the proposed terms and respond.`,
+          nextStep: `You can <strong>Accept</strong> the proposal to generate a new contract ready for digital signature, or <strong>Decline</strong> it with a note so revised terms can be discussed.`,
+          cta: 'Review Proposal'
+        },
+    accepted: isActor
+      ? {
+          subject: `✅ You Accepted Lease Renewal - ${propertyName}`,
+          badge: 'RENEWAL ACCEPTED',
+          heading: 'Renewal Contract Ready',
+          icon: '🤝',
+          color: '#059669',
+          bg: '#ecfdf5',
+          border: '#a7f3d0',
+          intro: `You have accepted <strong>${safeCounterparty}</strong>'s lease renewal proposal for <strong>${safeProperty}</strong>. A new renewal contract (<strong>#${escapeEmailHtml(newContractId || '')}</strong>) has been created in <em>Pending Signature</em> status.`,
+          nextStep: `<strong>Next step:</strong> Both parties must digitally sign the new agreement to activate it. As per standard procedure, the <strong>tenant signs first</strong>, followed by the <strong>landlord</strong>.`,
+          cta: 'Open & Sign Contract'
+        }
+      : {
+          subject: `🎉 Your Lease Renewal Was Accepted - ${propertyName}`,
+          badge: 'PROPOSAL ACCEPTED',
+          heading: 'Lease Renewal Accepted!',
+          icon: '✅',
+          color: '#059669',
+          bg: '#ecfdf5',
+          border: '#a7f3d0',
+          intro: `Great news! <strong>${safeActor}</strong> accepted your lease renewal proposal for <strong>${safeProperty}</strong>. A new renewal contract (<strong>#${escapeEmailHtml(newContractId || '')}</strong>) has been created and is ready for digital signatures.`,
+          nextStep: `<strong>Next step:</strong> Please review and digitally sign the renewal contract. The <strong>tenant signs first</strong>, then the <strong>landlord</strong>. Once both sign, the new lease activates automatically.`,
+          cta: 'Review & Sign Contract'
+        },
+    rejected: isActor
+      ? {
+          subject: `Renewal Proposal Declined - ${propertyName}`,
+          badge: 'CONFIRMATION',
+          heading: 'Proposal Declined',
+          icon: '✋',
+          color: '#dc2626',
+          bg: '#fef2f2',
+          border: '#fecaca',
+          intro: `You have declined <strong>${safeCounterparty}</strong>'s lease renewal proposal for <strong>${safeProperty}</strong>.`,
+          nextStep: `<strong>${safeCounterparty}</strong> has been notified. Either party can submit a revised proposal (if attempts remain) or coordinate via appointment chat.`,
+          cta: 'View Contract'
+        }
+      : {
+          subject: `⚠️ Lease Renewal Proposal Declined - ${propertyName}`,
+          badge: 'UPDATE',
+          heading: 'Renewal Proposal Declined',
+          icon: '❌',
+          color: '#dc2626',
+          bg: '#fef2f2',
+          border: '#fecaca',
+          intro: `<strong>${safeActor}</strong> declined your lease renewal proposal for <strong>${safeProperty}</strong>.`,
+          nextStep: `You can review the response note below and submit a revised proposal if you have attempts remaining, or discuss terms directly via appointment chat.`,
+          cta: 'View Details & Revise'
+        },
+    cancelled: isActor
+      ? {
+          subject: `Renewal Proposal Cancelled - ${propertyName}`,
+          badge: 'CONFIRMATION',
+          heading: 'Proposal Cancelled',
+          icon: '🚫',
+          color: '#475569',
+          bg: '#f8fafc',
+          border: '#cbd5e1',
+          intro: `Your pending lease renewal proposal for <strong>${safeProperty}</strong> has been cancelled successfully.`,
+          nextStep: `<strong>${safeCounterparty}</strong> has been informed. You may submit a new proposal if you still have submission attempts remaining.`,
+          cta: 'View Contract'
+        }
+      : {
+          subject: `Lease Renewal Request Cancelled - ${propertyName}`,
+          badge: 'UPDATE',
+          heading: 'Proposal Withdrawn',
+          icon: '🚫',
+          color: '#475569',
+          bg: '#f8fafc',
+          border: '#cbd5e1',
+          intro: `<strong>${safeActor}</strong> cancelled the pending lease renewal proposal for <strong>${safeProperty}</strong>.`,
+          nextStep: `No action is required right now. Either party may submit a fresh renewal proposal while the contract is within the renewal window.`,
+          cta: 'View Contract'
+        }
   };
 
-  const cfg = configMap[eventType] || configMap.proposed;
+  const cfg = templateMap[eventType] || templateMap.proposed;
 
   const mailOptions = {
     from: process.env.EMAIL_USER,
     to: email,
     subject: cfg.subject,
     html: `
-      <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #333; line-height: 1.6;">
-        <div style="background-color: ${cfg.bg}; padding: 20px; text-align: center; border-bottom: 2px solid ${cfg.border};">
-          <h2 style="color: ${cfg.color}; margin: 0; font-size: 24px;">${cfg.heading}</h2>
-        </div>
-        <div style="padding: 30px; border: 1px solid #e2e8f0; border-top: none; background-color: white; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px;">
-          <p style="font-size: 16px;">Hello <strong>${username}</strong>,</p>
-          <p style="color: #4b5563;">${cfg.intro}</p>
-
-          <div style="background-color: #f8fafc; padding: 18px 20px; border-radius: 8px; margin: 20px 0; border-left: 4px solid ${cfg.color};">
-            <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse: collapse; font-size: 14px;">
-              <tr>
-                <td style="padding: 5px 12px 5px 0; color: #64748b; width: 40%;">Property:</td>
-                <td style="padding: 5px 0; font-weight: 600; color: #334155;">${propertyName}</td>
-              </tr>
-              ${proposedRentAmount !== undefined ? `<tr>
-                <td style="padding: 5px 12px 5px 0; color: #64748b;">Proposed Rent:</td>
-                <td style="padding: 5px 0; font-weight: 600; color: #334155;">₹${Number(proposedRentAmount).toLocaleString('en-IN')}/month</td>
-              </tr>` : ''}
-              ${proposedDuration ? `<tr>
-                <td style="padding: 5px 12px 5px 0; color: #64748b;">Duration:</td>
-                <td style="padding: 5px 0; font-weight: 600; color: #334155;">${proposedDuration} months</td>
-              </tr>` : ''}
-              ${proposedStartDate ? `<tr>
-                <td style="padding: 5px 12px 5px 0; color: #64748b;">Start Date:</td>
-                <td style="padding: 5px 0; font-weight: 600; color: #334155;">${new Date(proposedStartDate).toLocaleDateString('en-IN')}</td>
-              </tr>` : ''}
-              ${message ? `<tr>
-                <td style="padding: 5px 12px 5px 0; color: #64748b; vertical-align: top;">Note:</td>
-                <td style="padding: 5px 0; color: #334155;">${message}</td>
-              </tr>` : ''}
-            </table>
+      <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; line-height: 1.6; background-color: #f8fafc; padding: 16px;">
+        <div style="background-color: white; border-radius: 12px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);">
+          <div style="background-color: ${cfg.bg}; padding: 24px 20px; text-align: center; border-bottom: 2px solid ${cfg.border};">
+            <span style="display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: ${cfg.color}; background-color: white; border: 1px solid ${cfg.border}; padding: 3px 10px; border-radius: 999px; margin-bottom: 10px;">${cfg.badge}</span>
+            <h2 style="color: ${cfg.color}; margin: 0; font-size: 23px;">${cfg.icon} ${cfg.heading}</h2>
+            <p style="color: #64748b; margin: 6px 0 0; font-size: 13px;">UrbanSetu Lease Renewal System</p>
           </div>
 
-          <div style="margin-top: 25px; text-align: center;">
-            <a href="${actionUrl}" style="display: inline-block; padding: 12px 24px; background-color: ${cfg.color}; color: white; text-decoration: none; border-radius: 6px; font-weight: 600;">${cfg.cta}</a>
+          <div style="padding: 28px 26px;">
+            <p style="font-size: 15px; margin-top: 0;">Hello <strong>${safeUsername}</strong>,</p>
+            <p style="color: #475569; font-size: 14px;">${cfg.intro}</p>
+
+            <div style="background-color: #f8fafc; padding: 18px 20px; border-radius: 8px; margin: 22px 0; border-left: 4px solid ${cfg.color};">
+              <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse: collapse; font-size: 14px;">
+                <tr>
+                  <td style="padding: 5px 12px 5px 0; color: #64748b; width: 40%; vertical-align: top;">Property:</td>
+                  <td style="padding: 5px 0; font-weight: 600; color: #0f172a;">${safeProperty}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 5px 12px 5px 0; color: #64748b; vertical-align: top;">${newContractId && eventType === 'accepted' ? 'Previous Contract:' : 'Contract ID:'}</td>
+                  <td style="padding: 5px 0; font-family: Consolas, monospace; font-size: 13px; color: #334155;">${escapeEmailHtml(contractId || '')}</td>
+                </tr>
+                ${newContractId && eventType === 'accepted' ? `<tr>
+                  <td style="padding: 5px 12px 5px 0; color: #64748b; vertical-align: top;">New Contract ID:</td>
+                  <td style="padding: 5px 0; font-family: Consolas, monospace; font-size: 13px; font-weight: 700; color: #059669;">${escapeEmailHtml(newContractId)}</td>
+                </tr>` : ''}
+                ${proposedRentAmount !== undefined ? `<tr>
+                  <td style="padding: 5px 12px 5px 0; color: #64748b;">Proposed Rent:</td>
+                  <td style="padding: 5px 0; font-weight: 600; color: #0f172a;">₹${Number(proposedRentAmount).toLocaleString('en-IN')}/month</td>
+                </tr>` : ''}
+                ${proposedMaintenanceCharges !== undefined ? `<tr>
+                  <td style="padding: 5px 12px 5px 0; color: #64748b;">Maintenance:</td>
+                  <td style="padding: 5px 0; font-weight: 600; color: #0f172a;">₹${Number(proposedMaintenanceCharges).toLocaleString('en-IN')}/month</td>
+                </tr>` : ''}
+                ${proposedSecurityDeposit !== undefined ? `<tr>
+                  <td style="padding: 5px 12px 5px 0; color: #64748b;">Security Deposit:</td>
+                  <td style="padding: 5px 0; font-weight: 600; color: #0f172a;">₹${Number(proposedSecurityDeposit).toLocaleString('en-IN')}</td>
+                </tr>` : ''}
+                ${(planText || proposedDuration) ? `<tr>
+                  <td style="padding: 5px 12px 5px 0; color: #64748b;">Plan / Duration:</td>
+                  <td style="padding: 5px 0; font-weight: 600; color: #0f172a;">${planText ? `${escapeEmailHtml(planText)} (${proposedDuration} months)` : `${proposedDuration} months`}</td>
+                </tr>` : ''}
+                ${proposedStartDate ? `<tr>
+                  <td style="padding: 5px 12px 5px 0; color: #64748b;">Renewal Term:</td>
+                  <td style="padding: 5px 0; font-weight: 600; color: #0f172a;">${new Date(proposedStartDate).toLocaleDateString('en-IN')}${computedEndDate ? ` → ${computedEndDate.toLocaleDateString('en-IN')}` : ''}</td>
+                </tr>` : ''}
+                ${safeNote ? `<tr>
+                  <td style="padding: 5px 12px 5px 0; color: #64748b; vertical-align: top;">${eventType === 'proposed' ? 'Message:' : 'Note:'}</td>
+                  <td style="padding: 5px 0; color: #334155;">${safeNote}</td>
+                </tr>` : ''}
+              </table>
+            </div>
+
+            ${attemptsInfo ? `<div style="background-color: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 10px 14px; font-size: 12px; color: #92400e; margin-bottom: 18px;">
+              <strong>Attempt Status:</strong> ${escapeEmailHtml(attemptsInfo)}
+            </div>` : ''}
+
+            <p style="color: #475569; font-size: 13px; margin-bottom: 24px;">${cfg.nextStep}</p>
+
+            <div style="text-align: center; margin: 22px 0 8px;">
+              <a href="${actionUrl}" style="display: inline-block; padding: 12px 26px; background-color: ${cfg.color}; color: white; text-decoration: none; border-radius: 7px; font-weight: 600; font-size: 14px;">${cfg.cta}</a>
+            </div>
           </div>
 
-          <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #f1f5f9; font-size: 12px; color: #94a3b8; text-align: center;">
-            <p>Contract ID: #${newContractId || contractId}</p>
-            <p>© ${new Date().getFullYear()} UrbanSetu Legal Team</p>
+          <div style="padding: 16px 24px; background-color: #f8fafc; border-top: 1px solid #e2e8f0; font-size: 12px; color: #94a3b8; text-align: center;">
+            <p style="margin: 0;">This is an automated notification from UrbanSetu.</p>
+            <p style="margin: 4px 0 0;">© ${new Date().getFullYear()} UrbanSetu Legal Team. All rights reserved.</p>
           </div>
         </div>
       </div>
