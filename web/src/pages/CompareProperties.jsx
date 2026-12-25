@@ -299,15 +299,24 @@ export default function CompareProperties() {
         ) : (
           <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-md border border-gray-200 dark:border-gray-700 overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-sm min-w-[760px] border-collapse">
+              <table className="w-full table-fixed text-sm min-w-[760px] border-collapse">
+                <colgroup>
+                  <col style={{ width: '180px' }} />
+                  {properties.map((property) => (
+                    <col
+                      key={`col-${property._id}`}
+                      style={{ width: `calc((100% - 180px) / ${properties.length})` }}
+                    />
+                  ))}
+                </colgroup>
                 <thead>
                   <tr className="bg-slate-50 dark:bg-gray-900/80 border-b border-gray-200 dark:border-gray-700">
-                    <th className="p-4 text-left text-xs font-extrabold uppercase tracking-wider text-gray-500 dark:text-gray-400 w-44 sticky left-0 bg-slate-50 dark:bg-gray-900 z-10">
+                    <th className="p-4 text-left text-xs font-extrabold uppercase tracking-wider text-gray-500 dark:text-gray-400 sticky left-0 bg-slate-50 dark:bg-gray-900 z-10">
                       Specification
                     </th>
                     {properties.map((property) => (
-                      <th key={property._id} className="p-4 text-left align-top min-w-[210px]">
-                        <div className="relative aspect-video rounded-xl overflow-hidden mb-3 border border-gray-100 dark:border-gray-700">
+                      <th key={property._id} className="p-4 text-left align-top">
+                        <div className="relative w-full h-44 sm:h-48 rounded-xl overflow-hidden mb-3 border border-gray-100 dark:border-gray-700">
                           <AdvancedImage
                             src={property.imageUrls?.[0]}
                             alt={property.name}

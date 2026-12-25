@@ -4864,7 +4864,7 @@ export default function Listing() {
                   /* Detailed Comparison Table Container */
                   <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden relative">
                     <div className="overflow-x-auto pb-2">
-                      <table className="w-full text-sm min-w-[800px] border-collapse">
+                      <table className="w-full table-fixed text-sm min-w-[800px] border-collapse">
                         <thead>
                           <tr className="bg-gray-50/80 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700">
                             <th className="px-4 py-4 sm:px-6 sm:py-5 text-left text-gray-600 dark:text-gray-300 font-bold uppercase text-xs tracking-wider w-1/5 sticky left-0 bg-gray-50 dark:bg-gray-900 z-10 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)]">Feature</th>
