@@ -7,6 +7,12 @@
     "dev": "nodemon api/index.js",
     "start": "node api/index.js",
     "build": "npm ci --only=production && npm install --prefix client && npm run build --prefix client",
+    "test": "vitest run",
+    "test:api": "vitest run",
+    "test:api:watch": "vitest",
+    "test:web": "npm --prefix web run test",
+    "test:e2e": "npm --prefix web run test:e2e",
+    "test:all": "npm run test:api && npm --prefix web run test",
     "seed-admin": "node api/seedDefaultAdmin.js",
     "check-admin": "node api/checkDefaultAdmin.js",
     "fix-admin": "node api/fixDefaultAdmin.js"
@@ -59,6 +65,8 @@
     "socket.io": "^4.8.1"
   },
   "devDependencies": {
-    "nodemon": "^3.1.10"
+    "nodemon": "^3.1.10",
+    "supertest": "^7.3.2",
+    "vitest": "^5.1.2"
   }
 }
