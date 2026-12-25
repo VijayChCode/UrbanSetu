@@ -48,6 +48,10 @@ export default function PublicHome() {
 
   const [offerListings, setOfferListings] = useState([]);
   const [featuredListings, setFeaturedListings] = useState([]);
+  const [visibleFeaturedCount, setVisibleFeaturedCount] = useState(4);
+  const [loadingMoreFeatured, setLoadingMoreFeatured] = useState(false);
+  const [hasMoreFeatured, setHasMoreFeatured] = useState(true);
+  const [featuredOffset, setFeaturedOffset] = useState(0);
   const [saleListings, setSaleListings] = useState([]);
   const [rentListings, setRentListings] = useState([]);
   const [isSliderVisible, setIsSliderVisible] = useState(false);
@@ -107,7 +111,7 @@ export default function PublicHome() {
           statsRes
         ] = await Promise.all([
           authenticatedFetch(`${API_BASE_URL}/api/listing/get?offer=true&visibility=public&limit=12`),
-          authenticatedFetch(`${API_BASE_URL}/api/listing/get?promoted=true&visibility=public&limit=8`),
+          authenticatedFetch(`${API_BASE_URL}/api/listing/get?promoted=true&visibility=public&limit=8&startIndex=0`),
           authenticatedFetch(`${API_BASE_URL}/api/listing/get?type=rent&visibility=public&limit=12`),
           authenticatedFetch(`${API_BASE_URL}/api/listing/get?type=sale&visibility=public&limit=12`),
           Promise.all([
@@ -137,8 +141,12 @@ export default function PublicHome() {
         const propsData = await safeJson(propsRes);
         const uData = await safeJson(usersRes);
 
+        const featuredArr = Array.isArray(featuredData) ? featuredData : [];
         setOfferListings(Array.isArray(offerData) ? offerData : []);
-        setFeaturedListings(Array.isArray(featuredData) ? featuredData : []);
+        setFeaturedListings(featuredArr);
+        setFeaturedOffset(featuredArr.length);
+        setVisibleFeaturedCount(4);
+        setHasMoreFeatured(featuredArr.length > 4);
         setRentListings(Array.isArray(rentData) ? rentData : []);
         setSaleListings(Array.isArray(saleData) ? saleData : []);
 
@@ -169,6 +177,50 @@ export default function PublicHome() {
 
   const handleSlideChange = (swiper) => {
     setCurrentSlideIndex(swiper.realIndex);
+  };
+
+  const handleLoadMoreFeatured = async () => {
+    if (loadingMoreFeatured) return;
+    setLoadingMoreFeatured(true);
+    try {
+      if (featuredListings.length > visibleFeaturedCount) {
+        const nextVisible = visibleFeaturedCount + 4;
+        setVisibleFeaturedCount(nextVisible);
+        setHasMoreFeatured(featuredListings.length > nextVisible || featuredOffset >= 8);
+        setLoadingMoreFeatured(false);
+        return;
+      }
+
+      const [res] = await Promise.all([
+        authenticatedFetch(`${API_BASE_URL}/api/listing/get?promoted=true&visibility=public&limit=8&startIndex=${featuredOffset}`),
+        new Promise((resolve) => setTimeout(resolve, 400)),
+      ]);
+      if (!res.ok) {
+        setHasMoreFeatured(false);
+        setLoadingMoreFeatured(false);
+        return;
+      }
+      const rawNext = await res.json().catch(() => []);
+      const nextItems = Array.isArray(rawNext) ? rawNext : [];
+      const existingIds = new Set(featuredListings.map((item) => item._id));
+      const uniqueNext = nextItems.filter((item) => !existingIds.has(item._id));
+
+      if (uniqueNext.length === 0) {
+        setHasMoreFeatured(false);
+        setLoadingMoreFeatured(false);
+        return;
+      }
+
+      setFeaturedListings((prev) => [...prev, ...uniqueNext]);
+      setFeaturedOffset((prev) => prev + nextItems.length);
+      setVisibleFeaturedCount((prev) => prev + 4);
+      setHasMoreFeatured(uniqueNext.length > 4 || nextItems.length >= 8);
+    } catch (err) {
+      console.error('Failed to load more featured spotlight listings:', err);
+      setHasMoreFeatured(false);
+    } finally {
+      setLoadingMoreFeatured(false);
+    }
   };
 
   const description = "Discover verified properties for sale and rent across India. UrbanSetu offers AI-powered real estate recommendations, virtual tours, and secure transactions.";
@@ -503,7 +555,7 @@ export default function PublicHome() {
         {/* Categories / Listings Sections */}
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12 sm:space-y-16 py-10 sm:py-14">
 
-          {/* Featured Spotlight Listings */}
+          {/* Featured Spotlight Listings (On-Demand Progressive Loading) */}
           {featuredListings.length > 0 && (
             <section>
               <div className="flex justify-between items-center mb-8">
@@ -516,10 +568,35 @@ export default function PublicHome() {
                 </Link>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                {featuredListings.map((listing) => (
+                {featuredListings.slice(0, visibleFeaturedCount).map((listing) => (
                   <ListingItem key={listing._id} listing={listing} />
                 ))}
+                {loadingMoreFeatured && (
+                  [...Array(4)].map((_, i) => (
+                    <div key={`pub-feat-skel-${i}`} className="animate-pulse rounded-2xl overflow-hidden bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 shadow-lg">
+                      <div className="aspect-[16/10] bg-gray-200 dark:bg-gray-700" />
+                      <div className="p-4 space-y-3">
+                        <div className="h-5 bg-gray-200 dark:bg-gray-700 rounded-lg w-3/4" />
+                        <div className="h-3 bg-gray-200 dark:bg-gray-700 rounded w-1/2" />
+                        <div className="h-6 bg-gray-200 dark:bg-gray-700 rounded-lg w-2/3" />
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
+              {(hasMoreFeatured || featuredListings.length > visibleFeaturedCount) && !loadingMoreFeatured && (
+                <div className="mt-8 text-center">
+                  <button
+                    type="button"
+                    onClick={handleLoadMoreFeatured}
+                    className="px-6 py-3 bg-white dark:bg-gray-800 text-amber-600 dark:text-amber-400 font-bold rounded-xl shadow-lg border border-amber-200 dark:border-amber-800 hover:bg-amber-50 dark:hover:bg-gray-700 transition-all transform hover:scale-105 active:scale-95 inline-flex items-center gap-2 mx-auto"
+                  >
+                    <FaRocket className="text-sm" />
+                    Load More Spotlight Properties
+                    <FaArrowRight />
+                  </button>
+                </div>
+              )}
             </section>
           )}
 

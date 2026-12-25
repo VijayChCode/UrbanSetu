@@ -157,6 +157,11 @@ export default function Home() {
   const dispatch = useDispatch();
   const [showWelcomeBackAlert, setShowWelcomeBackAlert] = useState(false);
   const [featuredListings, setFeaturedListings] = useState([]);
+  const [visibleFeaturedCount, setVisibleFeaturedCount] = useState(4);
+  const [loadingMoreFeatured, setLoadingMoreFeatured] = useState(false);
+  const [hasMoreFeatured, setHasMoreFeatured] = useState(true);
+  const [featuredOffset, setFeaturedOffset] = useState(0);
+  const [newlyLoadedFeaturedIds, setNewlyLoadedFeaturedIds] = useState(new Set());
   const [offerListings, setOfferListings] = useState([]);
   const [saleListings, setSaleListings] = useState([]);
   const [rentListings, setRentListings] = useState([]);
@@ -450,7 +455,7 @@ export default function Home() {
           trendingRes,
           statsRes
         ] = await Promise.all([
-          authenticatedFetch(`${API_BASE_URL}/api/listing/get?promoted=true&visibility=public&limit=8`),
+          authenticatedFetch(`${API_BASE_URL}/api/listing/get?promoted=true&visibility=public&limit=8&startIndex=0`),
           authenticatedFetch(`${API_BASE_URL}/api/listing/get?offer=true&visibility=public&limit=12`),
           authenticatedFetch(`${API_BASE_URL}/api/listing/get?type=rent&visibility=public&limit=12`),
           authenticatedFetch(`${API_BASE_URL}/api/listing/get?type=sale&visibility=public&limit=12`),
@@ -484,6 +489,9 @@ export default function Home() {
         const uData = usersRes.ok ? await usersRes.json() : {};
 
         setFeaturedListings(featured);
+        setFeaturedOffset(featured.length);
+        setVisibleFeaturedCount(4);
+        setHasMoreFeatured(featured.length > 4);
         setOfferListings(offers);
         setRentListings(rents);
         setSaleListings(sales);
@@ -653,6 +661,32 @@ export default function Home() {
 
             const recs = await getLiveRecommendations(uniqueCandidates, 8, userPreferences, currentUser._id);
             setLiveRecommendations(recs);
+
+            // Personalize Featured Spotlight ordering using Sentinel preference affinity + promotion priority
+            if (featured.length > 0) {
+              try {
+                const scoredFeatured = await getLiveRecommendations(
+                  featured.filter((f) => f.userRef !== currentUser._id && f.sellerId !== currentUser._id),
+                  featured.length,
+                  userPreferences,
+                  currentUser._id
+                );
+                if (scoredFeatured.length > 0) {
+                  const scoredMap = new Map(scoredFeatured.map((s) => [s._id, s]));
+                  const personalizedFeatured = featured
+                    .map((f) => {
+                      const match = scoredMap.get(f._id);
+                      return match ? { ...f, sentinelScore: match.sentinelScore, isLiveMatch: match.isLiveMatch } : f;
+                    })
+                    .sort((a, b) => {
+                      const scoreDiff = Number(b.sentinelScore || 0) - Number(a.sentinelScore || 0);
+                      if (Math.abs(scoreDiff) > 0.05) return scoreDiff;
+                      return Number(b.promotion?.boostWeight || 0) - Number(a.promotion?.boostWeight || 0);
+                    });
+                  setFeaturedListings(personalizedFeatured);
+                }
+              } catch (_) {}
+            }
             setHasMoreRecs(recs.length >= 8);
             setVisibleRecsCount(4);
           } catch (recErr) {
@@ -926,6 +960,86 @@ export default function Home() {
   }, [currentUser?._id, currentUser?.role]);
 
 
+
+  // Lazy/On-demand Loader for Featured Spotlight Properties (matches Sentinel recommendations pattern)
+  const handleLoadMoreFeatured = async () => {
+    if (loadingMoreFeatured) return;
+    setLoadingMoreFeatured(true);
+
+    try {
+      // Reveal buffered items first if already fetched
+      if (featuredListings.length > visibleFeaturedCount) {
+        const nextBatch = featuredListings.slice(visibleFeaturedCount, visibleFeaturedCount + 4);
+        setNewlyLoadedFeaturedIds(new Set(nextBatch.map((item) => item._id)));
+        const nextVisible = visibleFeaturedCount + 4;
+        setVisibleFeaturedCount(nextVisible);
+        setHasMoreFeatured(featuredListings.length > nextVisible || featuredOffset >= 8);
+        setTimeout(() => setNewlyLoadedFeaturedIds(new Set()), 800);
+        setLoadingMoreFeatured(false);
+        return;
+      }
+
+      // Fetch next page from backend on demand
+      const [res] = await Promise.all([
+        authenticatedFetch(`${API_BASE_URL}/api/listing/get?promoted=true&visibility=public&limit=8&startIndex=${featuredOffset}`),
+        new Promise((resolve) => setTimeout(resolve, 400)),
+      ]);
+
+      if (!res.ok) {
+        setHasMoreFeatured(false);
+        setLoadingMoreFeatured(false);
+        return;
+      }
+
+      const rawNext = await res.json();
+      const nextItems = Array.isArray(rawNext) ? rawNext : [];
+      if (nextItems.length === 0) {
+        setHasMoreFeatured(false);
+        setLoadingMoreFeatured(false);
+        return;
+      }
+
+      let processedNext = nextItems;
+      if (currentUser?._id && currentUser.role !== 'admin' && currentUser.role !== 'rootadmin') {
+        try {
+          const scoredNext = await getLiveRecommendations(
+            nextItems.filter((f) => f.userRef !== currentUser._id && f.sellerId !== currentUser._id),
+            nextItems.length,
+            sentinelPreferences,
+            currentUser._id
+          );
+          const scoredMap = new Map(scoredNext.map((s) => [s._id, s]));
+          processedNext = nextItems
+            .map((f) => {
+              const match = scoredMap.get(f._id);
+              return match ? { ...f, sentinelScore: match.sentinelScore, isLiveMatch: match.isLiveMatch } : f;
+            })
+            .sort((a, b) => Number(b.sentinelScore || 0) - Number(a.sentinelScore || 0));
+        } catch (_) {}
+      }
+
+      const existingIds = new Set(featuredListings.map((l) => l._id));
+      const uniqueNext = processedNext.filter((item) => !existingIds.has(item._id));
+
+      if (uniqueNext.length === 0) {
+        setHasMoreFeatured(false);
+        setLoadingMoreFeatured(false);
+        return;
+      }
+
+      setNewlyLoadedFeaturedIds(new Set(uniqueNext.slice(0, 4).map((item) => item._id)));
+      setFeaturedListings((prev) => [...prev, ...uniqueNext]);
+      setFeaturedOffset((prev) => prev + nextItems.length);
+      setVisibleFeaturedCount((prev) => prev + 4);
+      setHasMoreFeatured(uniqueNext.length > 4 || nextItems.length >= 8);
+      setTimeout(() => setNewlyLoadedFeaturedIds(new Set()), 800);
+    } catch (err) {
+      console.error('Failed to load more Featured Spotlight listings:', err);
+      setHasMoreFeatured(false);
+    } finally {
+      setLoadingMoreFeatured(false);
+    }
+  };
 
   // Handler for loading more Sentinel recommendations in batches
   const handleLoadMoreRecs = async () => {
@@ -2350,16 +2464,26 @@ export default function Home() {
             </section>
           )}
 
-          {/* Featured Spotlight Listings */}
+          {/* Featured Spotlight Listings (Sentinel-Ranked + Progressive On-Demand Loading) */}
           {featuredListings.length > 0 && (
             <section>
-              <div className="flex justify-between items-center mb-8">
-                <h2 className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white flex items-center gap-3">
-                  <span className="p-2 bg-gradient-to-br from-amber-500 to-orange-600 text-white rounded-xl shadow-lg">
-                    <FaRocket className="text-lg sm:text-xl" />
-                  </span>
-                  Featured Spotlight
-                </h2>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-8">
+                <div className="flex flex-col md:flex-row md:items-center gap-3">
+                  <h2 className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white flex items-center gap-3">
+                    <span className="p-2 bg-gradient-to-br from-amber-500 to-orange-600 text-white rounded-xl shadow-lg">
+                      <FaRocket className="text-lg sm:text-xl" />
+                    </span>
+                    Featured Spotlight
+                  </h2>
+                  {currentUser && currentUser.role !== 'admin' && currentUser.role !== 'rootadmin' && (
+                    <div className="flex items-center gap-1.5 px-3 py-1 bg-amber-50 dark:bg-amber-900/20 border border-amber-200/80 dark:border-amber-800/60 rounded-full w-fit">
+                      <FaRobot className="text-amber-600 dark:text-amber-400 text-xs" />
+                      <span className="text-[10px] font-black text-amber-700 dark:text-amber-300 uppercase tracking-wider">
+                        Ranked for Your Interests
+                      </span>
+                    </div>
+                  )}
+                </div>
                 <Link
                   to={`${linkPrefix}/search?promoted=true`}
                   className="flex items-center gap-2 text-amber-600 dark:text-amber-400 font-medium hover:text-amber-700 dark:hover:text-amber-300 transition-colors text-sm sm:text-base whitespace-nowrap"
@@ -2368,10 +2492,52 @@ export default function Home() {
                 </Link>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                {featuredListings.map((listing) => (
-                  <ListingItem key={listing._id} listing={listing} />
+                {featuredListings.slice(0, visibleFeaturedCount).map((listing, index) => (
+                  <div
+                    key={listing._id}
+                    className={`relative group ${
+                      newlyLoadedFeaturedIds.has(listing._id) ? 'animate-[fadeInUp_0.5s_ease-out_forwards]' : ''
+                    }`}
+                    style={{
+                      animationDelay: newlyLoadedFeaturedIds.has(listing._id) ? `${(index % 4) * 100}ms` : '0ms',
+                    }}
+                  >
+                    {listing.isLiveMatch && Number(listing.sentinelScore) > 0 && (
+                      <div className="absolute -top-2 -right-2 z-20 bg-gradient-to-r from-amber-500 to-orange-600 text-white text-[10px] font-black px-2 py-1 rounded-lg shadow-lg transform rotate-6 group-hover:rotate-0 transition-transform">
+                        {Math.round(listing.sentinelScore * 100)}% MATCH
+                      </div>
+                    )}
+                    <ListingItem listing={listing} />
+                  </div>
                 ))}
+
+                {loadingMoreFeatured && (
+                  [...Array(4)].map((_, i) => (
+                    <div key={`feat-skel-${i}`} className="animate-pulse rounded-2xl overflow-hidden bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 shadow-lg">
+                      <div className="aspect-[16/10] bg-gray-200 dark:bg-gray-700" />
+                      <div className="p-4 space-y-3">
+                        <div className="h-5 bg-gray-200 dark:bg-gray-700 rounded-lg w-3/4" />
+                        <div className="h-3 bg-gray-200 dark:bg-gray-700 rounded w-1/2" />
+                        <div className="h-6 bg-gray-200 dark:bg-gray-700 rounded-lg w-2/3" />
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
+
+              {(hasMoreFeatured || featuredListings.length > visibleFeaturedCount) && !loadingMoreFeatured && (
+                <div className="mt-8 text-center">
+                  <button
+                    type="button"
+                    onClick={handleLoadMoreFeatured}
+                    className="px-6 py-3 bg-white dark:bg-gray-800 text-amber-600 dark:text-amber-400 font-bold rounded-xl shadow-lg border border-amber-200 dark:border-amber-800 hover:bg-amber-50 dark:hover:bg-gray-700 transition-all transform hover:scale-105 active:scale-95 inline-flex items-center gap-2 mx-auto"
+                  >
+                    <FaRocket className="text-sm" />
+                    Load More Spotlight Properties
+                    <FaArrowRight />
+                  </button>
+                </div>
+              )}
             </section>
           )}
 

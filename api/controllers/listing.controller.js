@@ -1104,7 +1104,6 @@ export const getListings = async (req, res, next) => {
       : { [sortField]: sortOrder };
 
     const listings = await Listing.find(query)
-      .sort({ [sortField]: sortOrder })
       .sort(sortConfig)
       .limit(limit)
       .skip(startIndex)

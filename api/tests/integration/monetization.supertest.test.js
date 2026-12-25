@@ -28,6 +28,8 @@ const {
   mockNotificationCreate,
   mockCoinGetBalance,
   mockTriggerSpotlightAlerts,
+  mockSendPromotionConfirmationEmail,
+  mockListingFind,
 } = vi.hoisted(() => ({
   mockUserFindById: vi.fn(),
   mockAgentFindOne: vi.fn(),
@@ -44,6 +46,16 @@ const {
   mockNotificationCreate: vi.fn().mockResolvedValue({ _id: 'notif-1' }),
   mockCoinGetBalance: vi.fn().mockResolvedValue({ setuCoinsBalance: 500 }),
   mockTriggerSpotlightAlerts: vi.fn().mockResolvedValue({ emailsSent: 2, matchedUsers: 2 }),
+  mockSendPromotionConfirmationEmail: vi.fn().mockResolvedValue({ success: true }),
+  mockListingFind: vi.fn().mockReturnValue({
+    select: vi.fn().mockReturnValue({
+      limit: vi.fn().mockReturnValue({
+        lean: vi.fn().mockResolvedValue([
+          { _id: 'l-1', name: 'Skyline Crest', city: 'Warangal', type: 'rent', regularPrice: 42500 },
+        ]),
+      }),
+    }),
+  }),
 }));
 
 vi.mock('../../models/user.model.js', () => ({
@@ -68,7 +80,7 @@ vi.mock('../../models/listing.model.js', () => ({
     findById: mockListingFindById,
     updateOne: mockListingUpdateOne,
     updateMany: mockListingUpdateMany,
-    find: vi.fn(),
+    find: mockListingFind,
     countDocuments: mockListingCountDocuments,
   },
 }));
@@ -93,6 +105,10 @@ vi.mock('../../models/promotionEvent.model.js', () => ({
 
 vi.mock('../../services/engagementService.js', () => ({
   triggerSpotlightAlertsForPromotedPortfolio: mockTriggerSpotlightAlerts,
+}));
+
+vi.mock('../../utils/emailService.js', () => ({
+  sendPromotionPaymentConfirmationEmail: mockSendPromotionConfirmationEmail,
 }));
 
 vi.mock('../../models/payment.model.js', () => ({
@@ -335,6 +351,73 @@ describe('Monetization Express Router Integration (Supertest)', () => {
     expect(mockTriggerSpotlightAlerts).toHaveBeenCalledWith(
       userId,
       expect.objectContaining({ planId: 'spotlight_7' })
+    );
+  });
+
+  it('smart-extends an active Premier plan with +7d retaining higher tier and sends confirmation email', async () => {
+    const existingExpiry = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000);
+    const ownerDoc = {
+      _id: userId,
+      username: 'vijay_owner',
+      email: 'owner@urbansetu.test',
+      role: 'user',
+      status: 'active',
+      activeSessions: [{ sessionId }],
+      promotionPlan: {
+        isActive: true,
+        planId: 'homepage_30',
+        planName: '30-Day Premier Portfolio Hero',
+        tier: 'premier',
+        badgeLabel: 'Premier Sponsor',
+        boostWeight: 1000,
+        startedAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000),
+        expiresAt: existingExpiry,
+      },
+      save: vi.fn().mockResolvedValue(true),
+    };
+    mockUserFindById.mockResolvedValue(ownerDoc);
+    mockAgentFindOne.mockResolvedValue(null);
+    mockListingCountDocuments.mockResolvedValue(2);
+
+    const createRes = await request(app)
+      .post('/api/monetization/checkout/create-order')
+      .set('Authorization', `Bearer ${validToken}`)
+      .send({ kind: 'listing_boost', planId: 'spotlight_7' });
+
+    expect(createRes.status).toBe(201);
+    mockOrderFindOne.mockResolvedValueOnce({
+      ...createRes.body.order,
+      _id: 'ord-extend-1',
+      status: 'pending',
+      gateway: 'sandbox',
+      coinsRedeemed: 0,
+      save: mockOrderSave,
+    });
+
+    const verifyRes = await request(app)
+      .post('/api/monetization/checkout/verify')
+      .set('Authorization', `Bearer ${validToken}`)
+      .send({
+        orderId: createRes.body.order.orderId,
+        sandboxToken: createRes.body.sandbox.sandboxToken,
+      });
+
+    expect(verifyRes.status).toBe(200);
+    // Retains higher Premier tier while adding +7 days
+    expect(ownerDoc.promotionPlan.planId).toBe('homepage_30');
+    expect(ownerDoc.promotionPlan.boostWeight).toBe(1000);
+    expect(ownerDoc.promotionPlan.expiresAt.getTime()).toBeGreaterThan(existingExpiry.getTime() + 6 * 86400_000);
+
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mockSendPromotionConfirmationEmail).toHaveBeenCalledWith(
+      'owner@urbansetu.test',
+      'vijay_owner',
+      expect.objectContaining({
+        isExtension: true,
+        badgeLabel: 'Premier Sponsor',
+        boostWeight: 1000,
+      }),
+      expect.arrayContaining([expect.objectContaining({ name: 'Skyline Crest' })])
     );
   });
 });

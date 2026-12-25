@@ -2534,8 +2534,22 @@ export default function Listing() {
           {/* Details Card */}
           <div className="p-3 sm:p-6 bg-gray-50 dark:bg-gray-800 shadow-md rounded-lg mb-6">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-4 gap-2">
-              <h1 className="text-lg sm:text-2xl md:text-3xl font-bold text-gray-800 dark:text-white break-words flex items-center gap-2">
+              <h1 className="text-lg sm:text-2xl md:text-3xl font-bold text-gray-800 dark:text-white break-words flex flex-wrap items-center gap-2">
                 {listing.name}
+                {listing.promotion?.isPromoted && (!listing.promotion?.expiresAt || new Date(listing.promotion.expiresAt) > new Date()) && (
+                  <span
+                    className={`inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-extrabold px-3 py-1 rounded-full shadow-md uppercase tracking-wide ${
+                      listing.promotion?.tier === 'premier'
+                        ? 'bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 text-white'
+                        : listing.promotion?.tier === 'featured'
+                          ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white'
+                          : 'bg-gradient-to-r from-blue-600 to-cyan-500 text-white'
+                    }`}
+                    title={listing.promotion?.expiresAt ? `Sponsored until ${new Date(listing.promotion.expiresAt).toLocaleDateString('en-IN')}` : 'Featured Spotlight Property'}
+                  >
+                    <FaRocket className="w-3 h-3" /> {listing.promotion?.badgeLabel || 'Premier Sponsor'}
+                  </span>
+                )}
                 {listing.isVerified && (
                   <>
                     <div

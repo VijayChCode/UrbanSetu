@@ -38,6 +38,7 @@ export default function PromotionCheckoutModal({
   const [gateway, setGateway] = useState('razorpay');
   const [submitting, setSubmitting] = useState(false);
   const [showUpgradePlans, setShowUpgradePlans] = useState(false);
+  const [justActivatedMsg, setJustActivatedMsg] = useState('');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -45,6 +46,7 @@ export default function PromotionCheckoutModal({
     setUseBoostCredit(false);
     setRedeemCoins(false);
     setShowUpgradePlans(false);
+    setJustActivatedMsg('');
 
     let active = true;
     (async () => {
@@ -54,6 +56,11 @@ export default function PromotionCheckoutModal({
         const data = await res.json();
         if (active && res.ok && data.success) {
           setCatalog(data);
+          if (kind === 'listing_boost' && data.userContext?.portfolioPromotion?.isActive && data.userContext?.portfolioPromotion?.planId) {
+            setSelectedPlanId(data.userContext.portfolioPromotion.planId);
+          } else if (kind === 'agent_subscription' && data.userContext?.agent?.tierId && data.userContext.agent.tierId !== 'free') {
+            setSelectedPlanId(data.userContext.agent.tierId);
+          }
           if (!data.gateways?.razorpayConfigured && data.gateways?.paypalConfigured) {
             setGateway('paypal');
           } else {
@@ -96,11 +103,65 @@ export default function PromotionCheckoutModal({
       portfolioPromotion?.isActive &&
       (!portfolioPromotion?.expiresAt || new Date(portfolioPromotion.expiresAt) > new Date())
     );
+  const isAgentActive =
+    kind === 'agent_subscription' &&
+    Boolean(
+      agentInfo?.tierId &&
+      agentInfo.tierId !== 'free' &&
+      (!agentInfo?.expiresAt || new Date(agentInfo.expiresAt) > new Date())
+    );
 
   const activeTierObj = useMemo(() => {
     if (!catalog || !agentInfo) return null;
     return (catalog.agentTiers || []).find((t) => t.id === agentInfo.tierId) || null;
   }, [catalog, agentInfo]);
+
+  const smartExtendInfo = useMemo(() => {
+    if (!selectedPlan) return null;
+    if (kind === 'listing_boost' && isPortfolioActive) {
+      const currentPlanObj = plans.find((p) => p.id === portfolioPromotion?.planId);
+      const currentWeight = Number(portfolioPromotion?.boostWeight || currentPlanObj?.boostWeight || 200);
+      const nextWeight = Number(selectedPlan.boostWeight || 200);
+      const baseMs = portfolioPromotion?.expiresAt
+        ? Math.max(Date.now(), new Date(portfolioPromotion.expiresAt).getTime())
+        : Date.now();
+      const projectedExpiry = new Date(baseMs + Number(selectedPlan.durationDays || 7) * 24 * 60 * 60 * 1000);
+
+      let mode = 'extend_same';
+      let headline = `Extends your ${portfolioPromotion.planName || currentPlanObj?.name || 'Active Plan'} by +${selectedPlan.durationDays} days`;
+      if (currentWeight > nextWeight) {
+        mode = 'extend_keep_higher';
+        headline = `Smart Extend: adds +${selectedPlan.durationDays} days while retaining your higher ${portfolioPromotion.badgeLabel || 'Premier'} (Weight +${currentWeight}) tier`;
+      } else if (nextWeight > currentWeight) {
+        mode = 'upgrade';
+        headline = `Upgrades to ${selectedPlan.badgeLabel} (Weight +${nextWeight}) & adds +${selectedPlan.durationDays} days onto your active period`;
+      }
+
+      return {
+        mode,
+        headline,
+        projectedExpiry,
+        resultingBadge: currentWeight > nextWeight ? portfolioPromotion.badgeLabel : selectedPlan.badgeLabel,
+        resultingWeight: Math.max(currentWeight, nextWeight),
+      };
+    }
+
+    if (kind === 'agent_subscription' && isAgentActive) {
+      const baseMs = agentInfo?.expiresAt
+        ? Math.max(Date.now(), new Date(agentInfo.expiresAt).getTime())
+        : Date.now();
+      const projectedExpiry = new Date(baseMs + Number(selectedPlan.durationDays || 30) * 24 * 60 * 60 * 1000);
+      const isSameTier = agentInfo.tierId === selectedPlan.id;
+      return {
+        mode: isSameTier ? 'extend_same' : 'upgrade',
+        headline: isSameTier
+          ? `Extends your ${selectedPlan.name} by +${selectedPlan.durationDays} days`
+          : `Switches to ${selectedPlan.name} for ${selectedPlan.durationDays} days`,
+        projectedExpiry,
+      };
+    }
+    return null;
+  }, [kind, isPortfolioActive, isAgentActive, portfolioPromotion, agentInfo, selectedPlan, plans]);
 
   const availableCredits = Number(agentInfo?.boostCreditsRemaining || 0);
   const canUseCredit = kind === 'listing_boost' && availableCredits > 0;
@@ -131,6 +192,23 @@ export default function PromotionCheckoutModal({
 
   if (!isOpen) return null;
 
+  const transitionToActivePortfolioView = async (activationData, bannerMsg) => {
+    if (typeof onSuccess === 'function') {
+      await Promise.resolve(onSuccess(activationData)).catch(() => {});
+    }
+    try {
+      const freshRes = await authenticatedFetch(`${API_BASE_URL}/api/monetization/catalog`);
+      const freshData = await freshRes.json().catch(() => null);
+      if (freshRes.ok && freshData?.success) {
+        setCatalog(freshData);
+      }
+    } catch (_) {}
+    setShowUpgradePlans(false);
+    setUseBoostCredit(false);
+    setRedeemCoins(false);
+    setJustActivatedMsg(bannerMsg || 'Portfolio promotion activated! Confirmation email & property summary sent.');
+  };
+
   const verifyOrderOnServer = async (payload) => {
     const res = await authenticatedFetch(`${API_BASE_URL}/api/monetization/checkout/verify`, {
       method: 'POST',
@@ -148,6 +226,15 @@ export default function PromotionCheckoutModal({
         paymentConfirmed: true,
       },
     }));
+
+    if (kind === 'listing_boost') {
+      await transitionToActivePortfolioView(
+        data,
+        `${data.order?.planName || 'Portfolio Promotion'} is now live! Payment receipt & boosted property list emailed.`
+      );
+      return;
+    }
+
     if (typeof onSuccess === 'function') onSuccess(data);
     onClose();
   };
@@ -182,8 +269,15 @@ export default function PromotionCheckoutModal({
             paymentConfirmed: true,
           },
         }));
-        if (typeof onSuccess === 'function') onSuccess(createData);
-        onClose();
+        if (kind === 'listing_boost') {
+          await transitionToActivePortfolioView(
+            createData,
+            `${createData.order?.planName || 'Portfolio Promotion'} activated with 1 Boost Credit! Confirmation emailed.`
+          );
+        } else {
+          if (typeof onSuccess === 'function') onSuccess(createData);
+          onClose();
+        }
         return;
       }
 
@@ -318,6 +412,21 @@ export default function PromotionCheckoutModal({
 
             return (
               <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
+                {justActivatedMsg && (
+                  <div className="p-3.5 rounded-2xl bg-emerald-600 text-white text-xs sm:text-sm font-bold flex items-center justify-between gap-2 shadow-md">
+                    <span className="flex items-center gap-2">
+                      <FaCheck className="shrink-0" />
+                      <span>{justActivatedMsg}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setJustActivatedMsg('')}
+                      className="opacity-80 hover:opacity-100 text-xs underline shrink-0"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                )}
                 {/* Active Subscription Card */}
                 <div className="rounded-2xl border-2 border-emerald-200 dark:border-emerald-800 bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/20 p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -516,7 +625,12 @@ export default function PromotionCheckoutModal({
                 <div className="flex flex-col sm:flex-row gap-3 justify-end">
                   <button
                     type="button"
-                    onClick={() => setShowUpgradePlans(true)}
+                    onClick={() => {
+                      if (portfolioPromotion?.planId) {
+                        setSelectedPlanId(portfolioPromotion.planId);
+                      }
+                      setShowUpgradePlans(true);
+                    }}
                     className="px-4 py-2.5 rounded-xl border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 font-bold text-sm transition-colors"
                   >
                     Extend Days or Upgrade Tier
@@ -535,10 +649,17 @@ export default function PromotionCheckoutModal({
         ) : (
           <div className="p-6 space-y-6 max-h-[75vh] overflow-y-auto">
             {isPortfolioActive && showUpgradePlans && (
-              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 text-xs">
-                <span className="text-indigo-800 dark:text-indigo-200 font-semibold">
-                  Extending or upgrading adds days onto your existing expiry ({new Date(portfolioPromotion.expiresAt).toLocaleDateString('en-IN')}) across all verified properties.
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 text-xs">
+                <div className="space-y-0.5">
+                  <p className="text-indigo-900 dark:text-indigo-100 font-bold">
+                    {smartExtendInfo?.headline || `Extending or upgrading adds days onto your existing expiry (${new Date(portfolioPromotion.expiresAt).toLocaleDateString('en-IN')}).`}
+                  </p>
+                  {smartExtendInfo?.projectedExpiry && (
+                    <p className="text-emerald-700 dark:text-emerald-300 font-semibold">
+                      New projected validity across all verified properties: {smartExtendInfo.projectedExpiry.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                    </p>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => setShowUpgradePlans(false)}
@@ -552,6 +673,9 @@ export default function PromotionCheckoutModal({
             <div className={`grid grid-cols-1 ${plans.length === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'} gap-4`}>
               {plans.map((plan) => {
                 const isSelected = selectedPlan?.id === plan.id;
+                const isCurrentPlan =
+                  (kind === 'listing_boost' && isPortfolioActive && portfolioPromotion?.planId === plan.id) ||
+                  (kind === 'agent_subscription' && isAgentActive && agentInfo?.tierId === plan.id);
                 const displayInr = kind === 'agent_subscription' ? plan.monthlyPriceInr : plan.priceInr;
                 return (
                   <button
@@ -561,14 +685,23 @@ export default function PromotionCheckoutModal({
                     className={`text-left p-4 rounded-2xl border-2 transition-all relative flex flex-col ${
                       isSelected
                         ? 'border-indigo-600 bg-indigo-50/50 dark:bg-indigo-950/30 shadow-lg'
-                        : 'border-gray-200 dark:border-gray-700 hover:border-indigo-300 dark:hover:border-gray-600'
+                        : isCurrentPlan
+                          ? 'border-emerald-500/80 bg-emerald-50/30 dark:bg-emerald-950/20'
+                          : 'border-gray-200 dark:border-gray-700 hover:border-indigo-300 dark:hover:border-gray-600'
                     }`}
                   >
-                    {plan.popular && (
-                      <span className="absolute -top-2.5 right-4 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow">
-                        Most Popular
-                      </span>
-                    )}
+                    <div className="flex items-center justify-end gap-1.5 min-h-[18px] mb-1">
+                      {isCurrentPlan && (
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-emerald-600 text-white shadow">
+                          Current Plan
+                        </span>
+                      )}
+                      {plan.popular && (
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow">
+                          Most Popular
+                        </span>
+                      )}
+                    </div>
                     <div className="flex items-center justify-between gap-2 mb-1">
                       <span className="text-xs font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
                         {plan.badgeLabel}
@@ -721,8 +854,14 @@ export default function PromotionCheckoutModal({
                     <FaLock className="text-xs" />
                     <span>
                       {pricingPreview.finalInr === 0
-                        ? 'Activate Instantly'
-                        : `Pay ${gateway === 'paypal' ? `$${pricingPreview.finalUsd}` : `₹${pricingPreview.finalInr.toLocaleString('en-IN')}`} & Activate`}
+                        ? (smartExtendInfo ? `Extend (+${selectedPlan?.durationDays}d) Instantly` : 'Activate Instantly')
+                        : `Pay ${gateway === 'paypal' ? `$${pricingPreview.finalUsd}` : `₹${pricingPreview.finalInr.toLocaleString('en-IN')}`} & ${
+                            smartExtendInfo
+                              ? smartExtendInfo.mode === 'upgrade'
+                                ? `Upgrade (+${selectedPlan?.durationDays}d)`
+                                : `Extend (+${selectedPlan?.durationDays}d)`
+                              : 'Activate'
+                          }`}
                     </span>
                   </>
                 )}

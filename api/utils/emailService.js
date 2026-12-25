@@ -19830,3 +19830,122 @@ export const sendSpotlightPromotionAlertEmail = async (email, username, promoted
   }
 };
 
+// Send Promotion Payment Confirmation Email to Owner (receipt + boosted properties summary)
+export const sendPromotionPaymentConfirmationEmail = async (email, username, orderDetails = {}, boostedProperties = []) => {
+  const clientBaseUrl = (process.env.CLIENT_URL || 'https://urbansetu.vercel.app').replace(/\/$/, '');
+  const {
+    orderId = '',
+    receiptNumber = '',
+    planName = 'Portfolio Spotlight Boost',
+    badgeLabel = 'Spotlight',
+    boostWeight = 200,
+    durationDays = 7,
+    amount = 0,
+    currency = 'INR',
+    gateway = 'razorpay',
+    tierDiscountInr = 0,
+    coinDiscountInr = 0,
+    coinsRedeemed = 0,
+    expiresAt = null,
+    isExtension = false,
+  } = orderDetails || {};
+
+  const currencySymbol = (currency || 'INR').toUpperCase() === 'USD' ? '$' : '₹';
+  const formattedAmount = Number(amount || 0).toLocaleString('en-IN');
+  const formattedExpiry = expiresAt
+    ? new Date(expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+    : 'Active';
+
+  const propertiesList = Array.isArray(boostedProperties) ? boostedProperties : [];
+  const totalCovered = propertiesList.length;
+
+  const propertyRowsHtml = propertiesList.slice(0, 12).map((prop) => {
+    const propPrice = prop.offer && prop.discountPrice > 0 ? prop.discountPrice : prop.regularPrice;
+    const priceLabel = propPrice
+      ? `₹${Number(propPrice).toLocaleString('en-IN')}${prop.type === 'rent' ? '/mo' : ''}`
+      : 'Verified Listing';
+    const propLocation = [prop.city, prop.state].filter(Boolean).join(', ') || 'India';
+    const propUrl = `${clientBaseUrl}/user/listing/${prop._id}`;
+
+    return `
+      <a href="${propUrl}" style="display:flex;align-items:center;gap:12px;text-decoration:none;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px;margin-bottom:8px;color:inherit;">
+        <img src="${prop.imageUrls?.[0] || 'https://via.placeholder.com/64?text=Home'}" alt="${prop.name || 'Property'}" style="width:54px;height:54px;border-radius:8px;object-fit:cover;flex-shrink:0;background:#f3f4f6;" />
+        <div style="flex:1;min-width:0;">
+          <div style="font-size:13px;font-weight:700;color:#111827;margin-bottom:2px;">${prop.name || 'Verified Property'}</div>
+          <div style="font-size:12px;color:#6b7280;">📍 ${propLocation} · ${priceLabel}</div>
+        </div>
+        <span style="display:inline-block;padding:3px 8px;border-radius:999px;background-color:#fef3c7;color:#b45309;font-size:10px;font-weight:800;white-space:nowrap;">🚀 ${(badgeLabel || 'BOOSTED').toUpperCase()}</span>
+      </a>
+    `;
+  }).join('');
+
+  const overflowNote = totalCovered > 12
+    ? `<p style="font-size:12px;color:#4b5563;text-align:center;margin:8px 0 0;">+ ${totalCovered - 12} more verified ${totalCovered - 12 === 1 ? 'property' : 'properties'} covered in your portfolio.</p>`
+    : '';
+
+  const mailOptions = {
+    from: `${process.env.EMAIL_FROM_NAME || 'UrbanSetu Billing & Promotions'} <${process.env.EMAIL_USER}>`,
+    to: email,
+    subject: `✅ ${isExtension ? 'Portfolio Boost Extended' : 'Payment Confirmed'}: ${planName} (${totalCovered} ${totalCovered === 1 ? 'Property' : 'Properties'} Boosted)`,
+    html: `
+      <div style="font-family:'Segoe UI',Arial,sans-serif;max-width:620px;margin:0 auto;color:#1f2937;line-height:1.6;">
+        <div style="background:linear-gradient(135deg,#059669 0%,#2563eb 60%,#4f46e5 100%);padding:26px 22px;text-align:center;border-top-left-radius:12px;border-top-right-radius:12px;color:#ffffff;">
+          <span style="display:inline-block;padding:4px 12px;border-radius:999px;background-color:rgba(255,255,255,0.2);font-size:11px;font-weight:800;letter-spacing:0.8px;text-transform:uppercase;margin-bottom:8px;">
+            ${isExtension ? '⏳ SUBSCRIPTION EXTENDED' : '✅ PAYMENT SUCCESSFUL'}
+          </span>
+          <h2 style="margin:0;font-size:22px;font-weight:800;color:#ffffff;">Your Portfolio Spotlight is Live!</h2>
+          <p style="margin:6px 0 0;font-size:13px;color:#e0f2fe;">${planName} · Valid until ${formattedExpiry}</p>
+        </div>
+
+        <div style="padding:26px;background-color:#ffffff;border:1px solid #e5e7eb;border-top:none;border-bottom-left-radius:12px;border-bottom-right-radius:12px;">
+          <p style="font-size:15px;margin-top:0;">Hi <strong>${username || 'Partner'}</strong>,</p>
+          <p style="font-size:14px;color:#4b5563;">
+            Thank you for your payment! Your portfolio promotion subscription has been ${isExtension ? `extended by <strong>+${durationDays} days</strong>` : `activated for <strong>${durationDays} days</strong>`}. All your verified listings now enjoy priority search placement and Featured Spotlight exposure.
+          </p>
+
+          <div style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin:18px 0;">
+            <h3 style="margin:0 0 12px;font-size:14px;font-weight:800;color:#0f172a;text-transform:uppercase;letter-spacing:0.5px;">Payment &amp; Plan Summary</h3>
+            <table style="width:100%;border-collapse:collapse;font-size:13px;">
+              <tr><td style="padding:5px 0;color:#64748b;">Active Plan</td><td style="padding:5px 0;text-align:right;font-weight:700;color:#0f172a;">${planName} (${badgeLabel} · Weight +${boostWeight})</td></tr>
+              <tr><td style="padding:5px 0;color:#64748b;">Amount Paid</td><td style="padding:5px 0;text-align:right;font-weight:800;color:#059669;">${currencySymbol}${formattedAmount} (${(currency || 'INR').toUpperCase()})</td></tr>
+              ${tierDiscountInr > 0 ? `<tr><td style="padding:5px 0;color:#64748b;">Agent Tier Discount</td><td style="padding:5px 0;text-align:right;font-weight:700;color:#059669;">-₹${Number(tierDiscountInr).toLocaleString('en-IN')}</td></tr>` : ''}
+              ${coinDiscountInr > 0 ? `<tr><td style="padding:5px 0;color:#64748b;">SetuCoins Discount (${coinsRedeemed} coins)</td><td style="padding:5px 0;text-align:right;font-weight:700;color:#d97706;">-₹${Number(coinDiscountInr).toLocaleString('en-IN')}</td></tr>` : ''}
+              <tr><td style="padding:5px 0;color:#64748b;">Payment Method</td><td style="padding:5px 0;text-align:right;font-weight:600;">${String(gateway || 'online').toUpperCase()}</td></tr>
+              <tr><td style="padding:5px 0;color:#64748b;">Order / Payment ID</td><td style="padding:5px 0;text-align:right;font-family:monospace;font-size:12px;">${orderId}</td></tr>
+              ${receiptNumber ? `<tr><td style="padding:5px 0;color:#64748b;">Receipt Number</td><td style="padding:5px 0;text-align:right;font-family:monospace;font-size:12px;">${receiptNumber}</td></tr>` : ''}
+              <tr><td style="padding:5px 0;color:#64748b;">Valid Until</td><td style="padding:5px 0;text-align:right;font-weight:800;color:#4f46e5;">${formattedExpiry}</td></tr>
+            </table>
+          </div>
+
+          <div style="background-color:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:16px;margin:18px 0;">
+            <h3 style="margin:0 0 10px;font-size:14px;font-weight:800;color:#92400e;">Boosted Verified Properties (${totalCovered})</h3>
+            ${propertyRowsHtml || '<p style="font-size:13px;color:#78350f;margin:0;">Your portfolio coverage is active — any property you verify before the expiry date will automatically receive this boost.</p>'}
+            ${overflowNote}
+            <p style="font-size:12px;color:#78350f;margin:10px 0 0;">
+              💡 Any newly verified property added to your account before <strong>${formattedExpiry}</strong> is boosted automatically at zero extra cost.
+            </p>
+          </div>
+
+          <div style="text-align:center;margin-top:22px;">
+            <a href="${clientBaseUrl}/user/my-listings" style="display:inline-block;padding:12px 22px;background:linear-gradient(135deg,#4f46e5 0%,#6366f1 100%);color:#ffffff;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;margin-right:8px;">Open Portfolio Analytics</a>
+            <a href="${clientBaseUrl}/user/my-payments" style="display:inline-block;padding:12px 18px;background-color:#f3f4f6;color:#374151;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;">View Receipt in My Payments</a>
+          </div>
+
+          <div style="margin-top:24px;padding-top:16px;border-top:1px solid #f1f5f9;font-size:12px;color:#94a3b8;text-align:center;">
+            <p style="margin:0;">© ${new Date().getFullYear()} UrbanSetu Real Estate • Verified Property Promotions</p>
+          </div>
+        </div>
+      </div>
+    `
+  };
+
+  try {
+    const result = await sendEmailWithRetry(mailOptions, 3, 1000, 'essential');
+    return result.success
+      ? createSuccessResponse(result.messageId, 'promotion_payment_confirmation')
+      : createErrorResponse(new Error(result.error), 'promotion_payment_confirmation');
+  } catch (error) {
+    return createErrorResponse(error, 'promotion_payment_confirmation');
+  }
+};
+

@@ -10,6 +10,7 @@ import Notification from '../models/notification.model.js';
 import CoinService from '../services/coinService.js';
 import { getPayPalAccessToken } from './paypalController.js';
 import { triggerSpotlightAlertsForPromotedPortfolio } from '../services/engagementService.js';
+import { sendPromotionPaymentConfirmationEmail } from '../utils/emailService.js';
 import {
   PROMOTION_PLANS,
   AGENT_TIERS,
@@ -404,6 +405,8 @@ const activateOrderBenefits = async (order) => {
       coveredListingsCount,
     });
 
+    const isExtension = Boolean(currentExpiry > now);
+
     await Notification.create({
       userId: order.userId,
       type: 'platform_update',
@@ -411,6 +414,45 @@ const activateOrderBenefits = async (order) => {
       message: `Your ${resolvedPlanName} is active across all ${coveredListingsCount || 1} verified ${coveredListingsCount === 1 ? 'property' : 'properties'} until ${stackedExpiresAt.toLocaleDateString('en-IN')}. Newly verified properties during this period are boosted automatically.`,
       listingId: listing?._id || null,
     }).catch(() => {});
+
+    // Send payment confirmation & boosted properties receipt email to the property owner (fire-and-forget)
+    if (owner?.email) {
+      Promise.resolve()
+        .then(async () => {
+          const findQuery = Listing.find({ userRef: order.userId, isVerified: true, isDeleted: { $ne: true } });
+          const boostedDocs = findQuery && typeof findQuery.select === 'function'
+            ? await findQuery.select('_id name city state type regularPrice discountPrice offer imageUrls').limit(25).lean()
+            : (listing ? [listing] : []);
+          const propertiesForEmail = Array.isArray(boostedDocs) && boostedDocs.length > 0
+            ? boostedDocs
+            : (listing ? [listing] : []);
+
+          await sendPromotionPaymentConfirmationEmail(
+            owner.email,
+            owner.username || owner.firstName || 'Partner',
+            {
+              orderId: order.orderId,
+              receiptNumber: order.receiptNumber,
+              planName: resolvedPlanName,
+              badgeLabel: resolvedBadge,
+              boostWeight: nextWeight,
+              durationDays: order.durationDays,
+              amount: order.finalAmount ?? order.finalAmountInr ?? 0,
+              currency: order.currency || 'INR',
+              gateway: order.gateway || 'razorpay',
+              tierDiscountInr: order.tierDiscountInr || 0,
+              coinDiscountInr: order.coinDiscountInr || 0,
+              coinsRedeemed: order.coinsRedeemed || 0,
+              expiresAt: stackedExpiresAt,
+              isExtension,
+            },
+            propertiesForEmail
+          );
+        })
+        .catch((mailErr) => {
+          console.warn('Promotion confirmation email warning:', mailErr?.message || mailErr);
+        });
+    }
 
     // Power-boost: intelligently notify saved-search subscribers with matching email preferences (fire-and-forget)
     triggerSpotlightAlertsForPromotedPortfolio(order.userId, {
