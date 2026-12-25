@@ -9,6 +9,7 @@ import {
 } from '../controllers/savedSearch.controller.js';
 import {
     sendSearchAlertEmail,
+    sendSpotlightPromotionAlertEmail,
     sendLeaseRenewalReminderEmail,
     sendIncompleteListingOnboardingEmail
 } from '../utils/emailService.js';
@@ -368,5 +369,224 @@ export const checkAndSendIncompleteListingNudges = async () => {
     } catch (error) {
         console.error('Error sending incomplete listing nudges:', error);
         return { success: false, error: error.message };
+    }
+};
+
+// 4. Intelligent Spotlight Promotion Matcher (combining Saved Searches + User Email Preferences)
+const scoreSpotlightMatch = (listing, criteria = {}) => {
+    let score = 20; // base score for passing strict SavedSearch criteria query
+    const cCity = (criteria.city || criteria.location || '').toString().trim().toLowerCase();
+    const lCity = (listing.city || '').toString().trim().toLowerCase();
+    if (cCity && lCity && lCity.includes(cCity)) score += 35;
+
+    if (criteria.type && criteria.type !== 'all' && listing.type === criteria.type) score += 20;
+    if (criteria.bedrooms && Number(listing.bedrooms) === Number(criteria.bedrooms)) score += 15;
+    if (criteria.maxPrice && Number(listing.regularPrice) <= Number(criteria.maxPrice)) score += 10;
+    if (criteria.parking && listing.parking) score += 5;
+    if (criteria.furnished && listing.furnished) score += 5;
+    if (listing.offer) score += 5;
+
+    const tier = listing.promotion?.tier || 'spotlight';
+    if (tier === 'premier') score += 25;
+    else if (tier === 'featured') score += 15;
+    else score += 8;
+
+    return score;
+};
+
+const summarizeSearchCriteria = (criteria = {}) => {
+    const tags = [];
+    if (criteria.type && criteria.type !== 'all') tags.push(criteria.type === 'rent' ? 'For Rent' : 'For Sale');
+    const loc = criteria.city || criteria.location || criteria.state;
+    if (loc) tags.push(loc);
+    if (criteria.bedrooms) tags.push(`${criteria.bedrooms}+ BHK`);
+    if (criteria.maxPrice) tags.push(`Under ₹${Number(criteria.maxPrice).toLocaleString('en-IN')}`);
+    if (criteria.furnished) tags.push('Furnished');
+    if (criteria.parking) tags.push('Parking');
+    if (criteria.offer) tags.push('Special Offers');
+    return tags;
+};
+
+export const triggerSpotlightAlertsForPromotedPortfolio = async (ownerUserId, planInfo = {}, options = {}) => {
+    const { app = null, maxRecipients = 25 } = options;
+    try {
+        if (!ownerUserId) return { emailsSent: 0, matchedUsers: 0 };
+
+        const now = new Date();
+        const boostedListings = await Listing.find({
+            userRef: ownerUserId,
+            isVerified: true,
+            isDeleted: { $ne: true },
+            $or: [{ visibility: 'public' }, { visibility: { $exists: false } }],
+            'promotion.isPromoted': true,
+            'promotion.expiresAt': { $gt: now },
+        })
+            .select('_id name city state type regularPrice discountPrice offer bedrooms bathrooms area imageUrls isVerified promotion parking furnished')
+            .sort({ 'promotion.boostWeight': -1, createdAt: -1 })
+            .limit(15)
+            .lean();
+
+        if (!boostedListings.length) return { emailsSent: 0, matchedUsers: 0 };
+
+        const boostedIds = boostedListings.map((l) => l._id);
+        const listingMap = new Map(boostedListings.map((l) => [l._id.toString(), l]));
+
+        const cooldownCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+        // Fetch active Saved Searches whose email channel is enabled and not on 24h spotlight cooldown
+        const candidateSearches = await SavedSearch.find({
+            isActive: true,
+            userId: { $ne: ownerUserId },
+            'channels.email': { $ne: false },
+            $or: [
+                { lastSpotlightNotifiedAt: null },
+                { lastSpotlightNotifiedAt: { $lte: cooldownCutoff } },
+            ],
+        }).limit(200);
+
+        if (!candidateSearches.length) return { emailsSent: 0, matchedUsers: 0 };
+
+        // Group matching properties per user so a user never receives duplicate spotlight emails
+        const userMatchBuckets = new Map();
+
+        for (const search of candidateSearches) {
+            try {
+                if (isWithinQuietHours(search.quietHours)) continue;
+
+                const query = buildSavedSearchListingQuery(search.criteria || {}, {
+                    listingId: { $in: boostedIds },
+                    excludeListingIds: search.notifiedListingIds || [],
+                    verifiedOnly: true,
+                });
+
+                const matchedDocs = await Listing.find(query).select('_id').limit(6).lean();
+                if (!matchedDocs.length) continue;
+
+                const uKey = search.userId.toString();
+                if (!userMatchBuckets.has(uKey)) {
+                    userMatchBuckets.set(uKey, {
+                        userId: search.userId,
+                        primarySearch: search,
+                        bestScore: 0,
+                        scoredListings: new Map(),
+                        matchedSearches: [],
+                    });
+                }
+
+                const bucket = userMatchBuckets.get(uKey);
+                bucket.matchedSearches.push(search);
+                const freqBonus = search.frequency === 'instant' ? 15 : search.frequency === 'daily' ? 8 : 0;
+
+                for (const m of matchedDocs) {
+                    const full = listingMap.get(m._id.toString());
+                    if (!full) continue;
+                    const score = scoreSpotlightMatch(full, search.criteria || {}) + freqBonus;
+                    const prev = bucket.scoredListings.get(m._id.toString());
+                    if (!prev || score > prev.score) {
+                        bucket.scoredListings.set(m._id.toString(), { listing: full, score, search });
+                    }
+                    if (score > bucket.bestScore) {
+                        bucket.bestScore = score;
+                        bucket.primarySearch = search;
+                    }
+                }
+            } catch (perSearchErr) {
+                console.warn(`Spotlight saved-search match error (${search._id}):`, perSearchErr.message);
+            }
+        }
+
+        if (!userMatchBuckets.size) return { emailsSent: 0, matchedUsers: 0 };
+
+        // Rank recipients by strongest affinity & send curated top 1-3 spotlight homes up to maxRecipients
+        const rankedUsers = Array.from(userMatchBuckets.values())
+            .sort((a, b) => b.bestScore - a.bestScore)
+            .slice(0, maxRecipients);
+
+        const io = app?.get ? app.get('io') : null;
+        let emailsSent = 0;
+
+        for (const bucket of rankedUsers) {
+            try {
+                const user = await User.findById(bucket.userId).select('username email isSubscribed');
+                if (!user?.email) continue;
+
+                // Pick only the top 1-3 highest-scoring spotlight properties for this user (not all properties)
+                const selectedTop = Array.from(bucket.scoredListings.values())
+                    .sort((a, b) => b.score - a.score)
+                    .slice(0, 3)
+                    .map(({ listing }) => ({
+                        ...formatPropertyForAlert(listing),
+                        badgeLabel: listing.promotion?.badgeLabel || planInfo.tierBadge || 'Spotlight',
+                    }));
+
+                if (!selectedTop.length) continue;
+
+                const primaryCriteria = bucket.primarySearch?.criteria || {};
+                const criteriaTags = summarizeSearchCriteria(primaryCriteria);
+
+                const mailRes = await sendSpotlightPromotionAlertEmail(
+                    user.email,
+                    user.username || 'User',
+                    selectedTop,
+                    {
+                        searchName: bucket.primarySearch?.name || 'Saved Search',
+                        criteriaSummary: criteriaTags,
+                        savedSearchId: bucket.primarySearch?._id?.toString() || '',
+                        tierBadge: planInfo.tierBadge || selectedTop[0].badgeLabel || 'Spotlight',
+                        planName: planInfo.planName || 'Featured Spotlight',
+                    }
+                );
+
+                if (mailRes?.success) {
+                    emailsSent++;
+                    const sentIds = selectedTop.map((p) => p._id);
+
+                    // Update matched saved searches with cooldown timestamp + notified IDs
+                    await Promise.all(
+                        bucket.matchedSearches.map((s) => {
+                            s.lastSpotlightNotifiedAt = now;
+                            s.notifiedListingIds = appendNotifiedListingIds(s.notifiedListingIds || [], sentIds);
+                            return s.save().catch(() => {});
+                        })
+                    );
+
+                    if (bucket.primarySearch?.channels?.inApp !== false) {
+                        const lead = selectedTop[0];
+                        const notification = await Notification.create({
+                            userId: bucket.userId,
+                            type: 'saved_search_match',
+                            title: `✨ Spotlight Match: ${lead.title}`,
+                            message: `"${lead.title}" in ${lead.location} was spotlighted and matches your saved search "${bucket.primarySearch?.name || 'Saved Search'}".`,
+                            listingId: lead._id,
+                            meta: {
+                                savedSearchId: bucket.primarySearch?._id,
+                                category: 'property_alert',
+                                spotlightOrderId: planInfo.orderId || null,
+                                imageUrl: lead.image || null,
+                            },
+                        }).catch(() => null);
+                        if (notification && io) {
+                            io.to(bucket.userId.toString()).emit('notificationCreated', notification);
+                        }
+                    }
+                }
+            } catch (perUserErr) {
+                console.warn(`Spotlight email dispatch failed for user ${bucket.userId}:`, perUserErr.message);
+            }
+        }
+
+        // Notify property owner if interested subscribers were reached
+        if (emailsSent > 0) {
+            await Notification.create({
+                userId: ownerUserId,
+                type: 'platform_update',
+                title: `Smart Spotlight Alerts Sent (${emailsSent})`,
+                message: `UrbanSetu matched your spotlighted portfolio against active Saved Searches and sent curated alerts to ${emailsSent} high-intent buyer/renter${emailsSent === 1 ? '' : 's'}.`,
+            }).catch(() => {});
+        }
+
+        return { emailsSent, matchedUsers: rankedUsers.length };
+    } catch (error) {
+        console.error('Error in triggerSpotlightAlertsForPromotedPortfolio:', error);
+        return { emailsSent: 0, matchedUsers: 0, error: error.message };
     }
 };

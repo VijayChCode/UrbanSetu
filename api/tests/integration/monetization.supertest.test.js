@@ -22,9 +22,12 @@ const {
   mockListingCountDocuments,
   mockOrderFindOne,
   mockOrderSave,
+  mockPromotionEventFindOne,
+  mockPromotionEventCreate,
   mockPaymentFindOneAndUpdate,
   mockNotificationCreate,
   mockCoinGetBalance,
+  mockTriggerSpotlightAlerts,
 } = vi.hoisted(() => ({
   mockUserFindById: vi.fn(),
   mockAgentFindOne: vi.fn(),
@@ -35,9 +38,12 @@ const {
   mockListingCountDocuments: vi.fn().mockResolvedValue(3),
   mockOrderFindOne: vi.fn().mockResolvedValue(null),
   mockOrderSave: vi.fn().mockResolvedValue(true),
+  mockPromotionEventFindOne: vi.fn().mockResolvedValue(null),
+  mockPromotionEventCreate: vi.fn().mockResolvedValue({ _id: 'pe-1' }),
   mockPaymentFindOneAndUpdate: vi.fn().mockResolvedValue({ _id: 'pay-synced-1', paymentId: 'PRO_TEST_1' }),
   mockNotificationCreate: vi.fn().mockResolvedValue({ _id: 'notif-1' }),
   mockCoinGetBalance: vi.fn().mockResolvedValue({ setuCoinsBalance: 500 }),
+  mockTriggerSpotlightAlerts: vi.fn().mockResolvedValue({ emailsSent: 2, matchedUsers: 2 }),
 }));
 
 vi.mock('../../models/user.model.js', () => ({
@@ -77,6 +83,17 @@ vi.mock('../../models/promotionOrder.model.js', () => {
   MockPromotionOrder.aggregate = vi.fn();
   return { default: MockPromotionOrder };
 });
+
+vi.mock('../../models/promotionEvent.model.js', () => ({
+  default: {
+    findOne: mockPromotionEventFindOne,
+    create: mockPromotionEventCreate,
+  },
+}));
+
+vi.mock('../../services/engagementService.js', () => ({
+  triggerSpotlightAlertsForPromotedPortfolio: mockTriggerSpotlightAlerts,
+}));
 
 vi.mock('../../models/payment.model.js', () => ({
   default: {
@@ -245,16 +262,79 @@ describe('Monetization Express Router Integration (Supertest)', () => {
     expect(mockPaymentFindOneAndUpdate).toHaveBeenCalled();
   });
 
-  it('records promoted click events via POST /api/monetization/track/:listingId', async () => {
-    const res = await request(app)
+  it('records deduplicated promoted click events via POST /api/monetization/track/:listingId and ignores duplicates & owner', async () => {
+    const promotedDoc = {
+      _id: 'listing-verified-1',
+      userRef: '507f1f77bcf86cd799439999',
+      promotion: { isPromoted: true, expiresAt: new Date(Date.now() + 86400_000) },
+    };
+    mockListingFindById.mockResolvedValue(promotedDoc);
+    mockPromotionEventFindOne.mockResolvedValueOnce(null);
+
+    const firstRes = await request(app)
       .post('/api/monetization/track/listing-verified-1')
       .send({ eventType: 'click' });
 
-    expect(res.status).toBe(200);
-    expect(res.body.success).toBe(true);
+    expect(firstRes.status).toBe(200);
+    expect(firstRes.body.counted).toBe(true);
+    expect(mockPromotionEventCreate).toHaveBeenCalledTimes(1);
     expect(mockListingUpdateOne).toHaveBeenCalledWith(
       { _id: 'listing-verified-1', 'promotion.isPromoted': true },
       { $inc: { 'promotion.clicks': 1 } }
+    );
+
+    // Repeat click within 6h window should be deduplicated
+    mockPromotionEventFindOne.mockResolvedValueOnce({ _id: 'existing-ev' });
+    const dupRes = await request(app)
+      .post('/api/monetization/track/listing-verified-1')
+      .send({ eventType: 'click' });
+    expect(dupRes.status).toBe(200);
+    expect(dupRes.body.counted).toBe(false);
+    expect(dupRes.body.reason).toBe('deduplicated');
+
+    // Owner viewing/clicking their own listing should never increment metrics
+    mockListingFindById.mockResolvedValueOnce({
+      ...promotedDoc,
+      userRef: userId,
+    });
+    const ownerRes = await request(app)
+      .post('/api/monetization/track/listing-verified-1')
+      .set('Authorization', `Bearer ${validToken}`)
+      .send({ eventType: 'click' });
+    expect(ownerRes.status).toBe(200);
+    expect(ownerRes.body.counted).toBe(false);
+    expect(ownerRes.body.reason).toBe('owner_or_admin');
+  });
+
+  it('triggers smart saved-search spotlight alerts when portfolio boost activates', async () => {
+    mockAgentFindOne.mockResolvedValue(null);
+    mockListingCountDocuments.mockResolvedValue(1);
+    const createRes = await request(app)
+      .post('/api/monetization/checkout/create-order')
+      .set('Authorization', `Bearer ${validToken}`)
+      .send({ kind: 'listing_boost', planId: 'spotlight_7' });
+
+    mockOrderFindOne.mockResolvedValueOnce({
+      ...createRes.body.order,
+      _id: 'ord-alert-1',
+      status: 'pending',
+      gateway: 'sandbox',
+      coinsRedeemed: 0,
+      save: mockOrderSave,
+    });
+
+    const verifyRes = await request(app)
+      .post('/api/monetization/checkout/verify')
+      .set('Authorization', `Bearer ${validToken}`)
+      .send({
+        orderId: createRes.body.order.orderId,
+        sandboxToken: createRes.body.sandbox.sandboxToken,
+      });
+
+    expect(verifyRes.status).toBe(200);
+    expect(mockTriggerSpotlightAlerts).toHaveBeenCalledWith(
+      userId,
+      expect.objectContaining({ planId: 'spotlight_7' })
     );
   });
 });

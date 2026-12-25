@@ -19716,3 +19716,117 @@ export const sendQuarterlyTermsUpdateEmail = async (email, username, quarter = '
   }
 };
 
+// Send Featured Spotlight Curated Alert Email (matched intelligently against user's Saved Searches)
+export const sendSpotlightPromotionAlertEmail = async (email, username, promotedProperties = [], matchContext = {}) => {
+  const clientBaseUrl = (process.env.CLIENT_URL || 'https://urbansetu.vercel.app').replace(/\/$/, '');
+  const {
+    searchName = 'Your Saved Search',
+    criteriaSummary = [],
+    savedSearchId = '',
+    tierBadge = 'Spotlight',
+    planName = 'Featured Spotlight'
+  } = matchContext || {};
+
+  const manageUrl = savedSearchId
+    ? `${clientBaseUrl}/user/saved-searches?highlight=${encodeURIComponent(savedSearchId)}`
+    : `${clientBaseUrl}/user/saved-searches`;
+
+  const curatedList = Array.isArray(promotedProperties) ? promotedProperties.slice(0, 3) : [];
+  const leadProperty = curatedList[0];
+
+  const criteriaPills = (Array.isArray(criteriaSummary) ? criteriaSummary : [])
+    .slice(0, 5)
+    .map(
+      (tag) =>
+        `<span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:#eef2ff;color:#4338ca;font-size:11px;font-weight:700;margin:2px 4px 2px 0;">${tag}</span>`
+    )
+    .join('');
+
+  const cardsHtml = curatedList
+    .map((prop) => {
+      const propUrl = `${clientBaseUrl}/listing/${prop._id}?utm_source=spotlight_alert&utm_medium=email`;
+      const hasDiscount = prop.offer && prop.regularPrice && Number(prop.regularPrice) > Number(prop.price);
+      const specs = [];
+      if (prop.bedrooms) specs.push(`${prop.bedrooms} BHK`);
+      if (prop.bathrooms) specs.push(`${prop.bathrooms} Bath`);
+      if (prop.area) specs.push(`${Number(prop.area).toLocaleString('en-IN')} sq.ft`);
+      const badgeText = (prop.badgeLabel || tierBadge || 'SPOTLIGHT').toUpperCase();
+
+      return `
+        <a href="${propUrl}" style="display:block;text-decoration:none;background-color:#ffffff;border:1px solid #fde68a;border-radius:14px;overflow:hidden;margin-bottom:16px;color:inherit;box-shadow:0 4px 14px rgba(245,158,11,0.08);">
+          <div style="width:100%;height:170px;background-color:#f3f4f6;position:relative;">
+            <img src="${prop.image || 'https://via.placeholder.com/540x180?text=UrbanSetu+Spotlight'}" alt="${prop.title}" style="width:100%;height:100%;object-fit:cover;display:block;" />
+          </div>
+          <div style="padding:16px;">
+            <div style="margin-bottom:8px;">
+              <span style="display:inline-block;font-size:10px;font-weight:800;letter-spacing:0.6px;color:#ffffff;background:linear-gradient(135deg,#f59e0b 0%,#ea580c 100%);padding:3px 9px;border-radius:999px;margin-right:6px;">🚀 ${badgeText} PICK</span>
+              <span style="display:inline-block;font-size:10px;font-weight:700;color:#047857;background-color:#d1fae5;padding:3px 8px;border-radius:999px;">VERIFIED</span>
+              ${hasDiscount ? '<span style="display:inline-block;font-size:10px;font-weight:700;color:#b45309;background-color:#fef3c7;padding:3px 8px;border-radius:999px;margin-left:4px;">SPECIAL OFFER</span>' : ''}
+            </div>
+            <h3 style="margin:0 0 6px;font-size:17px;color:#111827;font-weight:800;line-height:1.3;">${prop.title}</h3>
+            <p style="margin:0 0 6px;color:#4b5563;font-size:13px;">📍 ${prop.location || 'India'}</p>
+            ${specs.length ? `<p style="margin:0 0 10px;color:#6b7280;font-size:12px;">${specs.join(' • ')}</p>` : ''}
+            <div style="display:flex;align-items:center;justify-content:space-between;padding-top:10px;border-top:1px solid #f3f4f6;">
+              <span style="color:#059669;font-weight:800;font-size:16px;">
+                ₹${Number(prop.price || 0).toLocaleString('en-IN')}${prop.type === 'rent' ? '/mo' : ''}
+                ${hasDiscount ? `<span style="color:#9ca3af;font-size:12px;font-weight:400;text-decoration:line-through;margin-left:6px;">₹${Number(prop.regularPrice).toLocaleString('en-IN')}</span>` : ''}
+              </span>
+              <span style="font-size:12px;font-weight:700;color:#4f46e5;">View Spotlight Property &rarr;</span>
+            </div>
+          </div>
+        </a>
+      `;
+    })
+    .join('');
+
+  const mailOptions = {
+    from: `${process.env.EMAIL_FROM_NAME || 'UrbanSetu Spotlight'} <${process.env.EMAIL_USER}>`,
+    to: email,
+    subject: `✨ Featured Spotlight Match: ${leadProperty?.title || 'Verified Property'} matches "${searchName}"`,
+    html: `
+      <div style="font-family:'Segoe UI',Arial,sans-serif;max-width:600px;margin:0 auto;color:#1f2937;line-height:1.6;">
+        <div style="background:linear-gradient(135deg,#4f46e5 0%,#7c3aed 55%,#d97706 100%);padding:26px 22px;text-align:center;border-top-left-radius:12px;border-top-right-radius:12px;color:#ffffff;">
+          <span style="display:inline-block;padding:4px 12px;border-radius:999px;background-color:rgba(255,255,255,0.2);font-size:11px;font-weight:800;letter-spacing:0.8px;text-transform:uppercase;margin-bottom:8px;">
+            ✨ Intelligent Spotlight Alert
+          </span>
+          <h2 style="margin:0;font-size:22px;font-weight:800;color:#ffffff;">Handpicked ${planName} Matches for You</h2>
+          <p style="margin:6px 0 0;font-size:13px;color:#e0e7ff;">Matched with your saved search preferences: <strong>${searchName}</strong></p>
+        </div>
+
+        <div style="padding:26px;background-color:#ffffff;border:1px solid #e5e7eb;border-top:none;border-bottom-left-radius:12px;border-bottom-right-radius:12px;">
+          <p style="font-size:15px;margin-top:0;">Hi <strong>${username || 'Explorer'}</strong>,</p>
+          <p style="font-size:14px;color:#4b5563;">
+            Instead of sending every boosted listing on UrbanSetu, our matching engine selected only the top verified spotlight ${curatedList.length === 1 ? 'property' : 'properties'} aligned with your saved criteria:
+          </p>
+
+          ${criteriaPills ? `<div style="margin:12px 0 18px;">${criteriaPills}</div>` : ''}
+
+          ${cardsHtml}
+
+          <div style="text-align:center;margin-top:22px;">
+            <a href="${clientBaseUrl}/search?promoted=true" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#4f46e5 0%,#6366f1 100%);color:#ffffff;text-decoration:none;border-radius:10px;font-weight:700;font-size:14px;margin-right:8px;">Explore Featured Spotlight</a>
+            <a href="${manageUrl}" style="display:inline-block;padding:12px 20px;background-color:#f3f4f6;color:#374151;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;">Manage Preferences</a>
+          </div>
+
+          <p style="margin-top:22px;font-size:12px;color:#6b7280;text-align:center;">
+            Receiving this because email alerts are enabled for your saved search "${searchName}". Adjust alert frequency or pause emails anytime in <a href="${manageUrl}" style="color:#4f46e5;text-decoration:underline;">Saved Searches</a>.
+          </p>
+
+          <div style="margin-top:20px;padding-top:16px;border-top:1px solid #f1f5f9;font-size:12px;color:#94a3b8;text-align:center;">
+            <p style="margin:0;">© ${new Date().getFullYear()} UrbanSetu Real Estate • Intelligent Property Discovery</p>
+          </div>
+        </div>
+      </div>
+    `
+  };
+
+  try {
+    const result = await sendEmailWithRetry(mailOptions, 3, 1000, 'essential');
+    return result.success
+      ? createSuccessResponse(result.messageId, 'spotlight_promotion_alert')
+      : createErrorResponse(new Error(result.error), 'spotlight_promotion_alert');
+  } catch (error) {
+    return createErrorResponse(error, 'spotlight_promotion_alert');
+  }
+};
+

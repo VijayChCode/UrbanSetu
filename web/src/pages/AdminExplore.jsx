@@ -34,6 +34,7 @@ export default function AdminExplore() {
     parking: false,
     furnished: false,
     offer: false,
+    promoted: false,
     sort: "createdAt",
     order: "desc",
     minPrice: "",
@@ -86,6 +87,7 @@ export default function AdminExplore() {
       parking: urlParams.get("parking") === "true",
       furnished: urlParams.get("furnished") === "true",
       offer: urlParams.get("offer") === "true",
+      promoted: urlParams.get("promoted") === "true",
       sort: urlParams.get("sort") || "createdAt",
       order: urlParams.get("order") || "desc",
       minPrice: urlParams.get("minPrice") || "",
@@ -161,7 +163,7 @@ export default function AdminExplore() {
 
   const clearAllFilters = () => {
     const reset = {
-      searchTerm: "", type: "all", parking: false, furnished: false, offer: false,
+      searchTerm: "", type: "all", parking: false, furnished: false, offer: false, promoted: false,
       sort: "createdAt", order: "desc", minPrice: "", maxPrice: "",
       city: "", state: "", bedrooms: "", bathrooms: "",
       published: "all",
@@ -459,22 +461,27 @@ export default function AdminExplore() {
                   </div>
                 </div>
 
-                {/* Amenities Toggles */}
+                {/* Amenities & Spotlight Toggles */}
                 <div className="space-y-3">
                   <label className="text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] ml-1">Requirements</label>
                   <div className="grid grid-cols-1 gap-3">
-                    {['parking', 'furnished', 'offer'].map((item) => (
-                      <label key={item} className="flex items-center justify-between p-4 bg-gray-50/50 dark:bg-gray-900/50 rounded-2xl cursor-pointer hover:bg-white dark:hover:bg-gray-800 border-2 border-transparent hover:border-indigo-100 dark:hover:border-indigo-900/30 transition-all group">
-                        <span className="text-xs font-black text-gray-700 dark:text-gray-300 uppercase tracking-widest">{item}</span>
+                    {[
+                      { key: 'parking', label: 'Parking' },
+                      { key: 'furnished', label: 'Furnished' },
+                      { key: 'offer', label: 'Special Offer' },
+                      { key: 'promoted', label: 'Featured Spotlight' },
+                    ].map(({ key, label }) => (
+                      <label key={key} className="flex items-center justify-between p-4 bg-gray-50/50 dark:bg-gray-900/50 rounded-2xl cursor-pointer hover:bg-white dark:hover:bg-gray-800 border-2 border-transparent hover:border-indigo-100 dark:hover:border-indigo-900/30 transition-all group">
+                        <span className={`text-xs font-black uppercase tracking-widest ${key === 'promoted' ? 'text-amber-600 dark:text-amber-400' : 'text-gray-700 dark:text-gray-300'}`}>{label}</span>
                         <div className="relative inline-flex items-center cursor-pointer">
                           <input
                             type="checkbox"
-                            name={item}
-                            checked={formData[item]}
+                            name={key}
+                            checked={formData[key]}
                             onChange={handleChanges}
                             className="sr-only peer"
                           />
-                          <div className="w-11 h-6 bg-gray-200 dark:bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                          <div className={`w-11 h-6 bg-gray-200 dark:bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all ${key === 'promoted' ? 'peer-checked:bg-amber-500' : 'peer-checked:bg-indigo-600'}`}></div>
                         </div>
                       </label>
                     ))}

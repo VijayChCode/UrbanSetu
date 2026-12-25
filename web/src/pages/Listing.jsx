@@ -960,7 +960,7 @@ export default function Listing() {
     }
   };
 
-  // Function to track property view (robust dedup; fire-and-forget)
+  // Function to track property view & deduplicated promoted click when Listing.jsx opens
   const trackPropertyView = async () => {
     if (!listing || viewTracked) return;
     try {
@@ -974,6 +974,33 @@ export default function Listing() {
       setViewTracked(true);
     }
   };
+
+  // Track promoted listing page visit as click (deduplicated 6h per viewer on backend + session guard; skips owner/admin)
+  useEffect(() => {
+    if (!listing?._id) return;
+    const isPromotedActive = Boolean(
+      listing.promotion?.isPromoted &&
+      (!listing.promotion?.expiresAt || new Date(listing.promotion.expiresAt) > new Date())
+    );
+    if (!isPromotedActive) return;
+
+    const ownerId = (listing.userRef && typeof listing.userRef === 'object') ? listing.userRef._id : listing.userRef;
+    const isAdminUser = currentUser?.role === 'admin' || currentUser?.role === 'rootadmin';
+    const isOwnerUser = Boolean(ownerId && currentUser?._id && String(ownerId) === String(currentUser._id));
+    if (isAdminUser || isOwnerUser) return;
+
+    const sessionClickKey = `promo_visit_${listing._id}`;
+    if (sessionStorage.getItem(sessionClickKey)) return;
+    sessionStorage.setItem(sessionClickKey, '1');
+
+    authenticatedFetch(`${API_BASE_URL}/api/monetization/track/${listing._id}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ eventType: 'click' }),
+      keepalive: true,
+      autoRedirect: false
+    }).catch(() => {});
+  }, [listing?._id, currentUser?._id, currentUser?.role]);
 
   // Function to calculate EMI (for sale properties)
   const calculateEMI = (principal, rate = 8.5, tenure = 20) => {

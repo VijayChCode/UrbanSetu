@@ -4,10 +4,12 @@ import Listing from '../models/listing.model.js';
 import Agent from '../models/agent.model.js';
 import User from '../models/user.model.js';
 import PromotionOrder from '../models/promotionOrder.model.js';
+import PromotionEvent from '../models/promotionEvent.model.js';
 import Payment from '../models/payment.model.js';
 import Notification from '../models/notification.model.js';
 import CoinService from '../services/coinService.js';
 import { getPayPalAccessToken } from './paypalController.js';
+import { triggerSpotlightAlertsForPromotedPortfolio } from '../services/engagementService.js';
 import {
   PROMOTION_PLANS,
   AGENT_TIERS,
@@ -410,6 +412,17 @@ const activateOrderBenefits = async (order) => {
       listingId: listing?._id || null,
     }).catch(() => {});
 
+    // Power-boost: intelligently notify saved-search subscribers with matching email preferences (fire-and-forget)
+    triggerSpotlightAlertsForPromotedPortfolio(order.userId, {
+      planId: resolvedPlanId,
+      planName: resolvedPlanName,
+      tierBadge: resolvedBadge,
+      boostWeight: nextWeight,
+      orderId: order.orderId,
+    }).catch((alertErr) => {
+      console.warn('Spotlight saved-search alert dispatch warning:', alertErr?.message || alertErr);
+    });
+
     return { listing, coveredListingsCount, payment };
   }
 
@@ -703,19 +716,30 @@ export const createCheckoutOrder = async (req, res, next) => {
       const keyId = process.env.RAZORPAY_KEY_ID;
       const keySecret = process.env.RAZORPAY_KEY_SECRET;
       const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
-      const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Basic ${auth}` },
-        body: JSON.stringify({
-          amount: Math.max(100, Math.round(pricing.finalAmountInr * 100)),
-          currency: 'INR',
-          receipt: receiptNumber,
-          payment_capture: 1,
-          notes: { orderId: orderCode, kind, planId },
-        }),
-      });
-      const rzpData = await rzpRes.json().catch(() => ({}));
+      let rzpRes;
+      let rzpData = {};
+      try {
+        rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Basic ${auth}` },
+          body: JSON.stringify({
+            amount: Math.max(100, Math.round(pricing.finalAmountInr * 100)),
+            currency: 'INR',
+            receipt: receiptNumber,
+            payment_capture: 1,
+            notes: { orderId: orderCode, kind, planId },
+          }),
+        });
+        rzpData = await rzpRes.json().catch(() => ({}));
+      } catch (fetchErr) {
+        console.error('Razorpay order fetch error:', fetchErr?.message || fetchErr);
+        return res.status(502).json({
+          success: false,
+          message: 'Unable to reach Razorpay gateway right now. Please try again shortly.',
+        });
+      }
       if (!rzpRes.ok || !rzpData.id) {
+        console.warn('Razorpay order rejected:', rzpRes.status, rzpData?.error || rzpData);
         return res.status(502).json({
           success: false,
           message: rzpData?.error?.description || 'Failed to initialize Razorpay order.',
@@ -920,6 +944,7 @@ export const getMyOrders = async (req, res, next) => {
 };
 
 // POST /api/monetization/track/:listingId
+// Deduplicates promoted events per viewer (userId or hashed ip+ua) per 6h window and skips owners/admins.
 export const trackPromotionEvent = async (req, res) => {
   try {
     const { listingId } = req.params;
@@ -934,14 +959,63 @@ export const trackPromotionEvent = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid eventType' });
     }
 
+    const listing = await Listing.findById(listingId, 'userRef promotion');
+    if (!listing || !listing.promotion?.isPromoted) {
+      return res.status(200).json({ success: true, counted: false });
+    }
+    if (listing.promotion?.expiresAt && new Date(listing.promotion.expiresAt) <= new Date()) {
+      return res.status(200).json({ success: true, counted: false, reason: 'expired' });
+    }
+
+    const userId = req.user?._id || req.user?.id;
+    const userRole = req.user?.role;
+    if (
+      userRole === 'admin' ||
+      userRole === 'rootadmin' ||
+      (userId && listing.userRef && String(listing.userRef) === String(userId))
+    ) {
+      return res.status(200).json({ success: true, counted: false, reason: 'owner_or_admin' });
+    }
+
+    let viewerId;
+    if (userId) {
+      viewerId = `u:${userId}`;
+    } else {
+      const ip = (req.headers['x-forwarded-for'] || req.connection?.remoteAddress || req.ip || '')
+        .toString()
+        .split(',')[0]
+        .trim();
+      const ua = (req.headers['user-agent'] || '').toString();
+      const hash = crypto.createHash('sha256').update(`${ip}|${ua}`).digest('hex');
+      viewerId = `g:${hash}`;
+    }
+
+    const windowMs = 6 * 60 * 60 * 1000; // 6-hour deduplication window
+    const since = new Date(Date.now() - windowMs);
+
+    const promoEventQuery = PromotionEvent.findOne({
+      listingId,
+      viewerId,
+      eventType,
+      createdAt: { $gte: since },
+    });
+    const existing = promoEventQuery && typeof promoEventQuery.lean === 'function'
+      ? await promoEventQuery.lean()
+      : await promoEventQuery;
+
+    if (existing) {
+      return res.status(200).json({ success: true, counted: false, reason: 'deduplicated' });
+    }
+
+    await PromotionEvent.create({ listingId, viewerId, eventType });
     await Listing.updateOne(
       { _id: listingId, 'promotion.isPromoted': true },
       { $inc: { [incField]: 1 } }
     );
 
-    res.status(200).json({ success: true });
+    res.status(200).json({ success: true, counted: true });
   } catch (error) {
-    res.status(200).json({ success: false });
+    res.status(200).json({ success: false, counted: false });
   }
 };
 

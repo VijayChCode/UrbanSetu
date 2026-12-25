@@ -45,6 +45,10 @@ const savedSearchSchema = new mongoose.Schema({
         type: Date,
         default: null
     },
+    lastSpotlightNotifiedAt: {
+        type: Date,
+        default: null
+    },
     lastMatchCount: {
         type: Number,
         default: 0

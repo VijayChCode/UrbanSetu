@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { MdLocationOn } from 'react-icons/md';
 import { useWishlist } from '../WishlistContext';
@@ -8,6 +8,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { toggleCompare, MAX_COMPARE_ITEMS } from '../redux/compare/compareSlice';
 import { toast } from 'react-toastify';
 import { maskAddress } from '../utils/addressMasking';
+import { authenticatedFetch } from '../utils/auth';
 import { trackInteraction } from '../utils/sentinelLiveEngine';
 import PrimaryButton from "./ui/PrimaryButton";
 import { MapPin, Bath, BedDouble, Tag } from "lucide-react";
@@ -128,18 +129,64 @@ export default function ListingItem({ listing, onDelete, onWishToggle }) {
     (!listing?.promotion?.expiresAt || new Date(listing.promotion.expiresAt) > new Date())
   );
 
+  const cardRef = useRef(null);
+
+  const shouldSkipPromoTracking = () => {
+    if (!currentUser) return false;
+    if (currentUser.role === 'admin' || currentUser.role === 'rootadmin') return true;
+    const ownerId = (listing?.userRef && typeof listing.userRef === 'object') ? listing.userRef._id : listing?.userRef;
+    return Boolean(ownerId && currentUser._id && String(ownerId) === String(currentUser._id));
+  };
+
+  // Deduplicated impression tracking when promoted card enters viewport
+  useEffect(() => {
+    if (!isPromotedActive || !listing?._id || shouldSkipPromoTracking()) return;
+    const impKey = `promo_imp_${listing._id}`;
+    if (sessionStorage.getItem(impKey)) return;
+
+    const el = cardRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          sessionStorage.setItem(impKey, '1');
+          const base = import.meta.env.VITE_API_BASE_URL || '';
+          authenticatedFetch(`${base}/api/monetization/track/${listing._id}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ eventType: 'impression' }),
+            autoRedirect: false,
+            keepalive: true,
+          }).catch(() => {});
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.35 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [isPromotedActive, listing?._id, currentUser?._id, currentUser?.role]);
+
   const trackPromotedClick = () => {
-    if (!isPromotedActive || !listing?._id) return;
+    if (!isPromotedActive || !listing?._id || shouldSkipPromoTracking()) return;
+    const clkKey = `promo_click_${listing._id}`;
+    if (sessionStorage.getItem(clkKey)) return;
+    sessionStorage.setItem(clkKey, '1');
     const base = import.meta.env.VITE_API_BASE_URL || '';
-    fetch(`${base}/api/monetization/track/${listing._id}`, {
+    authenticatedFetch(`${base}/api/monetization/track/${listing._id}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ eventType: 'click' }),
+      autoRedirect: false,
+      keepalive: true,
     }).catch(() => {});
   };
 
   return (
-    <div className={`group relative bg-white/90 dark:bg-gray-800/90 backdrop-blur-xl rounded-2xl overflow-hidden border shadow-2xl transition-transform duration-200 hover:-translate-y-0.5 ${
+    <div
+      ref={cardRef}
+      className={`group relative bg-white/90 dark:bg-gray-800/90 backdrop-blur-xl rounded-2xl overflow-hidden border shadow-2xl transition-transform duration-200 hover:-translate-y-0.5 ${
       isPromotedActive
         ? 'border-amber-400/80 dark:border-amber-500/60 ring-1 ring-amber-400/40'
         : 'border-gray-100 dark:border-gray-700'

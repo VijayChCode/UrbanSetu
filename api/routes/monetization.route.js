@@ -14,7 +14,7 @@ const router = express.Router();
 
 // Public/Optional-Auth catalog & event tracking
 router.get('/catalog', optionalAuth, getCatalog);
-router.post('/track/:listingId', trackPromotionEvent);
+router.post('/track/:listingId', optionalAuth, trackPromotionEvent);
 
 // Authenticated monetization & checkout routes
 router.post('/checkout/create-order', verifyToken, createCheckoutOrder);

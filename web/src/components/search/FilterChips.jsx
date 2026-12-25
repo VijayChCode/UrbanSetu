@@ -10,6 +10,7 @@ export default function FilterChips({ formData, onClear, onRemove }) {
   if (formData.parking) push('Parking', 'parking');
   if (formData.furnished) push('Furnished', 'furnished');
   if (formData.offer) push('Offer', 'offer');
+  if (formData.promoted) push('Featured Spotlight', 'promoted');
   if (formData.minPrice) push(`Min ₹${Number(formData.minPrice).toLocaleString('en-IN')}`, 'minPrice');
   if (formData.maxPrice) push(`Max ₹${Number(formData.maxPrice).toLocaleString('en-IN')}`, 'maxPrice');
   if (formData.state) push(formData.state, 'state');

@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
-  FaCheck, FaCoins, FaCrown, FaFire, FaLock, FaRocket, FaShieldAlt,
-  FaStar, FaTimes, FaTicketAlt
+  FaChartLine, FaCheck, FaCoins, FaCrown, FaEye, FaExternalLinkAlt,
+  FaFire, FaLock, FaMousePointer, FaRocket, FaShieldAlt, FaStar, FaTimes, FaTicketAlt
 } from 'react-icons/fa';
 import { toast } from 'react-toastify';
 import { authenticatedFetch } from '../../utils/auth';
@@ -25,6 +26,7 @@ export default function PromotionCheckoutModal({
   onClose,
   kind = 'listing_boost', // 'listing_boost' | 'agent_subscription'
   listing = null,
+  portfolioListings = [],
   initialPlanId = null,
   onSuccess = null,
 }) {
@@ -289,85 +291,247 @@ export default function PromotionCheckoutModal({
             <p className="text-sm text-gray-500 dark:text-gray-400">Loading packages &amp; eligibility...</p>
           </div>
         ) : isPortfolioActive && !showUpgradePlans ? (
-          <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
-            <div className="rounded-2xl border-2 border-emerald-200 dark:border-emerald-800 bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/20 p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow">
-                    <FaShieldAlt className="text-xl" />
+          (() => {
+            const safeListings = Array.isArray(portfolioListings) && portfolioListings.length > 0
+              ? portfolioListings
+              : (listing ? [listing] : []);
+            const orderedListings = listing
+              ? [listing, ...safeListings.filter((item) => item._id !== listing._id)]
+              : [...safeListings].sort((a, b) => Number(b.promotion?.clicks || 0) - Number(a.promotion?.clicks || 0));
+
+            const totalViews = safeListings.reduce((acc, item) => acc + Number(item.viewCount || 0), 0);
+            const totalClicks = safeListings.reduce((acc, item) => acc + Number(item.promotion?.clicks || 0), 0);
+            const totalImpressions = safeListings.reduce((acc, item) => acc + Number(item.promotion?.impressions || 0), 0);
+            const totalLeads = safeListings.reduce((acc, item) => acc + Number(item.promotion?.leads || 0), 0);
+            const ctrPct = totalImpressions > 0 ? ((totalClicks / totalImpressions) * 100).toFixed(1) : '0.0';
+            const maxMetric = Math.max(
+              1,
+              ...orderedListings.map((item) => Math.max(Number(item.viewCount || 0), Number(item.promotion?.clicks || 0)))
+            );
+
+            const startedMs = portfolioPromotion?.startedAt ? new Date(portfolioPromotion.startedAt).getTime() : Date.now();
+            const expiresMs = portfolioPromotion?.expiresAt ? new Date(portfolioPromotion.expiresAt).getTime() : Date.now();
+            const totalSpan = Math.max(1, expiresMs - startedMs);
+            const remainingMs = Math.max(0, expiresMs - Date.now());
+            const daysRemaining = Math.max(0, Math.ceil(remainingMs / (24 * 60 * 60 * 1000)));
+            const progressPct = Math.min(100, Math.max(5, Math.round((remainingMs / totalSpan) * 100)));
+
+            return (
+              <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
+                {/* Active Subscription Card */}
+                <div className="rounded-2xl border-2 border-emerald-200 dark:border-emerald-800 bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/20 p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-11 h-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow">
+                        <FaShieldAlt className="text-xl" />
+                      </div>
+                      <div>
+                        <span className="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-extrabold uppercase bg-emerald-600 text-white mb-1">
+                          {portfolioPromotion.badgeLabel || 'Active'} · Portfolio Boost
+                        </span>
+                        <h3 className="text-lg font-extrabold text-gray-900 dark:text-white">
+                          {portfolioPromotion.planName || 'Portfolio Promotion Active'}
+                        </h3>
+                      </div>
+                    </div>
+                    <div className="text-left sm:text-right">
+                      <p className="text-xs text-gray-500 dark:text-gray-400 font-semibold">
+                        Valid Until ({daysRemaining} {daysRemaining === 1 ? 'day' : 'days'} left)
+                      </p>
+                      <p className="text-sm font-black text-emerald-700 dark:text-emerald-300">
+                        {portfolioPromotion.expiresAt
+                          ? new Date(portfolioPromotion.expiresAt).toLocaleDateString('en-IN', {
+                              day: 'numeric',
+                              month: 'short',
+                              year: 'numeric',
+                            })
+                          : 'Active'}
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <span className="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-extrabold uppercase bg-emerald-600 text-white mb-1">
-                      {portfolioPromotion.badgeLabel || 'Active'} · Covered
+
+                  {/* Duration Progress */}
+                  <div className="space-y-1">
+                    <div className="h-2 w-full rounded-full bg-emerald-200/70 dark:bg-emerald-900/50 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 transition-all"
+                        style={{ width: `${progressPct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Aggregate Analytics KPIs */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                    <div className="p-3 rounded-xl bg-white/85 dark:bg-gray-900/60 border border-emerald-100 dark:border-emerald-900/40">
+                      <p className="text-[11px] font-bold uppercase text-gray-500 dark:text-gray-400 flex items-center justify-center gap-1">
+                        <FaEye className="text-blue-500" /> Views
+                      </p>
+                      <p className="text-xl font-black text-gray-900 dark:text-white mt-0.5">
+                        {totalViews.toLocaleString('en-IN')}
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-white/85 dark:bg-gray-900/60 border border-emerald-100 dark:border-emerald-900/40">
+                      <p className="text-[11px] font-bold uppercase text-gray-500 dark:text-gray-400 flex items-center justify-center gap-1">
+                        <FaMousePointer className="text-amber-500" /> Clicks
+                      </p>
+                      <p className="text-xl font-black text-gray-900 dark:text-white mt-0.5">
+                        {totalClicks.toLocaleString('en-IN')}
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-white/85 dark:bg-gray-900/60 border border-emerald-100 dark:border-emerald-900/40">
+                      <p className="text-[11px] font-bold uppercase text-gray-500 dark:text-gray-400 flex items-center justify-center gap-1">
+                        <FaChartLine className="text-indigo-500" /> Impr. / CTR
+                      </p>
+                      <p className="text-xl font-black text-gray-900 dark:text-white mt-0.5">
+                        {totalImpressions.toLocaleString('en-IN')} <span className="text-xs font-bold text-emerald-600">({ctrPct}%)</span>
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-white/85 dark:bg-gray-900/60 border border-emerald-100 dark:border-emerald-900/40">
+                      <p className="text-[11px] font-bold uppercase text-gray-500 dark:text-gray-400">Properties / Leads</p>
+                      <p className="text-xl font-black text-gray-900 dark:text-white mt-0.5">
+                        {portfolioPromotion.coveredListingsCount || safeListings.length || 1} <span className="text-xs font-bold text-purple-600">({totalLeads} leads)</span>
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Per-Property Views & Clicks Analytics */}
+                <div className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-slate-50/70 dark:bg-gray-800/40 p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-sm font-extrabold text-gray-900 dark:text-white flex items-center gap-2">
+                      <FaChartLine className="text-indigo-600 dark:text-indigo-400" />
+                      Spotlight Properties Analytics ({orderedListings.length})
+                    </h4>
+                    <span className="text-[11px] text-gray-500 dark:text-gray-400">
+                      Deduplicated views &amp; clicks (6h window)
                     </span>
-                    <h3 className="text-lg font-extrabold text-gray-900 dark:text-white">
-                      {portfolioPromotion.planName || 'Portfolio Promotion Active'}
-                    </h3>
                   </div>
+
+                  {orderedListings.length === 0 ? (
+                    <p className="text-xs text-gray-500 dark:text-gray-400 py-3 text-center">
+                      No verified properties found in this portfolio yet.
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
+                      {orderedListings.map((item) => {
+                        const views = Number(item.viewCount || 0);
+                        const clicks = Number(item.promotion?.clicks || 0);
+                        const impressions = Number(item.promotion?.impressions || 0);
+                        const leads = Number(item.promotion?.leads || 0);
+                        const itemCtr = impressions > 0 ? ((clicks / impressions) * 100).toFixed(1) : '0.0';
+                        const isSelectedCard = listing?._id === item._id;
+
+                        return (
+                          <div
+                            key={item._id}
+                            className={`p-3 rounded-xl border transition-colors ${
+                              isSelectedCard
+                                ? 'bg-indigo-50/90 dark:bg-indigo-950/40 border-indigo-300 dark:border-indigo-700'
+                                : 'bg-white dark:bg-gray-900/70 border-gray-200 dark:border-gray-700'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="flex items-center gap-3 min-w-0">
+                                <img
+                                  src={item.imageUrls?.[0] || 'https://via.placeholder.com/64?text=Home'}
+                                  alt={item.name}
+                                  className="w-12 h-12 rounded-lg object-cover shrink-0 bg-gray-200 dark:bg-gray-700"
+                                />
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <p className="text-xs sm:text-sm font-bold text-gray-900 dark:text-white truncate">
+                                      {item.name}
+                                    </p>
+                                    {isSelectedCard && (
+                                      <span className="px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[9px] font-extrabold uppercase">
+                                        Selected
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
+                                    {item.city || 'Verified Property'} · {item.type === 'rent' ? 'For Rent' : 'For Sale'}
+                                  </p>
+                                </div>
+                              </div>
+                              <Link
+                                to={`/user/listing/${item._id}`}
+                                onClick={onClose}
+                                className="text-indigo-600 dark:text-indigo-400 hover:underline text-xs font-bold inline-flex items-center gap-1 shrink-0"
+                              >
+                                View <FaExternalLinkAlt className="text-[10px]" />
+                              </Link>
+                            </div>
+
+                            <div className="mt-2.5 grid grid-cols-4 gap-2 text-center text-[11px]">
+                              <div className="rounded-lg bg-blue-50 dark:bg-blue-950/30 py-1 px-1.5">
+                                <span className="text-gray-500 dark:text-gray-400 block text-[10px]">Views</span>
+                                <span className="font-extrabold text-blue-700 dark:text-blue-300">{views}</span>
+                              </div>
+                              <div className="rounded-lg bg-amber-50 dark:bg-amber-950/30 py-1 px-1.5">
+                                <span className="text-gray-500 dark:text-gray-400 block text-[10px]">Clicks</span>
+                                <span className="font-extrabold text-amber-700 dark:text-amber-300">{clicks}</span>
+                              </div>
+                              <div className="rounded-lg bg-purple-50 dark:bg-purple-950/30 py-1 px-1.5">
+                                <span className="text-gray-500 dark:text-gray-400 block text-[10px]">Impr.</span>
+                                <span className="font-extrabold text-purple-700 dark:text-purple-300">{impressions} ({itemCtr}%)</span>
+                              </div>
+                              <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/30 py-1 px-1.5">
+                                <span className="text-gray-500 dark:text-gray-400 block text-[10px]">Leads</span>
+                                <span className="font-extrabold text-emerald-700 dark:text-emerald-300">{leads}</span>
+                              </div>
+                            </div>
+
+                            {/* Visual comparison bars (Views vs Clicks) */}
+                            <div className="mt-2 space-y-1">
+                              <div className="flex items-center gap-2 text-[10px] text-gray-500">
+                                <span className="w-10">Views</span>
+                                <div className="flex-1 h-1.5 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full bg-blue-500"
+                                    style={{ width: `${Math.min(100, Math.round((views / maxMetric) * 100))}%` }}
+                                  />
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 text-[10px] text-gray-500">
+                                <span className="w-10">Clicks</span>
+                                <div className="flex-1 h-1.5 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full bg-amber-500"
+                                    style={{ width: `${Math.min(100, Math.round((clicks / maxMetric) * 100))}%` }}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-                <div className="text-left sm:text-right">
-                  <p className="text-xs text-gray-500 dark:text-gray-400 font-semibold">Valid Until</p>
-                  <p className="text-sm font-black text-emerald-700 dark:text-emerald-300">
-                    {portfolioPromotion.expiresAt
-                      ? new Date(portfolioPromotion.expiresAt).toLocaleDateString('en-IN', {
-                          day: 'numeric',
-                          month: 'short',
-                          year: 'numeric',
-                        })
-                      : 'Active'}
-                  </p>
+
+                <p className="text-xs text-emerald-800 dark:text-emerald-200 leading-relaxed">
+                  All verified properties in your portfolio stay boosted under this single subscription. Refresh clicks by the same visitor are automatically deduplicated so metrics stay accurate.
+                </p>
+
+                <div className="flex flex-col sm:flex-row gap-3 justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setShowUpgradePlans(true)}
+                    className="px-4 py-2.5 rounded-xl border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 font-bold text-sm transition-colors"
+                  >
+                    Extend Days or Upgrade Tier
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow transition-colors"
+                  >
+                    Done
+                  </button>
                 </div>
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
-                <div className="p-3 rounded-xl bg-white/80 dark:bg-gray-900/60 border border-emerald-100 dark:border-emerald-900/40">
-                  <p className="text-[11px] font-bold uppercase text-gray-500 dark:text-gray-400">Properties Covered</p>
-                  <p className="text-lg font-black text-gray-900 dark:text-white">
-                    {portfolioPromotion.coveredListingsCount || verifiedListingsCount || 1} Verified
-                  </p>
-                </div>
-                <div className="p-3 rounded-xl bg-white/80 dark:bg-gray-900/60 border border-emerald-100 dark:border-emerald-900/40">
-                  <p className="text-[11px] font-bold uppercase text-gray-500 dark:text-gray-400">
-                    {listing ? 'Property Clicks' : 'Search Priority'}
-                  </p>
-                  <p className="text-lg font-black text-gray-900 dark:text-white">
-                    {listing ? `${listing.promotion?.clicks || 0} clicks` : `Weight +${portfolioPromotion.boostWeight || 200}`}
-                  </p>
-                </div>
-                <div className="p-3 rounded-xl bg-white/80 dark:bg-gray-900/60 border border-emerald-100 dark:border-emerald-900/40">
-                  <p className="text-[11px] font-bold uppercase text-gray-500 dark:text-gray-400">
-                    {listing ? 'Impressions / Leads' : 'Auto Coverage'}
-                  </p>
-                  <p className="text-lg font-black text-gray-900 dark:text-white">
-                    {listing
-                      ? `${listing.promotion?.impressions || 0} / ${listing.promotion?.leads || 0}`
-                      : 'All Future Verified'}
-                  </p>
-                </div>
-              </div>
-
-              <p className="text-xs text-emerald-800 dark:text-emerald-200 leading-relaxed">
-                No extra payment needed per property — every verified listing you own (and any property verified before your plan expires) is automatically boosted under this subscription.
-              </p>
-            </div>
-
-            <div className="flex flex-col sm:flex-row gap-3 justify-end">
-              <button
-                type="button"
-                onClick={() => setShowUpgradePlans(true)}
-                className="px-4 py-2.5 rounded-xl border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 font-bold text-sm transition-colors"
-              >
-                Extend Days or Upgrade Tier
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow transition-colors"
-              >
-                Done
-              </button>
-            </div>
-          </div>
+            );
+          })()
         ) : (
           <div className="p-6 space-y-6 max-h-[75vh] overflow-y-auto">
             {isPortfolioActive && showUpgradePlans && (

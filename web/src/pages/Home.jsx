@@ -156,6 +156,7 @@ export default function Home() {
   const { currentUser } = useSelector((state) => state.user);
   const dispatch = useDispatch();
   const [showWelcomeBackAlert, setShowWelcomeBackAlert] = useState(false);
+  const [featuredListings, setFeaturedListings] = useState([]);
   const [offerListings, setOfferListings] = useState([]);
   const [saleListings, setSaleListings] = useState([]);
   const [rentListings, setRentListings] = useState([]);
@@ -442,12 +443,14 @@ export default function Home() {
 
         // Parallel fetching of all initial data
         const [
+          featuredRes,
           offerRes,
           rentRes,
           saleRes,
           trendingRes,
           statsRes
         ] = await Promise.all([
+          authenticatedFetch(`${API_BASE_URL}/api/listing/get?promoted=true&visibility=public&limit=8`),
           authenticatedFetch(`${API_BASE_URL}/api/listing/get?offer=true&visibility=public&limit=12`),
           authenticatedFetch(`${API_BASE_URL}/api/listing/get?type=rent&visibility=public&limit=12`),
           authenticatedFetch(`${API_BASE_URL}/api/listing/get?type=sale&visibility=public&limit=12`),
@@ -458,10 +461,12 @@ export default function Home() {
           ])
         ]);
 
+        const featuredData = featuredRes.ok ? await featuredRes.json() : [];
         const offerData = offerRes.ok ? await offerRes.json() : [];
         const rentData = rentRes.ok ? await rentRes.json() : [];
         const saleData = saleRes.ok ? await saleRes.json() : [];
 
+        const featured = Array.isArray(featuredData) ? featuredData : [];
         const offers = Array.isArray(offerData) ? offerData : [];
         const rents = Array.isArray(rentData) ? rentData : [];
         const sales = Array.isArray(saleData) ? saleData : [];
@@ -478,6 +483,7 @@ export default function Home() {
         const propsData = propsRes.ok ? await propsRes.json() : {};
         const uData = usersRes.ok ? await usersRes.json() : {};
 
+        setFeaturedListings(featured);
         setOfferListings(offers);
         setRentListings(rents);
         setSaleListings(sales);
@@ -2338,6 +2344,31 @@ export default function Home() {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
                 {recommendedListings.map((listing) => (
+                  <ListingItem key={listing._id} listing={listing} />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Featured Spotlight Listings */}
+          {featuredListings.length > 0 && (
+            <section>
+              <div className="flex justify-between items-center mb-8">
+                <h2 className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white flex items-center gap-3">
+                  <span className="p-2 bg-gradient-to-br from-amber-500 to-orange-600 text-white rounded-xl shadow-lg">
+                    <FaRocket className="text-lg sm:text-xl" />
+                  </span>
+                  Featured Spotlight
+                </h2>
+                <Link
+                  to={`${linkPrefix}/search?promoted=true`}
+                  className="flex items-center gap-2 text-amber-600 dark:text-amber-400 font-medium hover:text-amber-700 dark:hover:text-amber-300 transition-colors text-sm sm:text-base whitespace-nowrap"
+                >
+                  Explore Featured <FaArrowRight />
+                </Link>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                {featuredListings.map((listing) => (
                   <ListingItem key={listing._id} listing={listing} />
                 ))}
               </div>
