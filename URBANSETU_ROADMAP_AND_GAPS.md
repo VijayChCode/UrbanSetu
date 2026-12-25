@@ -40,7 +40,7 @@
 | 5 | **Automated Testing & CI Safety** | ✅ **Implemented:** Configured Vitest + Supertest (`api/tests/`, 5 suites / 24 tests), Web Vitest + React Testing Library (`web/src/__tests__/`, 3 suites / 10 tests), Playwright E2E smoke suite (`web/e2e/smoke.spec.js`, 4 specs), and GitHub Actions CI (`.github/workflows/ci.yml`) covering API tests, Web tests & build, Mobile `tsc`, and Playwright E2E. | High (Completed) |
 | 6 | **PWA Service Worker & Web Push** | `manifest.json` and Expo/FCM mobile push exist, but web lacks a Service Worker (`sw.js`), offline fallback, and browser Web Push subscriptions. | Medium |
 | 7 | **Real Banking / KYC / e-Sign Rails** | Rent Auto-Debit, Rental Loans, Aadhaar/PAN verification, and RERA checks are DB-modeled without live UPI AutoPay mandates, Aadhaar e-Sign, or RERA registry verification. | Medium |
-| 8 | **Monetization & Promoted Listings** | UTM attribution exists (`AdminSponsorIntelligence`), but there are no Featured/Boosted listing packages or paid Agent subscription tiers. | Medium |
+| 8 | **Monetization & Promoted Listings** | ✅ **Implemented:** Full Promotion Catalog (`spotlight_7`, `featured_15`, `homepage_30`), Paid Agent Tiers (`free`, `pro`, `elite` with Boost Credits & 20–40% discounts), Razorpay/PayPal/SetuCoins/Credits checkout (`monetization.controller.js`, `PromotionCheckoutModal.jsx`), priority search/agent ranking, click/CTR telemetry, expiry scheduler (`promotionExpiryScheduler.js`), and ROI dashboard in `AdminSponsorIntelligence.jsx`. | Medium (Completed) |
 | 9 | **In-Memory Reset Token Store (`auth.controller.js`)** | One legacy token-reset path still uses an in-memory `Map` with `// TODO: Send reset email with token`. | Low-Medium |
 | 10 | **2D Floor Plans (Persistent Compare Done)** | ✅ **Compare Implemented:** Login-protected Persistent Compare Tray (`CompareTray.jsx`, Redux `compareSlice`), `/user/compare` & `/admin/compare` with Rent-vs-Buy break-even math (`compareFinance.js`), and `jsPDF` export. Structured `floorPlans[]` for 2D floor plans still remains. | Low-Medium |
 
@@ -61,7 +61,9 @@
    - Dedicated login-protected `/user/compare` & `/admin/compare` (`CompareProperties.jsx`) with side-by-side matrix, interactive Rent-vs-Buy wealth break-even simulator (`compareFinance.js`), and branded `jsPDF` export.
 
 ### Phase 2 — Core FinTech, Monetization & Omnichannel Engagement
-5. **Promoted / Featured Listings & Agent Tiers** (checkout via Razorpay/PayPal + `AdminSponsorIntelligence` ROI tracking).
+5. **Promoted / Featured Listings & Agent Tiers** — *Status: **Implemented***
+   - Backend: `api/services/monetizationCatalog.js`, `api/models/promotionOrder.model.js`, `api/controllers/monetization.controller.js`, `api/routes/monetization.route.js`, `api/schedulers/promotionExpiryScheduler.js`, plus boosted priority sorting in `listing.controller.js` (`?promoted=true`) and `agent.controller.js`.
+   - Frontend: `PromotionCheckoutModal.jsx` (Razorpay/PayPal/SetuCoins/Boost Credits), `MyListings.jsx` boost controls, `AgentDashboard.jsx` tier & ROI ledger, `AgentCard.jsx` Pro/Elite badges, `ListingItem.jsx` Spotlight badges + click tracking, `Search.jsx`/`PublicSearch.jsx` Featured filter, `PublicHome.jsx` Spotlight strip, and `AdminSponsorIntelligence.jsx` revenue & CTR ROI dashboard.
 6. **PWA Service Worker & Browser Web Push** (`sw.js`, VAPID Web Push subscription in `Settings.jsx`).
 7. **Calendar Integration (`.ics` + Google Calendar) & Real AutoPay / e-Sign Webhooks**.
 

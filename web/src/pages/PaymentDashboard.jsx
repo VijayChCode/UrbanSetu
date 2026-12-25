@@ -346,12 +346,12 @@ const PaymentDashboard = () => {
   };
 
   const sharePayment = (payment) => {
-    const propertyName = payment.appointmentId?.propertyName || 'N/A';
+    const propertyName = payment.appointmentId?.propertyName || payment.listingId?.name || payment.metadata?.planName || 'UrbanSetu Payment';
     const amount = `${payment.currency === 'INR' ? '₹' : '$'}${Number(payment.amount).toFixed(2)}`;
     const buyer = payment.userId?.username || 'N/A';
     const status = payment.status.charAt(0).toUpperCase() + payment.status.slice(1);
 
-    const description = `Payment Receipt\nProperty: ${propertyName}\nBuyer: ${buyer}\nAmount: ${amount}\nStatus: ${status}\nPayment ID: ${payment.paymentId}`;
+    const description = `Payment Receipt\nItem: ${propertyName}\nUser: ${buyer}\nAmount: ${amount}\nStatus: ${status}\nPayment ID: ${payment.paymentId}`;
     const shareUrl = window.location.origin + `/admin/payments?paymentId=${payment.paymentId}&tab=payment_history`;
 
     setShareConfig({
@@ -695,6 +695,9 @@ const PaymentDashboard = () => {
                     <option value="">All Gateways</option>
                     <option value="paypal">PayPal</option>
                     <option value="razorpay">Razorpay</option>
+                    <option value="credits">Boost Credits</option>
+                    <option value="sandbox">Instant Checkout</option>
+                    <option value="admin">Admin Grant</option>
                   </select>
                 </div>
                 <div>
@@ -705,6 +708,9 @@ const PaymentDashboard = () => {
                     <option value="monthly_rent">Monthly Rent</option>
                     <option value="security_deposit">Security Deposit</option>
                     <option value="booking_fee">Booking Fee</option>
+                    <option value="emi">Loan EMI</option>
+                    <option value="listing_boost">Listing Boost</option>
+                    <option value="agent_subscription">Agent Subscription</option>
                   </select>
                 </div>
               </div>
@@ -726,17 +732,24 @@ const PaymentDashboard = () => {
                         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                           <div className="flex-1">
                             <div className="font-semibold text-gray-800 dark:text-white flex items-center gap-2 flex-wrap">
-                              {p.appointmentId?.propertyName || 'Property Payment'}
+                              {p.appointmentId?.propertyName ||
+                                (p.paymentType === 'agent_subscription'
+                                  ? (p.metadata?.planName || 'Agent Tier Subscription')
+                                  : p.listingId?.name || p.metadata?.planName || 'Property Payment')}
                               {p.paymentType && (
                                 <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${p.paymentType === 'monthly_rent' ? 'bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300' :
                                   p.paymentType === 'advance' ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300' :
                                     p.paymentType === 'security_deposit' ? 'bg-yellow-100 dark:bg-yellow-900/40 text-yellow-700 dark:text-yellow-300' :
-                                      'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
+                                      p.paymentType === 'listing_boost' ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300' :
+                                        p.paymentType === 'agent_subscription' ? 'bg-indigo-100 dark:bg-indigo-900/40 text-indigo-800 dark:text-indigo-300' :
+                                          'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
                                   }`}>
                                   {p.paymentType === 'monthly_rent' ? 'Rent' :
                                     p.paymentType === 'advance' ? 'Advance' :
                                       p.paymentType === 'security_deposit' ? 'Security Deposit' :
-                                        p.paymentType?.replace('_', ' ')}
+                                        p.paymentType === 'listing_boost' ? 'Listing Boost' :
+                                          p.paymentType === 'agent_subscription' ? 'Agent Tier' :
+                                            p.paymentType?.replace('_', ' ')}
                                 </span>
                               )}
                             </div>
@@ -866,17 +879,24 @@ const PaymentDashboard = () => {
                         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                           <div className="flex-1">
                             <div className="font-semibold text-gray-800 dark:text-white flex items-center gap-2 flex-wrap">
-                              {p.appointmentId?.propertyName || 'Property Payment'}
+                              {p.appointmentId?.propertyName ||
+                                (p.paymentType === 'agent_subscription'
+                                  ? (p.metadata?.planName || 'Agent Tier Subscription')
+                                  : p.listingId?.name || p.metadata?.planName || 'Property Payment')}
                               {p.paymentType && (
                                 <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${p.paymentType === 'monthly_rent' ? 'bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300' :
                                   p.paymentType === 'advance' ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300' :
                                     p.paymentType === 'security_deposit' ? 'bg-yellow-100 dark:bg-yellow-900/40 text-yellow-700 dark:text-yellow-300' :
-                                      'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
+                                      p.paymentType === 'listing_boost' ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300' :
+                                        p.paymentType === 'agent_subscription' ? 'bg-indigo-100 dark:bg-indigo-900/40 text-indigo-800 dark:text-indigo-300' :
+                                          'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
                                   }`}>
                                   {p.paymentType === 'monthly_rent' ? 'Rent' :
                                     p.paymentType === 'advance' ? 'Advance' :
                                       p.paymentType === 'security_deposit' ? 'Security Deposit' :
-                                        p.paymentType?.replace('_', ' ')}
+                                        p.paymentType === 'listing_boost' ? 'Listing Boost' :
+                                          p.paymentType === 'agent_subscription' ? 'Agent Tier' :
+                                            p.paymentType?.replace('_', ' ')}
                                 </span>
                               )}
                             </div>
@@ -1022,8 +1042,13 @@ const PaymentDashboard = () => {
                 <div className="bg-gradient-to-br from-blue-50 to-purple-50 dark:from-blue-900/20 dark:to-purple-900/20 rounded-lg p-4 sm:p-6 border border-blue-200 dark:border-blue-900">
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
                     <div className="flex-1 min-w-0">
-                      <h4 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white break-words">{selectedPayment.appointmentId?.propertyName || 'Property Payment'}</h4>
-                      <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">Buyer: {selectedPayment.userId?.username || 'N/A'}</p>
+                      <h4 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white break-words">
+                        {selectedPayment.appointmentId?.propertyName ||
+                          (selectedPayment.paymentType === 'agent_subscription'
+                            ? (selectedPayment.metadata?.planName || 'Agent Tier Subscription')
+                            : selectedPayment.listingId?.name || selectedPayment.metadata?.planName || 'Property Payment')}
+                      </h4>
+                      <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">Payer / User: {selectedPayment.userId?.username || 'N/A'}</p>
                       <p className="text-sm text-gray-600 dark:text-gray-400 mt-1 break-all">Payment ID: <span className="font-mono text-xs">{selectedPayment.paymentId}</span></p>
                     </div>
                     <div className="text-left sm:text-right flex-shrink-0">
@@ -1044,12 +1069,16 @@ const PaymentDashboard = () => {
                         <span className={`px-2 py-1 rounded-full text-xs font-semibold ${selectedPayment.paymentType === 'monthly_rent' ? 'bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300' :
                           selectedPayment.paymentType === 'advance' ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300' :
                             selectedPayment.paymentType === 'security_deposit' ? 'bg-yellow-100 dark:bg-yellow-900/40 text-yellow-700 dark:text-yellow-300' :
-                              'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
+                              selectedPayment.paymentType === 'listing_boost' ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300' :
+                                selectedPayment.paymentType === 'agent_subscription' ? 'bg-indigo-100 dark:bg-indigo-900/40 text-indigo-800 dark:text-indigo-300' :
+                                  'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
                           }`}>
                           {selectedPayment.paymentType === 'monthly_rent' ? 'Monthly Rent' :
                             selectedPayment.paymentType === 'advance' ? 'Advance Payment' :
                               selectedPayment.paymentType === 'security_deposit' ? 'Security Deposit' :
-                                selectedPayment.paymentType?.replace('_', ' ')}
+                                selectedPayment.paymentType === 'listing_boost' ? 'Listing Boost' :
+                                  selectedPayment.paymentType === 'agent_subscription' ? 'Agent Tier Subscription' :
+                                    selectedPayment.paymentType?.replace('_', ' ')}
                         </span>
                       ) : 'N/A'}
                     </div>
@@ -1067,6 +1096,28 @@ const PaymentDashboard = () => {
                       <div className="text-sm text-indigo-600 dark:text-indigo-300 mb-1">Rent Period</div>
                       <div className="font-semibold text-indigo-800 dark:text-indigo-200">
                         {new Date(selectedPayment.rentYear, selectedPayment.rentMonth - 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}
+                      </div>
+                    </div>
+                  )}
+                  {(selectedPayment.paymentType === 'listing_boost' || selectedPayment.paymentType === 'agent_subscription') && (
+                    <div className="bg-amber-50 dark:bg-amber-900/20 rounded-lg p-4 md:col-span-2 border border-amber-200/70 dark:border-amber-800/50">
+                      <div className="text-sm text-amber-700 dark:text-amber-300 font-semibold mb-1">
+                        {selectedPayment.paymentType === 'listing_boost' ? 'Promotion Package Details' : 'Agent Tier Details'}
+                      </div>
+                      <div className="text-sm text-gray-800 dark:text-gray-200 space-y-1">
+                        <div><span className="font-semibold">Plan:</span> {selectedPayment.metadata?.planName || 'Featured Package'} {selectedPayment.metadata?.durationDays ? `(${selectedPayment.metadata.durationDays} days)` : ''}</div>
+                        {selectedPayment.listingId?.name && (
+                          <div><span className="font-semibold">Property:</span> {selectedPayment.listingId.name}</div>
+                        )}
+                        {selectedPayment.metadata?.expiresAt && (
+                          <div><span className="font-semibold">Valid Until:</span> {new Date(selectedPayment.metadata.expiresAt).toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' })}</div>
+                        )}
+                        {(Number(selectedPayment.metadata?.tierDiscountInr) > 0 || Number(selectedPayment.metadata?.coinsRedeemed) > 0) && (
+                          <div className="text-xs text-emerald-700 dark:text-emerald-300 pt-1">
+                            {Number(selectedPayment.metadata?.tierDiscountInr) > 0 && `Tier Discount: -₹${Number(selectedPayment.metadata.tierDiscountInr).toLocaleString('en-IN')} `}
+                            {Number(selectedPayment.metadata?.coinsRedeemed) > 0 && `· SetuCoins Redeemed: ${selectedPayment.metadata.coinsRedeemed} (-₹${Number(selectedPayment.metadata.coinDiscountInr || 0).toLocaleString('en-IN')})`}
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}

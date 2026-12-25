@@ -31,6 +31,7 @@ const coinTransactionSchema = new mongoose.Schema({
             "redemption_rent_fee",
             "redemption_coupon",
             "redemption_service_discount",
+            "redemption_promotion",
             "monthly_leaderboard_reward",
             "other"
         ],
@@ -42,7 +43,7 @@ const coinTransactionSchema = new mongoose.Schema({
     },
     referenceModel: {
         type: String, // Can be dynamic: 'Payment', 'Review', 'User', etc.
-        enum: ['Payment', 'Review', 'User', 'AdminLog', 'Listing', 'ServiceRequest', 'MoversRequest', null]
+        enum: ['Payment', 'Review', 'User', 'AdminLog', 'Listing', 'ServiceRequest', 'MoversRequest', 'PromotionOrder', 'Agent', null]
     },
     description: {
         type: String,

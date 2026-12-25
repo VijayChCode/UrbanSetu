@@ -47,6 +47,7 @@ export default function PublicHome() {
   }, [currentUser, navigate]);
 
   const [offerListings, setOfferListings] = useState([]);
+  const [featuredListings, setFeaturedListings] = useState([]);
   const [saleListings, setSaleListings] = useState([]);
   const [rentListings, setRentListings] = useState([]);
   const [isSliderVisible, setIsSliderVisible] = useState(false);
@@ -100,11 +101,13 @@ export default function PublicHome() {
 
         const [
           offerRes,
+          featuredRes,
           rentRes,
           saleRes,
           statsRes
         ] = await Promise.all([
           authenticatedFetch(`${API_BASE_URL}/api/listing/get?offer=true&visibility=public&limit=12`),
+          authenticatedFetch(`${API_BASE_URL}/api/listing/get?promoted=true&visibility=public&limit=8`),
           authenticatedFetch(`${API_BASE_URL}/api/listing/get?type=rent&visibility=public&limit=12`),
           authenticatedFetch(`${API_BASE_URL}/api/listing/get?type=sale&visibility=public&limit=12`),
           Promise.all([
@@ -126,6 +129,7 @@ export default function PublicHome() {
         }
 
         const offerData = await safeJson(offerRes);
+        const featuredData = await safeJson(featuredRes);
         const rentData = await safeJson(rentRes);
         const saleData = await safeJson(saleRes);
 
@@ -134,6 +138,7 @@ export default function PublicHome() {
         const uData = await safeJson(usersRes);
 
         setOfferListings(Array.isArray(offerData) ? offerData : []);
+        setFeaturedListings(Array.isArray(featuredData) ? featuredData : []);
         setRentListings(Array.isArray(rentData) ? rentData : []);
         setSaleListings(Array.isArray(saleData) ? saleData : []);
 
@@ -497,6 +502,26 @@ export default function PublicHome() {
 
         {/* Categories / Listings Sections */}
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12 sm:space-y-16 py-10 sm:py-14">
+
+          {/* Featured Spotlight Listings */}
+          {featuredListings.length > 0 && (
+            <section>
+              <div className="flex justify-between items-center mb-8">
+                <h2 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white flex items-center gap-2 sm:gap-3 transition-colors">
+                  <span className="p-2 bg-amber-100 dark:bg-amber-900/30 rounded-lg text-amber-600 dark:text-amber-400 transition-colors"><FaRocket className="text-lg sm:text-xl" /></span>
+                  Featured Spotlight
+                </h2>
+                <Link to="/search?promoted=true" className="flex items-center gap-2 text-amber-600 dark:text-amber-400 font-medium hover:text-amber-700 transition-colors text-sm sm:text-base whitespace-nowrap">
+                  Explore Featured <FaArrowRight />
+                </Link>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                {featuredListings.map((listing) => (
+                  <ListingItem key={listing._id} listing={listing} />
+                ))}
+              </div>
+            </section>
+          )}
 
           {/* Offer Listings */}
           {offerListings.length > 0 && (

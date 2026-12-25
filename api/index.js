@@ -72,6 +72,7 @@ import sentinelRouter from "./routes/sentinel.route.js";
 import cloudinaryAdminRouter from "./routes/cloudinaryAdmin.route.js";
 import savedSearchRouter from "./routes/savedSearch.route.js";
 import adminEmailRouter from "./routes/adminEmail.route.js";
+import monetizationRouter from "./routes/monetization.route.js";
 
 // Use S3 deployment route if AWS is configured, otherwise fallback to Cloudinary
 let deploymentRouter;
@@ -101,6 +102,7 @@ import { startCoinExpiryScheduler } from "./schedulers/coinExpiryScheduler.js";
 import { startFestivalGreetingScheduler } from "./schedulers/festivalGreetingScheduler.js";
 import { startMonthlyLeaderboardScheduler } from "./schedulers/monthlyLeaderboardScheduler.js";
 import startCloudinaryResetScheduler from "./schedulers/cloudinaryResetScheduler.js";
+import { startPromotionExpiryScheduler } from "./schedulers/promotionExpiryScheduler.js";
 import { initializePool as initializeCloudinaryPool } from "./utils/cloudinaryPool.js";
 
 import cors from 'cors';
@@ -305,6 +307,7 @@ connectToMongoDB().then(() => {
     console.error('[CloudinaryPool] Pool initialization error:', err.message);
   });
   startCloudinaryResetScheduler();
+  startPromotionExpiryScheduler();
 });
 
 const __dirname = path.resolve();
@@ -708,6 +711,7 @@ app.use("/api/help-center", helpCenterRouter);
 app.use("/api/agent", agentRouter);
 app.use("/api/subscription", subscriptionRouter);
 app.use("/api/saved-searches", savedSearchRouter);
+app.use("/api/monetization", monetizationRouter);
 app.use("/api/security-intelligence", securityIntelligenceRouter);
 app.use('/api/video', videoShareRouter);
 app.use('/api/image', imageShareRouter);
@@ -715,6 +719,7 @@ app.use('/api/admin/sentinel', sentinelRouter);
 app.use('/api/sentinel', sentinelRouter); // User-facing Sentinel preference sync/restore
 app.use('/api/admin/cloudinary', cloudinaryAdminRouter); // Cloudinary pool admin dashboard
 app.use('/api/admin/emails', adminEmailRouter); // Admin automated & custom email center
+app.use('/api/monetization', monetizationRouter);
 app.use("/", sitemapRouter);
 
 let onlineUsers = new Set();
@@ -2715,6 +2720,7 @@ app.use("/api/help", helpCenterRouter); // Register Help Center routes
 app.use("/api/agent", agentRouter);
 app.use("/api/subscription", subscriptionRouter);
 app.use("/api/saved-searches", savedSearchRouter);
+app.use("/api/monetization", monetizationRouter);
 console.log('All API routes registered successfully');
 
 // Catch-all route for 404s - must be after all other routes

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { MdLocationOn } from 'react-icons/md';
 import { useWishlist } from '../WishlistContext';
-import { FaHeart, FaTrash, FaCheckCircle, FaLock, FaShareAlt, FaShieldAlt, FaBalanceScale } from 'react-icons/fa';
+import { FaHeart, FaTrash, FaCheckCircle, FaLock, FaShareAlt, FaShieldAlt, FaBalanceScale, FaRocket } from 'react-icons/fa';
 
 import { useDispatch, useSelector } from 'react-redux';
 import { toggleCompare, MAX_COMPARE_ITEMS } from '../redux/compare/compareSlice';
@@ -123,8 +123,27 @@ export default function ListingItem({ listing, onDelete, onWishToggle }) {
     listingLink = `/user/listing/${listing._id}`;
   }
 
+  const isPromotedActive = Boolean(
+    listing?.promotion?.isPromoted &&
+    (!listing?.promotion?.expiresAt || new Date(listing.promotion.expiresAt) > new Date())
+  );
+
+  const trackPromotedClick = () => {
+    if (!isPromotedActive || !listing?._id) return;
+    const base = import.meta.env.VITE_API_BASE_URL || '';
+    fetch(`${base}/api/monetization/track/${listing._id}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ eventType: 'click' }),
+    }).catch(() => {});
+  };
+
   return (
-    <div className="group relative bg-white/90 dark:bg-gray-800/90 backdrop-blur-xl rounded-2xl overflow-hidden border border-gray-100 dark:border-gray-700 shadow-2xl transition-transform duration-200 hover:-translate-y-0.5">
+    <div className={`group relative bg-white/90 dark:bg-gray-800/90 backdrop-blur-xl rounded-2xl overflow-hidden border shadow-2xl transition-transform duration-200 hover:-translate-y-0.5 ${
+      isPromotedActive
+        ? 'border-amber-400/80 dark:border-amber-500/60 ring-1 ring-amber-400/40'
+        : 'border-gray-100 dark:border-gray-700'
+    }`}>
       {/* Social Share Panel */}
       <SocialSharePanel
         isOpen={isSharePanelOpen}
@@ -134,14 +153,25 @@ export default function ListingItem({ listing, onDelete, onWishToggle }) {
         description={`Check out this property on UrbanSetu: ${listing.name}. ${listing.description?.substring(0, 100)}...`}
       />
 
-      {/* Offer Badge */}
-      {listing.offer && getDiscountPercentage() > 0 && (
-        <div className="absolute top-2 sm:top-3 left-2 sm:left-3 z-20">
+      {/* Offer & Promoted Badges */}
+      <div className="absolute top-2 sm:top-3 left-2 sm:left-3 z-20 flex flex-col gap-1.5 items-start">
+        {isPromotedActive && (
+          <span className={`inline-flex items-center gap-1 text-[10px] sm:text-xs font-extrabold px-2.5 py-1 rounded-full shadow-md uppercase tracking-wide ${
+            listing.promotion?.tier === 'premier'
+              ? 'bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 text-white'
+              : listing.promotion?.tier === 'featured'
+                ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white'
+                : 'bg-gradient-to-r from-blue-600 to-cyan-500 text-white'
+          }`}>
+            <FaRocket className="w-2.5 h-2.5" /> {listing.promotion?.badgeLabel || 'Featured'}
+          </span>
+        )}
+        {listing.offer && getDiscountPercentage() > 0 && (
           <span className="inline-flex items-center gap-1 bg-yellow-400 text-gray-900 text-[10px] sm:text-xs font-semibold px-2 py-1 rounded-full shadow-md">
             <Tag className="w-3 h-3" /> {getDiscountPercentage()}% OFF
           </span>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Top-right actions: admin shows Delete, users show Wishlist & Share */}
       <div className="absolute top-2 sm:top-4 right-2 sm:right-4 z-20 flex flex-col gap-2">
@@ -219,7 +249,7 @@ export default function ListingItem({ listing, onDelete, onWishToggle }) {
         )}
       </div>
 
-      <Link to={listingLink} className="block group/link">
+      <Link to={listingLink} onClick={trackPromotedClick} className="block group/link">
         <div className="relative">
           <AdvancedImage
             src={

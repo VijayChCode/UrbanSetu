@@ -9,7 +9,8 @@ const paymentSchema = new mongoose.Schema({
   appointmentId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Booking',
-    required: true
+    required: false,
+    default: null
   },
   userId: {
     type: mongoose.Schema.Types.ObjectId,
@@ -19,7 +20,8 @@ const paymentSchema = new mongoose.Schema({
   listingId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Listing',
-    required: true
+    required: false,
+    default: null
   },
 
   // Payment details
@@ -34,14 +36,14 @@ const paymentSchema = new mongoose.Schema({
   },
   paymentType: {
     type: String,
-    enum: ['advance', 'monthly_rent', 'security_deposit', 'booking_fee', 'emi', 'split_payment', 'refund'],
+    enum: ['advance', 'monthly_rent', 'security_deposit', 'booking_fee', 'emi', 'split_payment', 'refund', 'listing_boost', 'agent_subscription'],
     required: true
   },
 
   // Payment gateway info
   gateway: {
     type: String,
-    enum: ['paypal', 'stripe', 'payu', 'paytm', 'phonepe', 'razorpay'],
+    enum: ['paypal', 'stripe', 'payu', 'paytm', 'phonepe', 'razorpay', 'credits', 'sandbox', 'admin'],
     required: true
   },
   gatewayPaymentId: String,

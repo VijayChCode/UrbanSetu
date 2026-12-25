@@ -30,6 +30,7 @@ export default function PublicSearch() {
         parking: false,
         furnished: false,
         offer: false,
+        promoted: false,
         sort: "createdAt",
         order: "desc",
         minPrice: "",
@@ -87,6 +88,7 @@ export default function PublicSearch() {
             parking: urlParams.get("parking") === "true",
             furnished: urlParams.get("furnished") === "true",
             offer: urlParams.get("offer") === "true",
+            promoted: urlParams.get("promoted") === "true",
             sort: urlParams.get("sort") || "createdAt",
             order: urlParams.get("order") || "desc",
             minPrice: urlParams.get("minPrice") || "",
@@ -195,7 +197,7 @@ export default function PublicSearch() {
 
     const clearAllFilters = () => {
         const reset = {
-            searchTerm: "", type: "all", parking: false, furnished: false, offer: false,
+            searchTerm: "", type: "all", parking: false, furnished: false, offer: false, promoted: false,
             sort: "createdAt", order: "desc", minPrice: "", maxPrice: "",
             city: "", state: "", bedrooms: "", bathrooms: ""
         };
@@ -387,7 +389,8 @@ export default function PublicSearch() {
                             {[
                                 { name: 'parking', label: 'Parking' },
                                 { name: 'furnished', label: 'Furnished' },
-                                { name: 'offer', label: 'Special Offer' }
+                                { name: 'offer', label: 'Special Offer' },
+                                { name: 'promoted', label: 'Featured Only' }
                             ].map((amenity) => (
                                 <label key={amenity.name} className="flex items-center gap-2 cursor-pointer group">
                                     <div className={`w-5 h-5 rounded border-2 flex items-center justify-center transition-colors ${formData[amenity.name] ? 'bg-yellow-400 border-yellow-400' : 'border-white/50 group-hover:border-white'
@@ -503,10 +506,15 @@ export default function PublicSearch() {
                             </div>
 
                             <div className="flex flex-col gap-3">
-                                {['parking', 'furnished', 'offer'].map(item => (
-                                    <label key={item} className="flex items-center gap-2 cursor-pointer">
-                                        <input type="checkbox" name={item} checked={formData[item]} onChange={handleChanges} className="w-5 h-5 accent-blue-600 dark:accent-blue-400" />
-                                        <span className="capitalize text-gray-700 dark:text-gray-300">{item}</span>
+                                {[
+                                    { name: 'parking', label: 'Parking' },
+                                    { name: 'furnished', label: 'Furnished' },
+                                    { name: 'offer', label: 'Offer' },
+                                    { name: 'promoted', label: 'Featured Only' }
+                                ].map(item => (
+                                    <label key={item.name} className="flex items-center gap-2 cursor-pointer">
+                                        <input type="checkbox" name={item.name} checked={formData[item.name]} onChange={handleChanges} className="w-5 h-5 accent-blue-600 dark:accent-blue-400" />
+                                        <span className="text-gray-700 dark:text-gray-300">{item.label}</span>
                                     </label>
                                 ))}
                             </div>

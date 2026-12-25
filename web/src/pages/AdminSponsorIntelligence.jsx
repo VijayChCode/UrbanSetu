@@ -48,16 +48,24 @@ const AdminSponsorIntelligence = () => {
 
     // Drill-down Context (Referrer or Campaign)
     const [drillDownType, setDrillDownType] = useState('referrer'); // 'referrer' | 'campaign'
+    const [monetizationRoi, setMonetizationRoi] = useState(null);
 
     const fetchMarketingStats = async (isManual = false) => {
         if (isManual) setRefreshing(true);
         try {
-            const res = await authenticatedFetch(`${API_BASE_URL}/api/visitors/marketing-stats?days=${days}`);
+            const [res, roiRes] = await Promise.all([
+                authenticatedFetch(`${API_BASE_URL}/api/visitors/marketing-stats?days=${days}`),
+                authenticatedFetch(`${API_BASE_URL}/api/monetization/admin/roi?days=${days}`)
+            ]);
             const data = await res.json();
             if (data.success) {
                 setStats(data.stats);
             } else {
                 toast.error(data.message || "Failed to fetch marketing stats");
+            }
+            if (roiRes.ok) {
+                const roiData = await roiRes.json();
+                if (roiData.success) setMonetizationRoi(roiData);
             }
         } catch (error) {
             console.error("Marketing stats error:", error);
@@ -448,6 +456,106 @@ const AdminSponsorIntelligence = () => {
                         )}
                     </div>
                 </div>
+
+                {/* Monetization & Promoted Listings ROI Intelligence */}
+                {monetizationRoi?.summary && (
+                    <div className="bg-white dark:bg-gray-900 rounded-3xl p-8 shadow-xl border border-gray-100 dark:border-gray-800 space-y-6">
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                            <div>
+                                <h3 className="text-2xl font-black text-gray-900 dark:text-white flex items-center gap-2.5">
+                                    <FaTrophy className="text-amber-500" />
+                                    Promoted Listings &amp; Agent Tier Monetization ROI ({days}D)
+                                </h3>
+                                <p className="text-sm text-gray-500 dark:text-gray-400">
+                                    Live spotlight revenue, Agent SaaS MRR, campaign clicks &amp; conversion performance
+                                </p>
+                            </div>
+                            <span className="px-3.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-extrabold">
+                                Avg Promoted CTR: {monetizationRoi.summary.avgCtrPct}%
+                            </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                            <div className="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-900/50">
+                                <p className="text-xs font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-wider">Period Monetization Revenue</p>
+                                <p className="text-2xl font-black text-gray-900 dark:text-white mt-1">
+                                    ₹{Number(monetizationRoi.summary.totalRevenueInr || 0).toLocaleString('en-IN')}
+                                </p>
+                                <p className="text-xs text-gray-500 mt-1">{monetizationRoi.summary.totalOrders} paid orders</p>
+                            </div>
+                            <div className="p-4 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-100 dark:border-amber-900/50">
+                                <p className="text-xs font-black text-amber-600 dark:text-amber-400 uppercase tracking-wider">Est. Agent SaaS MRR</p>
+                                <p className="text-2xl font-black text-gray-900 dark:text-white mt-1">
+                                    ₹{Number(monetizationRoi.summary.estimatedMrrInr || 0).toLocaleString('en-IN')}
+                                </p>
+                                <p className="text-xs text-gray-500 mt-1">
+                                    {monetizationRoi.summary.proAgentsCount} Pro · {monetizationRoi.summary.eliteAgentsCount} Elite
+                                </p>
+                            </div>
+                            <div className="p-4 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-900/50">
+                                <p className="text-xs font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Active Boosted Listings</p>
+                                <p className="text-2xl font-black text-gray-900 dark:text-white mt-1">
+                                    {monetizationRoi.summary.activeBoostedListings}
+                                </p>
+                                <p className="text-xs text-gray-500 mt-1">Live sponsored inventory</p>
+                            </div>
+                            <div className="p-4 rounded-2xl bg-purple-50/70 dark:bg-purple-950/30 border border-purple-100 dark:border-purple-900/50">
+                                <p className="text-xs font-black text-purple-600 dark:text-purple-400 uppercase tracking-wider">Sponsored Clicks / Impr.</p>
+                                <p className="text-2xl font-black text-gray-900 dark:text-white mt-1">
+                                    {monetizationRoi.summary.totalClicks} / {monetizationRoi.summary.totalImpressions}
+                                </p>
+                                <p className="text-xs text-gray-500 mt-1">{monetizationRoi.summary.totalLeads} captured leads</p>
+                            </div>
+                        </div>
+
+                        {monetizationRoi.dailyTrend?.length > 0 && (
+                            <div className="h-64 w-full bg-gray-50/70 dark:bg-gray-950/40 rounded-2xl p-4 border border-gray-100 dark:border-gray-800">
+                                <ResponsiveContainer width="100%" height="100%">
+                                    <BarChart data={monetizationRoi.dailyTrend}>
+                                        <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.2} />
+                                        <XAxis dataKey="date" tick={{ fontSize: 11 }} />
+                                        <YAxis tick={{ fontSize: 11 }} />
+                                        <Tooltip formatter={(val) => [`₹${Number(val).toLocaleString('en-IN')}`, 'Revenue']} />
+                                        <Legend />
+                                        <Bar dataKey="listingBoostInr" name="Listing Boosts (₹)" fill="#6366f1" radius={[4, 4, 0, 0]} />
+                                        <Bar dataKey="agentSubInr" name="Agent Tiers (₹)" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                                    </BarChart>
+                                </ResponsiveContainer>
+                            </div>
+                        )}
+
+                        {monetizationRoi.topCampaigns?.length > 0 && (
+                            <div className="overflow-x-auto rounded-2xl border border-gray-100 dark:border-gray-800">
+                                <table className="w-full text-sm">
+                                    <thead className="bg-gray-50 dark:bg-gray-800/60 text-left text-xs font-black uppercase text-gray-500">
+                                        <tr>
+                                            <th className="px-4 py-3">Promoted Listing</th>
+                                            <th className="px-4 py-3">Tier</th>
+                                            <th className="px-4 py-3">Clicks</th>
+                                            <th className="px-4 py-3">Impressions</th>
+                                            <th className="px-4 py-3">Expires</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                                        {monetizationRoi.topCampaigns.map((item) => (
+                                            <tr key={item._id}>
+                                                <td className="px-4 py-3 font-bold text-gray-900 dark:text-white">{item.name}</td>
+                                                <td className="px-4 py-3 uppercase text-xs font-extrabold text-indigo-600 dark:text-indigo-400">
+                                                    {item.promotion?.badgeLabel || item.promotion?.tier}
+                                                </td>
+                                                <td className="px-4 py-3 font-semibold">{item.promotion?.clicks || 0}</td>
+                                                <td className="px-4 py-3">{item.promotion?.impressions || 0}</td>
+                                                <td className="px-4 py-3 text-xs text-gray-500">
+                                                    {item.promotion?.expiresAt ? new Date(item.promotion.expiresAt).toLocaleDateString('en-IN') : '—'}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </div>
+                )}
             </div>
 
             {/* Referrer Details Modal (Drill-down) */}

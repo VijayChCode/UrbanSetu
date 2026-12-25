@@ -154,8 +154,57 @@ const agentSchema = new mongoose.Schema({
     propertiesListed: {
         type: Number,
         default: 0
+    },
+
+    // Paid Agent Subscription Tier & Boost Credits
+    subscription: {
+        tier: {
+            type: String,
+            enum: ["free", "pro", "elite"],
+            default: "free",
+            index: true
+        },
+        status: {
+            type: String,
+            enum: ["active", "expired", "cancelled"],
+            default: "active"
+        },
+        badgeLabel: {
+            type: String,
+            default: "Verified Agent"
+        },
+        priorityWeight: {
+            type: Number,
+            default: 0,
+            index: true
+        },
+        boostCreditsRemaining: {
+            type: Number,
+            default: 0,
+            min: 0
+        },
+        startedAt: {
+            type: Date,
+            default: null
+        },
+        expiresAt: {
+            type: Date,
+            default: null,
+            index: true
+        },
+        autoRenew: {
+            type: Boolean,
+            default: false
+        },
+        lastOrderId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "PromotionOrder",
+            default: null
+        }
     }
 }, { timestamps: true });
+
+agentSchema.index({ 'subscription.priorityWeight': -1, rating: -1, createdAt: -1 });
 
 // Text indices for robust searching
 agentSchema.index({ name: 'text', city: 'text', areas: 'text', agencyName: 'text' });

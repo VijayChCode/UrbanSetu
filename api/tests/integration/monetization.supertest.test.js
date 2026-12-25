@@ -1,0 +1,201 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.hoisted(() => {
+  process.env.JWT_TOKEN = 'urbansetu-monetization-test-secret-2026';
+  process.env.NODE_ENV = 'test';
+  delete process.env.RAZORPAY_KEY_ID;
+  delete process.env.RAZORPAY_KEY_SECRET;
+});
+
+import express from 'express';
+import cookieParser from 'cookie-parser';
+import request from 'supertest';
+import jwt from 'jsonwebtoken';
+
+const {
+  mockUserFindById,
+  mockAgentFindOne,
+  mockAgentFindOneAndUpdate,
+  mockListingFindById,
+  mockListingUpdateOne,
+  mockOrderFindOne,
+  mockOrderSave,
+  mockPaymentFindOneAndUpdate,
+  mockNotificationCreate,
+  mockCoinGetBalance,
+} = vi.hoisted(() => ({
+  mockUserFindById: vi.fn(),
+  mockAgentFindOne: vi.fn(),
+  mockAgentFindOneAndUpdate: vi.fn(),
+  mockListingFindById: vi.fn(),
+  mockListingUpdateOne: vi.fn().mockResolvedValue({ modifiedCount: 1 }),
+  mockOrderFindOne: vi.fn(),
+  mockOrderSave: vi.fn().mockResolvedValue(true),
+  mockPaymentFindOneAndUpdate: vi.fn().mockResolvedValue({ _id: 'pay-synced-1', paymentId: 'PRO_TEST_1' }),
+  mockNotificationCreate: vi.fn().mockResolvedValue({ _id: 'notif-1' }),
+  mockCoinGetBalance: vi.fn().mockResolvedValue({ setuCoinsBalance: 500 }),
+}));
+
+vi.mock('../../models/user.model.js', () => ({
+  default: {
+    findById: mockUserFindById,
+    findOneAndUpdate: vi.fn().mockResolvedValue(null),
+    findByIdAndUpdate: vi.fn().mockResolvedValue(null),
+  },
+}));
+
+vi.mock('../../models/agent.model.js', () => ({
+  default: {
+    findOne: mockAgentFindOne,
+    findOneAndUpdate: mockAgentFindOneAndUpdate,
+    findById: vi.fn(),
+    find: vi.fn(),
+  },
+}));
+
+vi.mock('../../models/listing.model.js', () => ({
+  default: {
+    findById: mockListingFindById,
+    updateOne: mockListingUpdateOne,
+    find: vi.fn(),
+    countDocuments: vi.fn(),
+  },
+}));
+
+vi.mock('../../models/promotionOrder.model.js', () => {
+  function MockPromotionOrder(doc) {
+    Object.assign(this, { _id: 'ord-mongo-1', ...doc });
+    this.save = mockOrderSave.mockResolvedValue(this);
+  }
+  MockPromotionOrder.findOne = mockOrderFindOne;
+  MockPromotionOrder.find = vi.fn();
+  MockPromotionOrder.aggregate = vi.fn();
+  return { default: MockPromotionOrder };
+});
+
+vi.mock('../../models/payment.model.js', () => ({
+  default: {
+    findOneAndUpdate: mockPaymentFindOneAndUpdate,
+  },
+}));
+
+vi.mock('../../models/notification.model.js', () => ({
+  default: { create: mockNotificationCreate },
+}));
+
+vi.mock('../../services/coinService.js', () => ({
+  default: {
+    getBalance: mockCoinGetBalance,
+    debit: vi.fn().mockResolvedValue(true),
+  },
+}));
+
+import monetizationRouter from '../../routes/monetization.route.js';
+
+const buildTestApp = () => {
+  const app = express();
+  app.use(express.json());
+  app.use(cookieParser());
+  app.set('io', { emit: vi.fn() });
+  app.use('/api/monetization', monetizationRouter);
+  app.use((err, _req, res, _next) => {
+    res.status(err.statusCode || 500).json({ success: false, message: err.message });
+  });
+  return app;
+};
+
+describe('Monetization Express Router Integration (Supertest)', () => {
+  const userId = '507f1f77bcf86cd799439022';
+  const sessionId = 'monetization-sess-01';
+  let app;
+  let validToken;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    app = buildTestApp();
+    validToken = jwt.sign({ id: userId, sessionId }, process.env.JWT_TOKEN, { expiresIn: '1h' });
+    mockUserFindById.mockResolvedValue({
+      _id: userId,
+      role: 'user',
+      status: 'active',
+      activeSessions: [{ sessionId }],
+    });
+  });
+
+  it('serves GET /api/monetization/catalog publicly without auth', async () => {
+    const res = await request(app).get('/api/monetization/catalog');
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.promotionPlans).toHaveLength(3);
+    expect(res.body.agentTiers).toHaveLength(3);
+  });
+
+  it('rejects unverified listing boost attempts for non-admin owners', async () => {
+    mockAgentFindOne.mockResolvedValue(null);
+    mockListingFindById.mockResolvedValue({
+      _id: 'listing-unverified',
+      userRef: userId,
+      isVerified: false,
+    });
+
+    const res = await request(app)
+      .post('/api/monetization/checkout/create-order')
+      .set('Authorization', `Bearer ${validToken}`)
+      .send({
+        kind: 'listing_boost',
+        planId: 'featured_15',
+        listingId: 'listing-unverified',
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/verified/i);
+  });
+
+  it('activates a listing promotion immediately using an Agent Boost Credit', async () => {
+    mockAgentFindOne.mockResolvedValue({
+      _id: 'agent-1',
+      subscription: { tier: 'pro', boostCreditsRemaining: 2, expiresAt: new Date(Date.now() + 86400_000) },
+    });
+    mockAgentFindOneAndUpdate.mockResolvedValue({ _id: 'agent-1' });
+
+    const targetListing = {
+      _id: 'listing-verified-1',
+      name: 'Emerald Crown 3 BHK',
+      userRef: userId,
+      isVerified: true,
+      promotion: { isPromoted: false, impressions: 10, clicks: 2, leads: 0 },
+      save: vi.fn().mockResolvedValue(true),
+    };
+    mockListingFindById.mockResolvedValue(targetListing);
+
+    const res = await request(app)
+      .post('/api/monetization/checkout/create-order')
+      .set('Authorization', `Bearer ${validToken}`)
+      .send({
+        kind: 'listing_boost',
+        planId: 'featured_15',
+        listingId: 'listing-verified-1',
+        useBoostCredit: true,
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.instantActivated).toBe(true);
+    expect(targetListing.save).toHaveBeenCalled();
+    expect(targetListing.promotion.isPromoted).toBe(true);
+    expect(targetListing.promotion.badgeLabel).toBe('Featured');
+    expect(mockPaymentFindOneAndUpdate).toHaveBeenCalled();
+  });
+
+  it('records promoted click events via POST /api/monetization/track/:listingId', async () => {
+    const res = await request(app)
+      .post('/api/monetization/track/listing-verified-1')
+      .send({ eventType: 'click' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(mockListingUpdateOne).toHaveBeenCalledWith(
+      { _id: 'listing-verified-1', 'promotion.isPromoted': true },
+      { $inc: { 'promotion.clicks': 1 } }
+    );
+  });
+});

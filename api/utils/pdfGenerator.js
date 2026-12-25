@@ -62,15 +62,30 @@ export const generateReceiptPdf = (payment) => {
             const tenantName = payment.userId?.username || payment.userId?.firstName || payment.contractId?.tenantId?.username || 'Valued Customer';
             addRow('Paid By:', tenantName);
 
-            // Property
-            const propertyName = payment.listingId?.name || payment.appointmentId?.propertyName || payment.contractId?.listingId?.name || 'Property';
-            addRow('Property:', propertyName);
+            const getMetaVal = (key) => {
+                if (payment.metadata?.get) return payment.metadata.get(key);
+                return payment.metadata ? payment.metadata[key] : undefined;
+            };
+
+            // Property / Plan Target
+            const propertyName =
+                payment.listingId?.name ||
+                payment.appointmentId?.propertyName ||
+                payment.contractId?.listingId?.name ||
+                (payment.paymentType === 'agent_subscription' ? (getMetaVal('planName') || 'UrbanSetu Agent Plan') : 'Property');
+            addRow(payment.paymentType === 'agent_subscription' ? 'Subscription Plan:' : 'Property:', propertyName);
 
             // Purpose (Added)
             if (payment.paymentType === 'emi') {
                 addRow('Purpose:', 'Loan EMI Installment');
             } else if (payment.paymentType === 'monthly_rent' || (payment.rentMonth && payment.rentYear)) {
                 addRow('Purpose:', 'Monthly Rent');
+            } else if (payment.paymentType === 'listing_boost') {
+                addRow('Purpose:', 'Property Promotion Boost');
+                if (getMetaVal('planName')) addRow('Package:', `${getMetaVal('planName')} (${getMetaVal('durationDays') || ''} days)`);
+            } else if (payment.paymentType === 'agent_subscription') {
+                addRow('Purpose:', 'Agent Tier Subscription');
+                if (getMetaVal('durationDays')) addRow('Validity:', `${getMetaVal('durationDays')} days`);
             }
 
             // Rent/EMI Period

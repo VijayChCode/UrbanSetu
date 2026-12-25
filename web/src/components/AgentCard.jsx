@@ -1,17 +1,42 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { FaMapMarkerAlt, FaStar, FaBuilding, FaUserTie, FaCheckCircle, FaAward } from 'react-icons/fa';
+import { FaMapMarkerAlt, FaStar, FaBuilding, FaUserTie, FaCheckCircle, FaAward, FaCrown } from 'react-icons/fa';
 import { useSelector } from 'react-redux';
 
 const AgentCard = ({ agent }) => {
     const { currentUser } = useSelector(state => state.user);
     const profileUrl = currentUser ? `/user/agents/${agent._id}` : `/agents/${agent._id}`;
+    const subTier = agent?.subscription?.tier || 'free';
+    const isSubActive = subTier !== 'free' && (!agent?.subscription?.expiresAt || new Date(agent.subscription.expiresAt) > new Date());
 
     return (
-        <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-md overflow-hidden hover:shadow-xl transition-all duration-300 border border-gray-100 dark:border-gray-700/80 flex flex-col group hover:-translate-y-1">
+        <div className={`bg-white dark:bg-gray-800 rounded-2xl shadow-md overflow-hidden hover:shadow-xl transition-all duration-300 border flex flex-col group hover:-translate-y-1 ${
+            isSubActive && subTier === 'elite'
+                ? 'border-amber-400/80 dark:border-amber-500/60 ring-1 ring-amber-400/30'
+                : isSubActive && subTier === 'pro'
+                    ? 'border-indigo-400/70 dark:border-indigo-500/50'
+                    : 'border-gray-100 dark:border-gray-700/80'
+        }`}>
             {/* Header / Cover (Pattern) */}
-            <div className="h-24 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 relative overflow-hidden">
+            <div className={`h-24 relative overflow-hidden ${
+                isSubActive && subTier === 'elite'
+                    ? 'bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600'
+                    : isSubActive && subTier === 'pro'
+                        ? 'bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600'
+                        : 'bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600'
+            }`}>
                 <div className="absolute inset-0 opacity-20 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')]"></div>
+                <div className="absolute top-3 left-3">
+                    {isSubActive && (
+                        <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold shadow-sm backdrop-blur-sm ${
+                            subTier === 'elite'
+                                ? 'bg-amber-950/80 text-amber-200 border border-amber-300/40'
+                                : 'bg-indigo-950/80 text-indigo-100 border border-indigo-300/40'
+                        }`}>
+                            <FaCrown className="text-[10px] text-amber-300" /> {agent.subscription?.badgeLabel || (subTier === 'elite' ? 'Elite Partner' : 'Pro Agent')}
+                        </span>
+                    )}
+                </div>
                 <div className="absolute top-3 right-3 flex items-center gap-1.5">
                     {agent.isVerified && (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-white/90 dark:bg-gray-900/90 text-blue-600 dark:text-blue-400 rounded-full text-[11px] font-bold shadow-sm backdrop-blur-sm">

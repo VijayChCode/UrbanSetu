@@ -36,6 +36,7 @@ export default function Search() {
         parking: false,
         furnished: false,
         offer: false,
+        promoted: false,
         sort: "createdAt",
         order: "desc",
         minPrice: "",
@@ -153,6 +154,7 @@ export default function Search() {
             parking: urlParams.get("parking") === "true",
             furnished: urlParams.get("furnished") === "true",
             offer: urlParams.get("offer") === "true",
+            promoted: urlParams.get("promoted") === "true",
             sort: urlParams.get("sort") || "createdAt",
             order: urlParams.get("order") || "desc",
             minPrice: urlParams.get("minPrice") || "",
@@ -248,7 +250,7 @@ export default function Search() {
 
     const clearAllFilters = () => {
         const reset = {
-            searchTerm: "", type: "all", parking: false, furnished: false, offer: false,
+            searchTerm: "", type: "all", parking: false, furnished: false, offer: false, promoted: false,
             sort: "createdAt", order: "desc", minPrice: "", maxPrice: "",
             city: "", state: "", bedrooms: "", bathrooms: ""
         };
@@ -1265,7 +1267,8 @@ export default function Search() {
                             {[
                                 { name: 'parking', label: 'Parking Space' },
                                 { name: 'furnished', label: 'Furnished' },
-                                { name: 'offer', label: 'Special Offer' }
+                                { name: 'offer', label: 'Special Offer' },
+                                { name: 'promoted', label: 'Featured Only' }
                             ].map((amenity) => (
                                 <label key={amenity.name} className="flex items-center gap-3 cursor-pointer group p-2 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
                                     <div className={`w-6 h-6 rounded border-2 flex items-center justify-center transition-all duration-200 ${formData[amenity.name] ? 'bg-blue-600 border-blue-600' : 'border-gray-300 dark:border-gray-600 group-hover:border-blue-400'
@@ -1629,10 +1632,15 @@ export default function Search() {
 
                                 {/* Mobile Checkboxes */}
                                 <div className="flex flex-col gap-3 mb-4">
-                                    {['parking', 'furnished', 'offer'].map(item => (
-                                        <label key={item} className="flex items-center gap-2">
-                                            <input type="checkbox" name={item} checked={formData[item]} onChange={handleChanges} className="w-5 h-5 accent-blue-600" />
-                                            <span className="capitalize text-gray-700 dark:text-gray-300 font-medium">{item}</span>
+                                    {[
+                                        { name: 'parking', label: 'Parking' },
+                                        { name: 'furnished', label: 'Furnished' },
+                                        { name: 'offer', label: 'Offer' },
+                                        { name: 'promoted', label: 'Featured Only' }
+                                    ].map(item => (
+                                        <label key={item.name} className="flex items-center gap-2">
+                                            <input type="checkbox" name={item.name} checked={formData[item.name]} onChange={handleChanges} className="w-5 h-5 accent-blue-600" />
+                                            <span className="text-gray-700 dark:text-gray-300 font-medium">{item.label}</span>
                                         </label>
                                     ))}
                                 </div>

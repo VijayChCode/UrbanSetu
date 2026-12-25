@@ -470,6 +470,63 @@ const listingSchema = new mongoose.Schema({
         }
     },
 
+    // Promoted / Featured Monetization Metadata
+    promotion: {
+        isPromoted: {
+            type: Boolean,
+            default: false,
+            index: true
+        },
+        planId: {
+            type: String,
+            default: null
+        },
+        tier: {
+            type: String,
+            enum: ['none', 'spotlight', 'featured', 'premier'],
+            default: 'none'
+        },
+        badgeLabel: {
+            type: String,
+            default: null
+        },
+        boostWeight: {
+            type: Number,
+            default: 0,
+            index: true
+        },
+        startedAt: {
+            type: Date,
+            default: null
+        },
+        expiresAt: {
+            type: Date,
+            default: null,
+            index: true
+        },
+        impressions: {
+            type: Number,
+            default: 0
+        },
+        clicks: {
+            type: Number,
+            default: 0
+        },
+        leads: {
+            type: Number,
+            default: 0
+        },
+        utmCampaign: {
+            type: String,
+            default: null
+        },
+        activeOrderId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'PromotionOrder',
+            default: null
+        }
+    },
+
     // Vector Embedding for AI Search
     vectorEmbedding: {
         type: [Number], // 384 dimensions for sentence-transformers/all-MiniLM-L6-v2
@@ -481,6 +538,8 @@ const listingSchema = new mongoose.Schema({
     toJSON: { flattenMaps: true },
     toObject: { flattenMaps: true }
 });
+
+listingSchema.index({ 'promotion.isPromoted': -1, 'promotion.boostWeight': -1, createdAt: -1 });
 
 const Listing = mongoose.model('Listing', listingSchema);
 

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 import { Link, useNavigate } from "react-router-dom";
-import { FaEdit, FaTrash, FaEye, FaPlus, FaLock, FaShieldAlt } from "react-icons/fa";
+import { FaEdit, FaTrash, FaEye, FaPlus, FaLock, FaShieldAlt, FaRocket, FaChartLine } from "react-icons/fa";
 import ContactSupportWrapper from '../components/ContactSupportWrapper';
 import { maskAddress } from '../utils/addressMasking';
 import { toast } from 'react-toastify';
@@ -9,6 +9,7 @@ import { useDispatch } from "react-redux";
 import { signoutUserStart, signoutUserSuccess, signoutUserFailure } from "../redux/user/userSlice";
 import MyListingsSkeleton from '../components/skeletons/MyListingsSkeleton';
 import PropertyDeleteModal from '../components/PropertyDeleteModal';
+import PromotionCheckoutModal from '../components/monetization/PromotionCheckoutModal';
 import { authenticatedFetch } from '../utils/auth';
 
 import { usePageTitle } from '../hooks/usePageTitle';
@@ -26,6 +27,7 @@ export default function MyListings() {
   const dispatch = useDispatch();
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [selectedListingForDelete, setSelectedListingForDelete] = useState(null);
+  const [promoteListingTarget, setPromoteListingTarget] = useState(null);
   const [visibleCount, setVisibleCount] = useState(12);
   const [filters, setFilters] = useState({
     searchTerm: '',
@@ -418,10 +420,28 @@ export default function MyListings() {
                           </div>
                         </div>
                       ) : (
-                        <div className="mb-3">
+                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                           <span className="px-2 py-1 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 rounded text-xs font-semibold flex items-center gap-1 w-fit transition-colors">
                             <FaShieldAlt /> Verified
                           </span>
+                          {listing.promotion?.isPromoted && (!listing.promotion?.expiresAt || new Date(listing.promotion.expiresAt) > new Date()) ? (
+                            <button
+                              type="button"
+                              onClick={() => setPromoteListingTarget(listing)}
+                              className="px-2.5 py-1 bg-gradient-to-r from-amber-500 to-orange-500 text-white rounded text-xs font-bold flex items-center gap-1 shadow-sm hover:opacity-95"
+                              title={`Expires ${new Date(listing.promotion.expiresAt).toLocaleDateString('en-IN')}`}
+                            >
+                              <FaRocket className="text-[10px]" /> {listing.promotion.badgeLabel || 'Promoted'} · {listing.promotion.clicks || 0} clicks
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setPromoteListingTarget(listing)}
+                              className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-xs font-bold flex items-center gap-1 shadow-sm transition-colors"
+                            >
+                              <FaRocket className="text-[10px]" /> Boost Listing
+                            </button>
+                          )}
                         </div>
                       )}
 
@@ -511,6 +531,17 @@ export default function MyListings() {
         listing={selectedListingForDelete}
         onSuccess={(deletedId) => {
           setListings((prev) => prev.filter((item) => item._id !== deletedId));
+        }}
+      />
+      <PromotionCheckoutModal
+        isOpen={Boolean(promoteListingTarget)}
+        onClose={() => setPromoteListingTarget(null)}
+        kind="listing_boost"
+        listing={promoteListingTarget}
+        onSuccess={(data) => {
+          if (data?.listing) {
+            setListings((prev) => prev.map((item) => (item._id === data.listing._id ? { ...item, promotion: data.listing.promotion } : item)));
+          }
         }}
       />
       <ContactSupportWrapper />

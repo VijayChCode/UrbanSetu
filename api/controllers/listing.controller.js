@@ -168,7 +168,7 @@ export const getUserListings = async (req, res, next) => {
       // Also match string representation for any legacy data
       const userId = req.user._id;
       const userIdStr = req.user._id.toString();
-      
+
       listings = await Listing.find({
         $or: [
           { userRef: userId },                   // ObjectId match
@@ -949,6 +949,7 @@ export const getListings = async (req, res, next) => {
     const searchTerm = req.query.searchTerm || ''
     const sort = req.query.sort || 'createdAt'
     const order = req.query.order || 'desc'
+    const promotedOnly = req.query.promoted === 'true'
 
     // Advanced filters
     const minPrice = req.query.minPrice ? Number(req.query.minPrice) : 0;
@@ -987,6 +988,10 @@ export const getListings = async (req, res, next) => {
     if (state) query.state = { $regex: escapeRegex(state), $options: 'i' };
     if (bedrooms) query.bedrooms = bedrooms;
     if (bathrooms) query.bathrooms = bathrooms;
+    if (promotedOnly) {
+      query['promotion.isPromoted'] = true;
+      query['promotion.expiresAt'] = { $gt: new Date() };
+    }
 
     // Owner Search Filter
     const ownerSearch = req.query.ownerSearch;
@@ -1088,8 +1093,13 @@ export const getListings = async (req, res, next) => {
     }
     // Admins bypass all visibility and availability filters
 
+    const sortConfig = sortField === 'createdAt'
+      ? { 'promotion.isPromoted': -1, 'promotion.boostWeight': -1, [sortField]: sortOrder }
+      : { [sortField]: sortOrder };
+
     const listings = await Listing.find(query)
       .sort({ [sortField]: sortOrder })
+      .sort(sortConfig)
       .limit(limit)
       .skip(startIndex)
 
@@ -1856,4 +1866,4 @@ export const getOwnershipAuditLogs = async (req, res, next) => {
     console.error('Error fetching ownership audit logs:', error);
     next(errorHandler(500, 'Failed to fetch ownership audit logs'));
   }
-};
+};

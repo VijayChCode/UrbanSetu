@@ -2979,7 +2979,7 @@ router.get('/export-csv', verifyToken, async (req, res) => {
       p.amount,
       p.status,
       p.gateway,
-      p.appointmentId?.propertyName || '',
+      p.appointmentId?.propertyName || p.listingId?.name || p.metadata?.get?.('planName') || p.metadata?.planName || '',
       formatDMY(p.appointmentId?.date),
       formatDMY(p.createdAt),
       formatTime(p.createdAt),
@@ -3014,12 +3014,16 @@ router.get("/:paymentId", verifyToken, async (req, res) => {
 
     // Check authorization
     const appointment = payment.appointmentId;
-    const isBuyer = appointment.buyerId._id.toString() === userId;
-    const isSeller = appointment.sellerId._id.toString() === userId;
+    const isOwner = payment.userId && (
+      payment.userId._id?.toString() === userId ||
+      payment.userId.toString() === userId
+    );
+    const isBuyer = appointment?.buyerId && appointment.buyerId._id?.toString() === userId;
+    const isSeller = appointment?.sellerId && appointment.sellerId._id?.toString() === userId;
     const user = await User.findById(userId);
-    const isAdmin = user.role === 'admin' || user.role === 'rootadmin';
+    const isAdmin = user && (user.role === 'admin' || user.role === 'rootadmin');
 
-    if (!isBuyer && !isSeller && !isAdmin) {
+    if (!isOwner && !isBuyer && !isSeller && !isAdmin) {
       return res.status(403).json({ message: "Unauthorized" });
     }
 
@@ -3777,7 +3781,7 @@ router.get('/admin/export', verifyToken, async (req, res) => {
       p.gateway,
       p.userId?.username || '',
       p.userId?.email || '',
-      p.appointmentId?.propertyName || '',
+      p.appointmentId?.propertyName || p.listingId?.name || p.metadata?.get?.('planName') || p.metadata?.planName || '',
       formatDMY(p.appointmentId?.date),
       formatDMY(p.createdAt),
       formatTime(p.createdAt),

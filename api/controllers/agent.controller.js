@@ -33,10 +33,10 @@ export const getAgents = async (req, res, next) => {
         const limitNum = parseInt(limit);
         const start = (parseInt(page) - 1) * limitNum;
 
-        // Sorting
-        let sortOptions = { createdAt: -1 }; // Default new
-        if (sort === 'rating') sortOptions = { rating: -1 };
-        if (sort === 'experience') sortOptions = { experience: -1 };
+        // Sorting (paid subscription tiers always take priority)
+        let sortOptions = { 'subscription.priorityWeight': -1, createdAt: -1 };
+        if (sort === 'rating') sortOptions = { 'subscription.priorityWeight': -1, rating: -1 };
+        if (sort === 'experience') sortOptions = { 'subscription.priorityWeight': -1, experience: -1 };
 
         const agents = await Agent.find(query)
             .sort(sortOptions)

@@ -156,6 +156,9 @@ const PaymentHistory = ({ userId }) => {
           <option value="security_deposit">Security Deposit</option>
           <option value="booking_fee">Booking Fee</option>
           <option value="split_payment">Split Payment</option>
+          <option value="emi">Loan EMI</option>
+          <option value="listing_boost">Listing Boost</option>
+          <option value="agent_subscription">Agent Subscription</option>
         </select>
       </div>
 
@@ -179,7 +182,7 @@ const PaymentHistory = ({ userId }) => {
                   {getStatusIcon(payment.status)}
                   <div>
                     <h3 className="font-semibold text-gray-800 dark:text-white">
-                      {payment.appointmentId?.propertyName || 'Property Payment'}
+                      {payment.appointmentId?.propertyName || payment.listingId?.name || payment.metadata?.planName || 'Property Payment'}
                     </h3>
                     <p className="text-sm text-gray-600 dark:text-gray-400">
                       {formatPaymentType(payment.paymentType)}
