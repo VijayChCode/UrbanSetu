@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { useSelector } from 'react-redux';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { FaFileContract, FaDownload, FaEye, FaCalendarAlt, FaMoneyBillWave, FaLock, FaCheckCircle, FaTimesCircle, FaHome, FaUser, FaChevronRight, FaSignInAlt, FaSignOutAlt, FaGavel, FaStar, FaCreditCard, FaPlayCircle, FaCheck, FaTimes, FaPen, FaEraser, FaUndo, FaClock, FaWallet, FaExternalLinkAlt, FaTools, FaChevronDown, FaChevronUp, FaAward, FaRegGem, FaShieldAlt, FaDove, FaHandshake, FaFire } from 'react-icons/fa';
+import { FaFileContract, FaDownload, FaEye, FaCalendarAlt, FaMoneyBillWave, FaLock, FaCheckCircle, FaTimesCircle, FaHome, FaUser, FaChevronRight, FaSignInAlt, FaSignOutAlt, FaGavel, FaStar, FaCreditCard, FaPlayCircle, FaCheck, FaTimes, FaPen, FaEraser, FaUndo, FaClock, FaWallet, FaExternalLinkAlt, FaTools, FaChevronDown, FaChevronUp, FaAward, FaRegGem, FaShieldAlt, FaDove, FaHandshake, FaFire, FaSyncAlt } from 'react-icons/fa';
 import UrbanSetuSpinner from '../components/UrbanSetuSpinner';
 import { motion, AnimatePresence } from 'framer-motion';
 import { usePageTitle } from '../hooks/usePageTitle';
 import ContractPreview from '../components/rental/ContractPreview';
 import DigitalSignature from '../components/rental/DigitalSignature';
+import LeaseRenewalModal from '../components/rental/LeaseRenewalModal';
 import UserRentalContractsSkeleton from '../components/skeletons/UserRentalContractsSkeleton';
 import MilestoneProgress from "../components/SetuCoins/MilestoneProgress";
 import axios from 'axios';
@@ -34,6 +35,8 @@ const getStatusClasses = (status) => {
       return 'bg-gray-100 text-gray-700 border-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:border-gray-600';
     case 'expired':
       return 'bg-red-100 text-red-700 border-red-200 dark:bg-red-900/30 dark:text-red-300 dark:border-red-800';
+    case 'renewed':
+      return 'bg-indigo-100 text-indigo-700 border-indigo-200 dark:bg-indigo-900/30 dark:text-indigo-300 dark:border-indigo-800';
     case 'terminated':
       return 'bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-900/30 dark:text-orange-300 dark:border-orange-800';
     case 'rejected':
@@ -48,14 +51,19 @@ export default function RentalContracts() {
 
   const { currentUser } = useSelector((state) => state.user);
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [contracts, setContracts] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState('all'); // 'all', 'active', 'pending_signature', 'expired', 'terminated', 'rejected'
+  const [filter, setFilter] = useState('all'); // 'all', 'active', 'pending_signature', 'expired', 'renewed', 'terminated', 'rejected'
   const [selectedContract, setSelectedContract] = useState(null);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [showReviewModal, setShowReviewModal] = useState(false);
   const [showSignatureModal, setShowSignatureModal] = useState(false);
+  const [showRenewalModal, setShowRenewalModal] = useState(false);
+  const [renewalContract, setRenewalContract] = useState(null);
+  const [highlightedContractId, setHighlightedContractId] = useState(null);
+  const [handledDeepLinkKey, setHandledDeepLinkKey] = useState('');
   const [signingContract, setSigningContract] = useState(null);
   const [actionLoading, setActionLoading] = useState('');
   const [loans, setLoans] = useState([]);
@@ -77,6 +85,78 @@ export default function RentalContracts() {
       fetchGamification();
     }
   }, [currentUser]);
+
+  // Handle deep-link query params: ?contractId=...&action=renew|view|sign
+  useEffect(() => {
+    if (loading) return;
+    const params = new URLSearchParams(location.search);
+    const contractIdParam = params.get('contractId');
+    const actionParam = params.get('action');
+    if (!contractIdParam) return;
+
+    const deepLinkKey = `${contractIdParam}|${actionParam || 'view'}`;
+    if (handledDeepLinkKey === deepLinkKey) return;
+
+    const openTargetContract = (target) => {
+      if (!target) return;
+      setHandledDeepLinkKey(deepLinkKey);
+      setFilter('all');
+      setHighlightedContractId(target.contractId || target._id);
+
+      setTimeout(() => {
+        const el = document.getElementById(`contract-card-${target.contractId || target._id}`);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 150);
+
+      setTimeout(() => {
+        setHighlightedContractId((prev) =>
+          prev === (target.contractId || target._id) ? null : prev
+        );
+      }, 4500);
+
+      if (actionParam === 'renew') {
+        setRenewalContract(target);
+        setShowRenewalModal(true);
+      } else if (actionParam === 'sign' && target.status === 'pending_signature') {
+        setSigningContract(target);
+        setShowReviewModal(true);
+      } else {
+        setSelectedContract(target);
+        setShowPreviewModal(true);
+      }
+    };
+
+    const existing = contracts.find(
+      (c) =>
+        c.contractId === contractIdParam ||
+        c._id === contractIdParam ||
+        String(c._id) === contractIdParam
+    );
+
+    if (existing) {
+      openTargetContract(existing);
+    } else {
+      // Fallback: fetch contract directly by ID/code
+      authenticatedFetch(`${API_BASE_URL}/api/rental/contracts/${encodeURIComponent(contractIdParam)}`)
+        .then(async (res) => {
+          const data = await res.json();
+          if (res.ok && data.contract) {
+            openTargetContract(data.contract);
+          } else {
+            setHandledDeepLinkKey(deepLinkKey);
+            toast.error(data.message || 'Contract not found.');
+            navigate('/user/rental-contracts', { replace: true });
+          }
+        })
+        .catch(() => {
+          setHandledDeepLinkKey(deepLinkKey);
+          toast.error('Failed to load the requested contract.');
+          navigate('/user/rental-contracts', { replace: true });
+        });
+    }
+  }, [loading, location.search, contracts, handledDeepLinkKey, navigate]);
 
   // Listen for payment status updates
   useEffect(() => {
@@ -215,6 +295,26 @@ export default function RentalContracts() {
     setShowPreviewModal(true);
   };
 
+  const handleOpenRenewal = (contract) => {
+    setRenewalContract(contract);
+    setShowRenewalModal(true);
+  };
+
+  const clearDeepLinkParams = () => {
+    if (location.search) {
+      setHandledDeepLinkKey('');
+      navigate('/user/rental-contracts', { replace: true });
+    }
+  };
+
+  const handleOpenContractById = async (targetContractId) => {
+    setShowRenewalModal(false);
+    setRenewalContract(null);
+    await fetchContracts(false);
+    navigate(`/user/rental-contracts?contractId=${encodeURIComponent(targetContractId)}`, { replace: true });
+    setHandledDeepLinkKey('');
+  };
+
   const getStatusColor = (status) => {
     return getStatusClasses(status);
   };
@@ -271,10 +371,14 @@ export default function RentalContracts() {
     setShowReviewModal(true);
   };
 
-  // Handle signature click (for seller/landlord review)
+  // Handle signature click (for landlord or renewal tenant review)
   const handleSignatureClick = (contract) => {
-    // Check if already signed
-    if (contract.landlordSignature?.signed) {
+    const role = getUserRole(contract);
+    if (role === 'landlord' && contract.landlordSignature?.signed) {
+      toast.info("You have already signed this contract.");
+      return;
+    }
+    if (role === 'tenant' && contract.tenantSignature?.signed) {
       toast.info("You have already signed this contract.");
       return;
     }
@@ -282,7 +386,7 @@ export default function RentalContracts() {
     setShowSignatureModal(true);
   };
 
-  // Handle signature confirm (for seller/landlord)
+  // Handle signature confirm (for landlord or renewal tenant)
   const handleSignatureConfirm = async (signatureData) => {
     if (!signingContract) {
       toast.error("Contract not found.");
@@ -316,11 +420,21 @@ export default function RentalContracts() {
       setShowSignatureModal(false);
       setShowReviewModal(false);
       setSigningContract(null);
+      clearDeepLinkParams();
 
       if (data.isFullySigned) {
-        toast.success("Contract fully signed by both parties! Tenant can now proceed with payment.");
+        toast.success(
+          signingContract.renewedFromContractId
+            ? "Renewal contract fully signed and activated! The new rent wallet schedule is ready."
+            : "Contract fully signed by both parties! Tenant can now proceed with payment."
+        );
       } else {
-        toast.success("Your signature added. Waiting for tenant to sign.");
+        const role = getUserRole(signingContract);
+        toast.success(
+          role === 'tenant'
+            ? "Your signature added. Waiting for landlord to sign."
+            : "Your signature added. Waiting for tenant to sign."
+        );
       }
     } catch (error) {
       console.error("Error signing contract:", error);
@@ -448,7 +562,7 @@ export default function RentalContracts() {
           {/* Filters */}
           <div className="flex flex-col md:flex-row items-center justify-between gap-6">
             <div className="flex gap-2 flex-wrap">
-              {['all', 'active', 'pending_signature', 'expired', 'terminated', 'rejected'].map((status) => (
+              {['all', 'active', 'pending_signature', 'expired', 'renewed', 'terminated', 'rejected'].map((status) => (
                 <button
                   key={status}
                   onClick={() => setFilter(status)}
@@ -514,8 +628,19 @@ export default function RentalContracts() {
               const isLandlord = userRole === 'landlord';
               const now = new Date();
               const contractStartDate = contract.startDate ? new Date(contract.startDate) : null;
+              const contractEndDate = contract.endDate ? new Date(contract.endDate) : null;
               const hasContractStarted = contractStartDate ? now >= contractStartDate : false;
+              const daysUntilExpiry = contractEndDate ? Math.ceil((contractEndDate - now) / (1000 * 60 * 60 * 24)) : null;
+              const renewalWindow = Math.max(contract.renewalNoticeDays || 30, 90);
+              const isRenewalPending = contract.renewalRequest?.status === 'pending';
+              const isRenewalRequester = isRenewalPending && String(contract.renewalRequest?.requestedBy?._id || contract.renewalRequest?.requestedBy || '') === String(currentUser?._id || '');
+              const hasRenewedTarget = !!contract.renewedToContractId;
+              const canInitiateRenewal = !hasRenewedTarget && !isRenewalPending && (
+                contract.status === 'expired' ||
+                (contract.status === 'active' && daysUntilExpiry !== null && daysUntilExpiry <= renewalWindow)
+              );
               const contractIdentifier = contract.contractId || contract._id;
+              const isHighlighted = highlightedContractId === contractIdentifier;
               const payMonthlyRentUrl = buildPayMonthlyRentUrl(contractIdentifier);
               const showMoveInChecklist = contract.status === 'active' && !hasContractStarted;
               const listingId = contract.listingId?._id || contract.listingId;
@@ -524,7 +649,8 @@ export default function RentalContracts() {
               return (
                 <div
                   key={contract._id}
-                  className={`bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6 border-2 ${getStatusColor(displayStatus)}`}
+                  id={`contract-card-${contractIdentifier}`}
+                  className={`bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6 border-2 transition-all duration-300 ${getStatusColor(displayStatus)} ${isHighlighted ? 'ring-4 ring-blue-400/70 scale-[1.01]' : ''}`}
                 >
                   <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
                     <div className="flex-1">
@@ -556,7 +682,34 @@ export default function RentalContracts() {
                               <FaLock className="text-green-500" size={8} /> Deposit In Escrow
                             </div>
                           )}
-                          <div className="flex gap-2 mt-2">
+                          <div className="flex flex-wrap gap-2 mt-2">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold border uppercase tracking-wider ${getStatusColor(displayStatus)}`}>
+                              {getStatusLabel(displayStatus)}
+                            </span>
+                            {contract.renewedFromContractId && (
+                              <button
+                                onClick={() => handleOpenContractById(contract.renewedFromContractId.contractId || contract.renewedFromContractId)}
+                                className="bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300 px-2 py-0.5 rounded text-[10px] font-bold border border-indigo-200 dark:border-indigo-800 flex items-center gap-1 hover:underline"
+                              >
+                                <FaSyncAlt size={9} /> RENEWAL CONTRACT
+                              </button>
+                            )}
+                            {hasRenewedTarget && (
+                              <button
+                                onClick={() => handleOpenContractById(contract.renewedToContractId.contractId || contract.renewedToContractId)}
+                                className="bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 px-2 py-0.5 rounded text-[10px] font-bold border border-emerald-200 dark:border-emerald-800 flex items-center gap-1 hover:underline"
+                              >
+                                <FaCheckCircle size={9} /> RENEWED
+                              </button>
+                            )}
+                            {isRenewalPending && (
+                              <button
+                                onClick={() => handleOpenRenewal(contract)}
+                                className="bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300 px-2 py-0.5 rounded text-[10px] font-bold border border-amber-200 dark:border-amber-800 flex items-center gap-1 animate-pulse"
+                              >
+                                <FaClock size={9} /> {isRenewalRequester ? 'RENEWAL REQUEST SENT' : 'RENEWAL ACTION NEEDED'}
+                              </button>
+                            )}
                             {contract.moveInStatus === 'completed' && (
                               <span className="bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300 px-2 py-0.5 rounded text-[10px] font-bold border border-green-200 dark:border-green-800 flex items-center gap-1">
                                 <FaSignInAlt /> CHECKED-IN
@@ -763,6 +916,16 @@ export default function RentalContracts() {
                       {(() => {
                         // Buyer/Tenant actions
                         if (isTenant && (contract.status === 'pending_signature' || contract.status === 'draft')) {
+                          if (contract.renewedFromContractId && contract.status === 'pending_signature') {
+                            return (
+                              <button
+                                onClick={() => handleReview(contract)}
+                                className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 flex items-center justify-center gap-2 font-semibold transition-all hover:shadow-md"
+                              >
+                                <FaPen /> {contract.tenantSignature?.signed ? 'View Renewal Status' : 'Review & Sign Renewal'}
+                              </button>
+                            );
+                          }
                           return (
                             <button
                               onClick={() => {
@@ -872,6 +1035,34 @@ export default function RentalContracts() {
                       >
                         <FaEye /> View Details
                       </button>
+
+                      {/* Lease Renewal Action */}
+                      {isRenewalPending ? (
+                        <button
+                          onClick={() => handleOpenRenewal(contract)}
+                          className={`px-4 py-2 text-white rounded-lg flex items-center justify-center gap-2 font-semibold transition-all hover:shadow-md ${
+                            isRenewalRequester
+                              ? 'bg-amber-600 hover:bg-amber-700'
+                              : 'bg-indigo-600 hover:bg-indigo-700 animate-pulse'
+                          }`}
+                        >
+                          <FaSyncAlt /> {isRenewalRequester ? 'Renewal Pending' : 'Review Renewal'}
+                        </button>
+                      ) : hasRenewedTarget ? (
+                        <button
+                          onClick={() => handleOpenContractById(contract.renewedToContractId.contractId || contract.renewedToContractId)}
+                          className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 flex items-center justify-center gap-2 font-semibold transition-all hover:shadow-md"
+                        >
+                          <FaFileContract /> View Renewal
+                        </button>
+                      ) : canInitiateRenewal ? (
+                        <button
+                          onClick={() => handleOpenRenewal(contract)}
+                          className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 flex items-center justify-center gap-2 font-semibold transition-all hover:shadow-md"
+                        >
+                          <FaSyncAlt /> Renew Lease
+                        </button>
+                      ) : null}
 
                       {displayStatus === 'active' && (
                         <button
@@ -1015,6 +1206,7 @@ export default function RentalContracts() {
                     onClick={() => {
                       setShowPreviewModal(false);
                       setSelectedContract(null);
+                      clearDeepLinkParams();
                     }}
                     className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-2xl"
                   >
@@ -1065,33 +1257,39 @@ export default function RentalContracts() {
                   }}
                 />
 
-                {/* Signature Section for Landlord */}
+                {/* Signature Section for Landlord (and Tenant on renewal contracts) */}
                 {(() => {
                   const userRole = getUserRole(signingContract);
                   const isLandlord = userRole === 'landlord';
+                  const isRenewalTenant = userRole === 'tenant' && !!signingContract.renewedFromContractId;
                   const landlordSigned = signingContract.landlordSignature?.signed;
+                  const tenantSigned = signingContract.tenantSignature?.signed;
 
-                  if (isLandlord && signingContract.status === 'pending_signature') {
+                  if ((isLandlord || isRenewalTenant) && signingContract.status === 'pending_signature') {
+                    const userAlreadySigned = isLandlord ? landlordSigned : tenantSigned;
+                    const userSignedAt = isLandlord ? signingContract.landlordSignature?.signedAt : signingContract.tenantSignature?.signedAt;
+                    const waitingForTenantFirst = isLandlord && !tenantSigned;
+
                     return (
                       <div className="mt-6 p-6 bg-gray-50 dark:bg-gray-700 rounded-lg border-2 border-gray-200 dark:border-gray-600">
                         <h3 className="text-xl font-semibold text-gray-800 dark:text-white mb-4 flex items-center gap-2">
-                          <FaPen className="text-blue-600 dark:text-blue-400" /> Your Signature Required
+                          <FaPen className="text-blue-600 dark:text-blue-400" /> {isRenewalTenant ? 'Tenant Signature Required' : 'Your Signature Required'}
                         </h3>
 
-                        {landlordSigned ? (
+                        {userAlreadySigned ? (
                           <div className="bg-green-50 border border-green-200 dark:bg-green-900/10 dark:border-green-800 rounded-lg p-4 mb-4">
                             <div className="flex items-center gap-2 text-green-700 dark:text-green-300">
                               <FaCheckCircle /> You have already signed this contract.
                             </div>
-                            {signingContract.landlordSignature?.signedAt && (
+                            {userSignedAt && (
                               <p className="text-sm text-green-600 dark:text-green-400 mt-2">
-                                Signed on: {new Date(signingContract.landlordSignature.signedAt).toLocaleString('en-GB')}
+                                Signed on: {new Date(userSignedAt).toLocaleString('en-GB')}
                               </p>
                             )}
                           </div>
                         ) : (
                           <div>
-                            {!signingContract.tenantSignature?.signed ? (
+                            {waitingForTenantFirst ? (
                               <div className="bg-yellow-50 border border-yellow-200 dark:bg-yellow-900/10 dark:border-yellow-800 rounded-lg p-4 mb-4">
                                 <p className="text-yellow-700 dark:text-yellow-300 flex items-center gap-2">
                                   <FaClock /> Waiting for tenant to sign the contract first.
@@ -1107,8 +1305,8 @@ export default function RentalContracts() {
                             )}
                             <button
                               onClick={() => handleSignatureClick(signingContract)}
-                              disabled={!signingContract.tenantSignature?.signed}
-                              className={`px-6 py-3 rounded-lg flex items-center gap-2 font-semibold transition-all ${signingContract.tenantSignature?.signed
+                              disabled={waitingForTenantFirst}
+                              className={`px-6 py-3 rounded-lg flex items-center gap-2 font-semibold transition-all ${!waitingForTenantFirst
                                 ? 'bg-blue-600 text-white hover:bg-blue-700 shadow-md hover:shadow-lg'
                                 : 'bg-gray-200 text-gray-500 cursor-not-allowed dark:bg-gray-700 dark:text-gray-400'
                                 }`}
@@ -1123,8 +1321,8 @@ export default function RentalContracts() {
                           <div className="grid grid-cols-2 gap-4 text-sm">
                             <div>
                               <span className="text-gray-600 dark:text-gray-400">Tenant Signature:</span>
-                              <span className={`ml-2 flex items-center gap-1 ${signingContract.tenantSignature?.signed ? 'text-green-600 dark:text-green-400' : 'text-yellow-600 dark:text-yellow-400'}`}>
-                                {signingContract.tenantSignature?.signed ? (
+                              <span className={`ml-2 flex items-center gap-1 ${tenantSigned ? 'text-green-600 dark:text-green-400' : 'text-yellow-600 dark:text-yellow-400'}`}>
+                                {tenantSigned ? (
                                   <><FaCheckCircle /> Signed</>
                                 ) : (
                                   <><FaTimesCircle /> Pending</>
@@ -1132,7 +1330,7 @@ export default function RentalContracts() {
                               </span>
                             </div>
                             <div>
-                              <span className="text-gray-600 dark:text-gray-400">Your Signature:</span>
+                              <span className="text-gray-600 dark:text-gray-400">Landlord Signature:</span>
                               <span className={`ml-2 flex items-center gap-1 ${landlordSigned ? 'text-green-600 dark:text-green-400' : 'text-yellow-600 dark:text-yellow-400'}`}>
                                 {landlordSigned ? (
                                   <><FaCheckCircle /> Signed</>
@@ -1169,8 +1367,8 @@ export default function RentalContracts() {
                     setShowSignatureModal(false);
                     setSigningContract(null);
                   }}
-                  title="Sign as Landlord"
-                  userName={currentUser?.username || 'Landlord'}
+                  title={getUserRole(signingContract) === 'tenant' ? "Sign as Tenant" : "Sign as Landlord"}
+                  userName={currentUser?.username || (getUserRole(signingContract) === 'tenant' ? 'Tenant' : 'Landlord')}
                   disabled={actionLoading === 'signing'}
                 />
               </div>
@@ -1178,6 +1376,34 @@ export default function RentalContracts() {
           </div>
         )
       }
+
+      {/* Lease Renewal Modal */}
+      {showRenewalModal && renewalContract && (
+        <LeaseRenewalModal
+          contract={renewalContract}
+          currentUser={currentUser}
+          onClose={() => {
+            setShowRenewalModal(false);
+            setRenewalContract(null);
+            clearDeepLinkParams();
+          }}
+          onSuccess={async (updatedContract, newContract) => {
+            await fetchContracts(false);
+            if (updatedContract) {
+              setRenewalContract(updatedContract);
+            }
+            if (newContract) {
+              setShowRenewalModal(false);
+              setRenewalContract(null);
+              setSigningContract(newContract);
+              setShowReviewModal(true);
+              navigate(`/user/rental-contracts?contractId=${encodeURIComponent(newContract.contractId)}`, { replace: true });
+              setHandledDeepLinkKey(`${newContract.contractId}|view`);
+            }
+          }}
+          onOpenContract={handleOpenContractById}
+        />
+      )}
 
       {/* Rejection Modal */}
       {

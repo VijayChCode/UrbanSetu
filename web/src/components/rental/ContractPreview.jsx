@@ -57,12 +57,29 @@ export default function ContractPreview({ contract, listing, tenant, landlord, o
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
             Status: <span className={`font-semibold ${contract.status === 'active' ? 'text-green-600 dark:text-green-400' :
               contract.status === 'pending_signature' ? 'text-yellow-600 dark:text-yellow-400' :
-                contract.status === 'draft' ? 'text-gray-600 dark:text-gray-400' :
-                  'text-red-600 dark:text-red-400'
+                contract.status === 'renewed' ? 'text-indigo-600 dark:text-indigo-400' :
+                  contract.status === 'draft' ? 'text-gray-600 dark:text-gray-400' :
+                    'text-red-600 dark:text-red-400'
               }`}>
               {contract.status?.replace('_', ' ').toUpperCase()}
             </span>
           </p>
+          {contract.renewedFromContractId && (
+            <p className="text-xs text-indigo-700 dark:text-indigo-300 mt-1">
+              Renewed from contract:{' '}
+              <span className="font-mono font-semibold">
+                {contract.renewedFromContractId.contractId || contract.renewedFromContractId}
+              </span>
+            </p>
+          )}
+          {contract.renewedToContractId && (
+            <p className="text-xs text-emerald-700 dark:text-emerald-300 mt-1">
+              Renewed to contract:{' '}
+              <span className="font-mono font-semibold">
+                {contract.renewedToContractId.contractId || contract.renewedToContractId}
+              </span>
+            </p>
+          )}
         </div>
 
         {/* Property Details */}

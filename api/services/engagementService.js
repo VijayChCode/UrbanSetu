@@ -279,14 +279,37 @@ export const checkAndSendLeaseRenewalReminders = async () => {
             }).populate('landlordId tenantId listingId');
 
             for (const contract of expiringContracts) {
+                const propertyName = contract.listingId?.name || 'Property';
+                const tenantName = contract.tenantId?.username || 'Tenant';
+                const landlordName = contract.landlordId?.username || 'Landlord';
+
                 if (contract.landlordId && contract.landlordId.email) {
                     await sendLeaseRenewalReminderEmail(
                         contract.landlordId.email,
                         contract.landlordId.username,
                         {
                             id: contract.contractId,
-                            propertyName: contract.listingId.name,
-                            tenantName: contract.tenantId.username,
+                            propertyName,
+                            tenantName,
+                            landlordName,
+                            recipientRole: 'landlord',
+                            expiryDate: contract.endDate
+                        },
+                        days
+                    );
+                    emailsSent++;
+                }
+
+                if (contract.tenantId && contract.tenantId.email) {
+                    await sendLeaseRenewalReminderEmail(
+                        contract.tenantId.email,
+                        contract.tenantId.username,
+                        {
+                            id: contract.contractId,
+                            propertyName,
+                            tenantName,
+                            landlordName,
+                            recipientRole: 'tenant',
                             expiryDate: contract.endDate
                         },
                         days

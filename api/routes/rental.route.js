@@ -50,7 +50,9 @@ import {
   sendLegalNotice,
   writeOffLoan,
   blockLoanUser,
-  addContractClause
+  addContractClause,
+  requestLeaseRenewal,
+  respondToLeaseRenewal
 } from '../controllers/rental.controller.js';
 import { draftLegalClause } from '../controllers/legalAssistant.controller.js';
 
@@ -66,6 +68,8 @@ router.post("/contracts/:contractId/sign", verifyToken, signContract);
 router.put("/contracts/:contractId/status", verifyToken, updateContractStatus); // Admin: Update contract status
 router.get("/contracts/:contractId/download", verifyToken, downloadContractPDF);
 router.post("/contracts/:contractId/add-clause", verifyToken, addContractClause); // Append AI-drafted clause to contract
+router.post("/contracts/:contractId/renew", verifyToken, requestLeaseRenewal); // Request lease renewal
+router.post("/contracts/:contractId/renew/respond", verifyToken, respondToLeaseRenewal); // Accept, reject, or cancel lease renewal
 
 // Rent Wallet Routes
 router.get("/wallet/:contractId", verifyToken, getWallet);

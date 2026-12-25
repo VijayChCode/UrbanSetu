@@ -324,8 +324,10 @@ export const sendContractExpiryReminders = async ({ io = null, daysBefore = 30 }
 
     for (const contract of contracts) {
       const listing = contract.listingId;
-      const clientUrl = process.env.CLIENT_URL || 'https://urbansetu.vercel.app';
-      const contractUrl = `${clientUrl}/user/rental-contracts?contractId=${contract._id}`;
+      const clientUrl = (process.env.CLIENT_URL || 'https://urbansetu.vercel.app').replace(/\/$/, '');
+      const contractIdentifier = encodeURIComponent(contract.contractId || contract._id);
+      const contractUrl = `${clientUrl}/user/rental-contracts?contractId=${contractIdentifier}`;
+      const renewUrl = `${clientUrl}/user/rental-contracts?contractId=${contractIdentifier}&action=renew`;
 
       // Notify tenant
       await sendRentalNotification({
@@ -338,8 +340,9 @@ export const sendContractExpiryReminders = async ({ io = null, daysBefore = 30 }
           listingId: listing._id,
           endDate: contract.endDate
         },
-        actionUrl: contractUrl,
+        actionUrl: renewUrl,
         actions: [
+          { title: '🔄 Renew Lease', identifier: 'renew_contract' },
           { title: '📄 View Contract', identifier: 'view_contract' }
         ],
         io
@@ -353,7 +356,8 @@ export const sendContractExpiryReminders = async ({ io = null, daysBefore = 30 }
           tenantName: contract.tenantId.username,
           landlordName: contract.landlordId.username,
           userRole: 'tenant',
-          contractUrl
+          contractUrl,
+          renewUrl
         });
         console.log(`✅ Contract expiring email sent to tenant ${contract.tenantId.email}`);
       } catch (emailError) {
@@ -372,8 +376,9 @@ export const sendContractExpiryReminders = async ({ io = null, daysBefore = 30 }
           endDate: contract.endDate,
           tenantId: contract.tenantId._id
         },
-        actionUrl: contractUrl,
+        actionUrl: renewUrl,
         actions: [
+          { title: '🔄 Renew Lease', identifier: 'renew_contract' },
           { title: '📄 View Contract', identifier: 'view_contract' }
         ],
         io
@@ -387,7 +392,8 @@ export const sendContractExpiryReminders = async ({ io = null, daysBefore = 30 }
           tenantName: contract.tenantId.username,
           landlordName: contract.landlordId.username,
           userRole: 'landlord',
-          contractUrl
+          contractUrl,
+          renewUrl
         });
         console.log(`✅ Contract expiring email sent to landlord ${contract.landlordId.email}`);
       } catch (emailError) {

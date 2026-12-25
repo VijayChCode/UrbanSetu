@@ -12373,7 +12373,8 @@ export const sendContractExpiringSoonEmail = async (email, contractDetails) => {
       tenantName,
       landlordName,
       userRole,
-      contractUrl
+      contractUrl,
+      renewUrl
     } = contractDetails;
 
     const isLandlord = userRole === 'landlord';
@@ -12403,18 +12404,19 @@ export const sendContractExpiringSoonEmail = async (email, contractDetails) => {
               <div style="background-color: white; padding: 15px; border-radius: 6px; margin: 15px 0;">
                 <p style="color: #4b5563; margin: 0 0 10px 0;"><strong>Property:</strong> ${propertyName}</p>
                 ${isLandlord ? `<p style="color: #4b5563; margin: 0 0 10px 0;"><strong>Tenant:</strong> ${tenantName}</p>` : `<p style="color: #4b5563; margin: 0 0 10px 0;"><strong>Landlord:</strong> ${landlordName}</p>`}
-                <p style="color: #4b5563; margin: 0;"><strong>Expiry Date:</strong> ${new Date(endDate).toLocaleDateString()}</p>
+                <p style="color: #4b5563; margin: 0;"><strong>Expiry Date:</strong> ${new Date(endDate).toLocaleDateString('en-IN')}</p>
               </div>
               <p style="color: #92400e; margin: 15px 0 0; font-size: 14px; line-height: 1.6;">
                 ${isLandlord
-        ? `Your rental contract for ${propertyName} with tenant ${tenantName} will expire on ${new Date(endDate).toLocaleDateString()}. Please contact the tenant to discuss renewal or move-out arrangements.`
-        : `Your rental contract for ${propertyName} will expire on ${new Date(endDate).toLocaleDateString()}. Please contact your landlord to discuss renewal or move-out arrangements.`
+        ? `Your rental contract for ${propertyName} with tenant ${tenantName} will expire on ${new Date(endDate).toLocaleDateString('en-IN')}. Please contact the tenant to discuss renewal or move-out arrangements.`
+        : `Your rental contract for ${propertyName} will expire on ${new Date(endDate).toLocaleDateString('en-IN')}. Please contact your landlord to discuss renewal or move-out arrangements.`
       }
               </p>
             </div>
             
-            ${contractUrl ? `<div style="text-align: center; margin-top: 30px;">
-              <a href="${contractUrl}" style="background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%); color: white; padding: 15px 25px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block; box-shadow: 0 4px 6px rgba(59, 130, 246, 0.3);">View Contract</a>
+            ${(renewUrl || contractUrl) ? `<div style="text-align: center; margin-top: 30px;">
+              ${renewUrl ? `<a href="${renewUrl}" style="background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); color: white; padding: 14px 24px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block; margin: 0 6px 8px; box-shadow: 0 4px 6px rgba(37, 99, 235, 0.3);">Renew Lease</a>` : ''}
+              ${contractUrl ? `<a href="${contractUrl}" style="background-color: white; color: #374151; border: 1px solid #d1d5db; padding: 13px 24px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block; margin: 0 6px 8px;">View Contract</a>` : ''}
             </div>` : ''}
             
             <div style="text-align: center; margin-top: 30px; padding-top: 20px; border-top: 1px solid #e5e7eb;">
@@ -15159,8 +15161,16 @@ export const sendSearchAlertEmail = async (email, username, searchCriteria = {},
 
 // Send Lease Renewal Reminder (60/30 Days Notice)
 export const sendLeaseRenewalReminderEmail = async (email, username, contractDetails, daysRemaining) => {
-  const clientBaseUrl = process.env.CLIENT_URL || 'https://urbansetu.vercel.app';
+  const clientBaseUrl = (process.env.CLIENT_URL || 'https://urbansetu.vercel.app').replace(/\/$/, '');
   const isUrgent = daysRemaining <= 30;
+  const encodedContractId = encodeURIComponent(contractDetails.id);
+  const renewUrl = `${clientBaseUrl}/user/rental-contracts?contractId=${encodedContractId}&action=renew`;
+  const viewContractUrl = `${clientBaseUrl}/user/rental-contracts?contractId=${encodedContractId}`;
+  const isTenantRecipient = contractDetails.recipientRole === 'tenant';
+  const counterpartyLabel = isTenantRecipient ? 'Landlord' : 'Tenant';
+  const counterpartyName = isTenantRecipient
+    ? (contractDetails.landlordName || 'Landlord')
+    : (contractDetails.tenantName || 'Tenant');
 
   const mailOptions = {
     from: process.env.EMAIL_USER,
@@ -15175,26 +15185,28 @@ export const sendLeaseRenewalReminderEmail = async (email, username, contractDet
           <p style="font-size: 16px;">Hello <strong>${username}</strong>,</p>
           <p style="color: #4b5563;">This is a reminder that the lease agreement for <strong>${contractDetails.propertyName}</strong> is set to expire soon.</p>
           
-          <div style="background-color: #f8fafc; padding: 20px; border-radius: 8px; margin: 25px 0; border-left: 4px solid ${isUrgent ? '#ef4444' : '#3b82f6'};">
-             <div style="display: flex; justify-content: space-between; margin-bottom: 10px;">
-                <span style="color: #64748b;">Property:</span>
-                <span style="font-weight: 600; color: #334155;">${contractDetails.propertyName}</span>
-             </div>
-             <div style="display: flex; justify-content: space-between; margin-bottom: 10px;">
-                <span style="color: #64748b;">Tenant:</span>
-                <span style="font-weight: 600; color: #334155;">${contractDetails.tenantName}</span>
-             </div>
-             <div style="display: flex; justify-content: space-between;">
-                <span style="color: #64748b;">Expiry Date:</span>
-                <span style="font-weight: 600; color: ${isUrgent ? '#dc2626' : '#334155'};">${formatLocalizedTime(contractDetails.expiryDate)}</span>
-             </div>
+          <div style="background-color: #f8fafc; padding: 18px 20px; border-radius: 8px; margin: 25px 0; border-left: 4px solid ${isUrgent ? '#ef4444' : '#3b82f6'};">
+            <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse: collapse; font-size: 14px;">
+              <tr>
+                <td style="padding: 5px 12px 5px 0; color: #64748b; width: 35%; vertical-align: top;">Property:</td>
+                <td style="padding: 5px 0; font-weight: 600; color: #334155;">${contractDetails.propertyName}</td>
+              </tr>
+              <tr>
+                <td style="padding: 5px 12px 5px 0; color: #64748b; vertical-align: top;">${counterpartyLabel}:</td>
+                <td style="padding: 5px 0; font-weight: 600; color: #334155;">${counterpartyName}</td>
+              </tr>
+              <tr>
+                <td style="padding: 5px 12px 5px 0; color: #64748b; vertical-align: top;">Expiry Date:</td>
+                <td style="padding: 5px 0; font-weight: 600; color: ${isUrgent ? '#dc2626' : '#334155'};">${formatLocalizedTime(contractDetails.expiryDate)}</td>
+              </tr>
+            </table>
           </div>
 
-          <p style="color: #4b5563;">You have ${daysRemaining} days to decide on the next steps. We recommend initiating a conversation about renewal or move-out procedures soon.</p>
+          <p style="color: #4b5563;">You have ${daysRemaining} days to decide on the next steps. We recommend initiating a lease renewal proposal or discussing move-out procedures soon.</p>
           
-          <div style="margin-top: 25px; text-align: center; display: flex; gap: 10px; justify-content: center;">
-            <a href="${clientBaseUrl}/user/contracts/${contractDetails.id}/renew" style="display: inline-block; padding: 12px 20px; background-color: #2563eb; color: white; text-decoration: none; border-radius: 6px; font-weight: 600;">Renew Lease</a>
-            <a href="${clientBaseUrl}/user/contracts/${contractDetails.id}" style="display: inline-block; padding: 12px 20px; background-color: white; color: #4b5563; border: 1px solid #d1d5db; text-decoration: none; border-radius: 6px; font-weight: 600;">View Contract</a>
+          <div style="margin-top: 25px; text-align: center;">
+            <a href="${renewUrl}" style="display: inline-block; padding: 12px 22px; margin: 0 6px 8px; background-color: #2563eb; color: white; text-decoration: none; border-radius: 6px; font-weight: 600;">Renew Lease</a>
+            <a href="${viewContractUrl}" style="display: inline-block; padding: 12px 22px; margin: 0 6px 8px; background-color: white; color: #4b5563; border: 1px solid #d1d5db; text-decoration: none; border-radius: 6px; font-weight: 600;">View Contract</a>
           </div>
 
           <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #f1f5f9; font-size: 12px; color: #94a3b8; text-align: center;">
@@ -15204,6 +15216,120 @@ export const sendLeaseRenewalReminderEmail = async (email, username, contractDet
         </div>
       </div>
   `
+  };
+  return sendEmailWithRetry(mailOptions);
+};
+
+// Send Lease Renewal Status / Proposal Notification Email
+export const sendLeaseRenewalEmail = async (email, username, details) => {
+  const clientBaseUrl = (process.env.CLIENT_URL || 'https://urbansetu.vercel.app').replace(/\/$/, '');
+  const {
+    eventType, // 'proposed' | 'accepted' | 'rejected' | 'cancelled'
+    contractId,
+    newContractId,
+    propertyName,
+    actorName,
+    proposedRentAmount,
+    proposedDuration,
+    proposedStartDate,
+    message
+  } = details;
+
+  const encodedId = encodeURIComponent(newContractId || contractId);
+  const actionUrl = eventType === 'accepted' && newContractId
+    ? `${clientBaseUrl}/user/rental-contracts?contractId=${encodedId}`
+    : `${clientBaseUrl}/user/rental-contracts?contractId=${encodeURIComponent(contractId)}&action=renew`;
+
+  const configMap = {
+    proposed: {
+      subject: `🔄 Lease Renewal Proposal - ${propertyName}`,
+      heading: 'Lease Renewal Proposed',
+      color: '#2563eb',
+      bg: '#eff6ff',
+      border: '#bfdbfe',
+      intro: `<strong>${actorName}</strong> has submitted a lease renewal proposal for <strong>${propertyName}</strong>.`,
+      cta: 'Review Proposal'
+    },
+    accepted: {
+      subject: `✅ Lease Renewal Accepted - ${propertyName}`,
+      heading: 'Lease Renewal Accepted',
+      color: '#059669',
+      bg: '#ecfdf5',
+      border: '#a7f3d0',
+      intro: `<strong>${actorName}</strong> accepted the lease renewal proposal for <strong>${propertyName}</strong>. A new renewal contract is ready for digital signature.`,
+      cta: 'Sign Renewal Contract'
+    },
+    rejected: {
+      subject: `Lease Renewal Declined - ${propertyName}`,
+      heading: 'Lease Renewal Declined',
+      color: '#dc2626',
+      bg: '#fef2f2',
+      border: '#fecaca',
+      intro: `<strong>${actorName}</strong> declined the lease renewal proposal for <strong>${propertyName}</strong>.`,
+      cta: 'View Contract'
+    },
+    cancelled: {
+      subject: `Lease Renewal Request Cancelled - ${propertyName}`,
+      heading: 'Renewal Request Cancelled',
+      color: '#6b7280',
+      bg: '#f9fafb',
+      border: '#e5e7eb',
+      intro: `<strong>${actorName}</strong> cancelled the pending lease renewal proposal for <strong>${propertyName}</strong>.`,
+      cta: 'View Contract'
+    }
+  };
+
+  const cfg = configMap[eventType] || configMap.proposed;
+
+  const mailOptions = {
+    from: process.env.EMAIL_USER,
+    to: email,
+    subject: cfg.subject,
+    html: `
+      <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #333; line-height: 1.6;">
+        <div style="background-color: ${cfg.bg}; padding: 20px; text-align: center; border-bottom: 2px solid ${cfg.border};">
+          <h2 style="color: ${cfg.color}; margin: 0; font-size: 24px;">${cfg.heading}</h2>
+        </div>
+        <div style="padding: 30px; border: 1px solid #e2e8f0; border-top: none; background-color: white; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px;">
+          <p style="font-size: 16px;">Hello <strong>${username}</strong>,</p>
+          <p style="color: #4b5563;">${cfg.intro}</p>
+
+          <div style="background-color: #f8fafc; padding: 18px 20px; border-radius: 8px; margin: 20px 0; border-left: 4px solid ${cfg.color};">
+            <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse: collapse; font-size: 14px;">
+              <tr>
+                <td style="padding: 5px 12px 5px 0; color: #64748b; width: 40%;">Property:</td>
+                <td style="padding: 5px 0; font-weight: 600; color: #334155;">${propertyName}</td>
+              </tr>
+              ${proposedRentAmount !== undefined ? `<tr>
+                <td style="padding: 5px 12px 5px 0; color: #64748b;">Proposed Rent:</td>
+                <td style="padding: 5px 0; font-weight: 600; color: #334155;">₹${Number(proposedRentAmount).toLocaleString('en-IN')}/month</td>
+              </tr>` : ''}
+              ${proposedDuration ? `<tr>
+                <td style="padding: 5px 12px 5px 0; color: #64748b;">Duration:</td>
+                <td style="padding: 5px 0; font-weight: 600; color: #334155;">${proposedDuration} months</td>
+              </tr>` : ''}
+              ${proposedStartDate ? `<tr>
+                <td style="padding: 5px 12px 5px 0; color: #64748b;">Start Date:</td>
+                <td style="padding: 5px 0; font-weight: 600; color: #334155;">${new Date(proposedStartDate).toLocaleDateString('en-IN')}</td>
+              </tr>` : ''}
+              ${message ? `<tr>
+                <td style="padding: 5px 12px 5px 0; color: #64748b; vertical-align: top;">Note:</td>
+                <td style="padding: 5px 0; color: #334155;">${message}</td>
+              </tr>` : ''}
+            </table>
+          </div>
+
+          <div style="margin-top: 25px; text-align: center;">
+            <a href="${actionUrl}" style="display: inline-block; padding: 12px 24px; background-color: ${cfg.color}; color: white; text-decoration: none; border-radius: 6px; font-weight: 600;">${cfg.cta}</a>
+          </div>
+
+          <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #f1f5f9; font-size: 12px; color: #94a3b8; text-align: center;">
+            <p>Contract ID: #${newContractId || contractId}</p>
+            <p>© ${new Date().getFullYear()} UrbanSetu Legal Team</p>
+          </div>
+        </div>
+      </div>
+    `
   };
   return sendEmailWithRetry(mailOptions);
 };

@@ -144,6 +144,72 @@ const rentLockContractSchema = new mongoose.Schema({
     default: 30 // 30 days before expiry
   },
 
+  // Renewal Tracking
+  renewedFromContractId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'RentLockContract',
+    default: null
+  },
+  renewedToContractId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'RentLockContract',
+    default: null
+  },
+  renewalRequest: {
+    status: {
+      type: String,
+      enum: ['none', 'pending', 'accepted', 'rejected', 'cancelled'],
+      default: 'none'
+    },
+    requestedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null
+    },
+    requestedByRole: {
+      type: String,
+      enum: ['tenant', 'landlord'],
+      default: null
+    },
+    proposedRentAmount: {
+      type: Number,
+      min: 0
+    },
+    proposedDuration: {
+      type: Number,
+      min: 1,
+      max: 60
+    },
+    proposedPlan: {
+      type: String,
+      enum: ['1_year', '3_year', '5_year', 'custom']
+    },
+    proposedStartDate: Date,
+    proposedMaintenanceCharges: {
+      type: Number,
+      min: 0,
+      default: 0
+    },
+    proposedSecurityDeposit: {
+      type: Number,
+      min: 0
+    },
+    message: String,
+    requestedAt: Date,
+    respondedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null
+    },
+    respondedAt: Date,
+    responseNote: String,
+    newContractId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'RentLockContract',
+      default: null
+    }
+  },
+
   // Move-in/Move-out
   moveInDate: {
     type: Date,
@@ -262,9 +328,13 @@ rentLockContractSchema.virtual('daysRemaining').get(function () {
 
 // Method to check if contract can be renewed
 rentLockContractSchema.methods.canRenew = function () {
+  if (this.renewedToContractId) return false;
+  if (this.status === 'expired') return true;
+  if (this.status !== 'active') return false;
   const now = new Date();
   const daysUntilExpiry = Math.ceil((new Date(this.endDate) - now) / (1000 * 60 * 60 * 24));
-  return this.status === 'active' && daysUntilExpiry <= this.renewalNoticeDays;
+  const renewalWindow = Math.max(this.renewalNoticeDays || 30, 90);
+  return daysUntilExpiry <= renewalWindow;
 };
 
 // Method to check if both parties have signed

@@ -49,6 +49,19 @@ const CommunityPostRedirect = () => {
   const isAdmin = currentUser.role === 'admin' || currentUser.role === 'rootadmin';
   return <Navigate to={isAdmin ? `/admin/community/post/${postId}` : `/user/community/post/${postId}`} replace />;
 };
+
+// Legacy email link redirect for /user/contracts/:contractId(/renew) and /contracts/:contractId(/renew)
+const ContractLinkRedirect = ({ action = '' }) => {
+  const { contractId } = useParams();
+  const { currentUser } = useSelector((state) => state.user);
+  const isAdmin = currentUser && (currentUser.role === 'admin' || currentUser.role === 'rootadmin');
+  const basePath = isAdmin ? '/admin/rental-contracts' : '/user/rental-contracts';
+  const query = new URLSearchParams();
+  if (contractId) query.set('contractId', contractId);
+  if (action) query.set('action', action);
+  const search = query.toString();
+  return <Navigate to={search ? `${basePath}?${search}` : basePath} replace />;
+};
 import Privacy from "./pages/Privacy";
 import UserTerms from "./pages/UserTerms";
 import AdminTerms from "./pages/AdminTerms";
@@ -351,7 +364,7 @@ function normalizeRoute(path, role) {
   const parallelBases = [
     "year", "profile", "settings", "investment-tools", "create-listing", "update-listing",
     "change-password", "view-chat", "reviews", "disputes",
-    "property-verification", "rental-ratings", "rental-contracts", "rental-loans",
+    "property-verification", "rental-ratings", "rental-contracts", "rental-loans", "contracts",
     "services", "route-planner", "device-management", "reminders", "saved-searches"
   ];
 
@@ -1495,6 +1508,10 @@ function AppRoutes({ bootstrapped, upcomingConfig }) {
               <Route path="/user/rent-property" element={<RentProperty />} />
               <Route path="/user/rent-wallet" element={<RentWallet />} />
               <Route path="/user/rental-contracts" element={<RentalContracts />} />
+              <Route path="/user/contracts/:contractId" element={<ContractLinkRedirect />} />
+              <Route path="/user/contracts/:contractId/renew" element={<ContractLinkRedirect action="renew" />} />
+              <Route path="/contracts/:contractId" element={<ContractLinkRedirect />} />
+              <Route path="/contracts/:contractId/renew" element={<ContractLinkRedirect action="renew" />} />
               <Route path="/user/pay-monthly-rent" element={<PayMonthlyRent />} />
               <Route path="/user/disputes" element={<DisputeResolution />} />
               <Route path="/user/property-verification" element={<PropertyVerification />} />
@@ -1612,6 +1629,8 @@ function AppRoutes({ bootstrapped, upcomingConfig }) {
               <Route path="/admin/property-verification" element={<AdminPropertyVerification />} />
               <Route path="/admin/rental-ratings" element={<AdminRentalRatings />} />
               <Route path="/admin/rental-contracts" element={<AdminRentalContracts />} />
+              <Route path="/admin/contracts/:contractId" element={<ContractLinkRedirect />} />
+              <Route path="/admin/contracts/:contractId/renew" element={<ContractLinkRedirect action="renew" />} />
               <Route path="/admin/rent-wallet" element={<AdminRentWallet />} />
               <Route path="/admin/rental-loans" element={<AdminRentalLoans />} />
               <Route path="/admin/disputes" element={<AdminDisputeResolution />} />

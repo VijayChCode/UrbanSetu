@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useSelector } from 'react-redux';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { FaFileContract, FaDownload, FaEye, FaCalendarAlt, FaMoneyBillWave, FaLock, FaCheckCircle, FaTimesCircle, FaSearch, FaBan, FaCheck, FaUser, FaHome, FaGavel, FaWallet, FaCreditCard, FaExclamationTriangle, FaClock, FaTimes, FaHistory } from 'react-icons/fa';
 import UrbanSetuSpinner from '../components/UrbanSetuSpinner';
@@ -40,6 +40,7 @@ export default function AdminRentalContracts() {
 
   const { currentUser } = useSelector((state) => state.user);
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [contracts, setContracts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -51,6 +52,7 @@ export default function AdminRentalContracts() {
   const [statusAction, setStatusAction] = useState(null); // 'terminate', 'reject', 'activate'
   const [statusReason, setStatusReason] = useState('');
   const [actionLoading, setActionLoading] = useState('');
+  const [handledDeepLink, setHandledDeepLink] = useState('');
 
   useEffect(() => {
     if (!currentUser) {
@@ -68,6 +70,27 @@ export default function AdminRentalContracts() {
       fetchAllContracts();
     }
   }, [currentUser, navigate]);
+
+  // Handle ?contractId=... deep links for admins
+  useEffect(() => {
+    if (loading || contracts.length === 0) return;
+    const params = new URLSearchParams(location.search);
+    const contractIdParam = params.get('contractId');
+    if (!contractIdParam || handledDeepLink === contractIdParam) return;
+
+    const found = contracts.find(
+      (c) =>
+        c.contractId === contractIdParam ||
+        c._id === contractIdParam ||
+        String(c._id) === contractIdParam
+    );
+    if (found) {
+      setHandledDeepLink(contractIdParam);
+      setStatusFilter('all');
+      setSelectedContract(found);
+      setShowPreviewModal(true);
+    }
+  }, [loading, contracts, location.search, handledDeepLink]);
 
   // Listen for payment status updates
   useEffect(() => {
@@ -234,6 +257,8 @@ export default function AdminRentalContracts() {
         return 'bg-gray-100 text-gray-700 border-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:border-gray-600';
       case 'expired':
         return 'bg-red-100 text-red-700 border-red-200 dark:bg-red-900/30 dark:text-red-300 dark:border-red-800';
+      case 'renewed':
+        return 'bg-indigo-100 text-indigo-700 border-indigo-200 dark:bg-indigo-900/30 dark:text-indigo-300 dark:border-indigo-800';
       case 'terminated':
         return 'bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-900/30 dark:text-orange-300 dark:border-orange-800';
       case 'rejected':
@@ -328,7 +353,7 @@ export default function AdminRentalContracts() {
               />
             </div>
             <div className="flex gap-2 flex-wrap">
-              {['all', 'active', 'pending_signature', 'draft', 'expired', 'terminated', 'rejected'].map((status) => (
+              {['all', 'active', 'pending_signature', 'draft', 'expired', 'renewed', 'terminated', 'rejected'].map((status) => (
                 <button
                   key={status}
                   onClick={() => setStatusFilter(status)}
