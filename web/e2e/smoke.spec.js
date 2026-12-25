@@ -85,10 +85,10 @@ test.describe('UrbanSetu Web E2E Smoke Suite', () => {
     await expect(emailInput).toHaveValue('smoke.tester@urbansetu.test');
   });
 
-  test('policy & guideline pages load headings cleanly', async ({ page }) => {
+  test('policy, guideline, and compare pages load headings cleanly', async ({ page }) => {
     await setupApiMocks(page);
 
-    for (const path of ['/terms', '/privacy', '/community-guidelines']) {
+    for (const path of ['/terms', '/privacy', '/community-guidelines', '/compare']) {
       await page.goto(path, { waitUntil: 'domcontentloaded' });
       await expect(page.locator('h1').first()).toBeVisible({ timeout: 15000 });
     }

@@ -2,9 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { MdLocationOn } from 'react-icons/md';
 import { useWishlist } from '../WishlistContext';
-import { FaHeart, FaTrash, FaCheckCircle, FaLock, FaShareAlt, FaShieldAlt } from 'react-icons/fa';
+import { FaHeart, FaTrash, FaCheckCircle, FaLock, FaShareAlt, FaShieldAlt, FaBalanceScale } from 'react-icons/fa';
 
-import { useSelector } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
+import { toggleCompare, MAX_COMPARE_ITEMS } from '../redux/compare/compareSlice';
+import { toast } from 'react-toastify';
 import { maskAddress } from '../utils/addressMasking';
 import { trackInteraction } from '../utils/sentinelLiveEngine';
 import PrimaryButton from "./ui/PrimaryButton";
@@ -30,7 +32,21 @@ export default function ListingItem({ listing, onDelete, onWishToggle }) {
   const [showVerifiedModal, setShowVerifiedModal] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
+  const dispatch = useDispatch();
   const { currentUser } = useSelector((state) => state.user);
+  const compareItems = useSelector((state) => state.compare?.items || []);
+  const isInCompare = compareItems.some((p) => p._id === listing._id);
+
+  const handleToggleCompare = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isInCompare && compareItems.length >= MAX_COMPARE_ITEMS) {
+      toast.info(`You can compare up to ${MAX_COMPARE_ITEMS} properties at once.`);
+      return;
+    }
+    dispatch(toggleCompare(listing));
+    toast.success(isInCompare ? 'Removed from Compare Tray' : 'Added to Compare Tray');
+  };
 
   // Check if we're in admin context
   const isAdminContext = location.pathname.includes('/admin');
@@ -169,6 +185,22 @@ export default function ListingItem({ listing, onDelete, onWishToggle }) {
             >
               <FaShareAlt className="text-base sm:text-lg" />
             </button>
+
+            {!listing.isDeleted && (
+              <button
+                type="button"
+                onClick={handleToggleCompare}
+                className={`p-2 rounded-full transition shadow-lg ${
+                  isInCompare
+                    ? 'bg-indigo-600 text-white'
+                    : 'bg-white/90 dark:bg-gray-700/90 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-600 hover:text-white'
+                }`}
+                title={isInCompare ? 'Remove from comparison tray' : 'Add to comparison tray'}
+                aria-label={isInCompare ? 'Remove from compare' : 'Add to compare'}
+              >
+                <FaBalanceScale className="text-base sm:text-lg" />
+              </button>
+            )}
           </>
         )}
       </div>

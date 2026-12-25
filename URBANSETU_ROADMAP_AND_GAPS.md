@@ -42,7 +42,7 @@
 | 7 | **Real Banking / KYC / e-Sign Rails** | Rent Auto-Debit, Rental Loans, Aadhaar/PAN verification, and RERA checks are DB-modeled without live UPI AutoPay mandates, Aadhaar e-Sign, or RERA registry verification. | Medium |
 | 8 | **Monetization & Promoted Listings** | UTM attribution exists (`AdminSponsorIntelligence`), but there are no Featured/Boosted listing packages or paid Agent subscription tiers. | Medium |
 | 9 | **In-Memory Reset Token Store (`auth.controller.js`)** | One legacy token-reset path still uses an in-memory `Map` with `// TODO: Send reset email with token`. | Low-Medium |
-| 10 | **2D Floor Plans & Persistent Compare** | Listings support 360° tours but lack dedicated structured `floorPlans[]`; comparison selections are not persisted across routes with Mortgage/Rent-vs-Buy toggles. | Low-Medium |
+| 10 | **2D Floor Plans (Persistent Compare Done)** | ✅ **Compare Implemented:** Persistent Compare Tray (`CompareTray.jsx`, Redux `compareSlice`), `/compare` & `/user/compare` with Rent-vs-Buy break-even math (`compareFinance.js`), and `jsPDF` export. Structured `floorPlans[]` for 2D floor plans still remains. | Low-Medium |
 
 ---
 
@@ -56,8 +56,9 @@
    - Shared Mapbox components (`PropertySearchMap.jsx`, `ListingLocationMap.jsx`) + spatial helpers (`mapboxPropertyCoords.js`) with clustered price pins, map-bounds filtering, radius filter circles, custom area polygon drawing, and privacy-respecting location views + POI overlays on `Listing.jsx`.
 3. **Live Nearby POIs & Transit Score (`Listing.jsx`)** — *Status: **Implemented***
    - Upgraded `realTimeDataService.js` + `analytics.route.js` (`/api/analytics/property/:id/nearby-transit`) with live OSM Overpass + Mapbox/Google POI aggregation, 0–100 Transit & Walkability scores, and `TransitScoreCard.jsx` synced with `ListingLocationMap.jsx`.
-4. **Persistent Compare Tray & PDF Export**
-   - Store compared listing IDs in `localStorage`/Redux and add a dedicated `/compare` or enhanced Compare drawer with Rent-vs-Buy math.
+4. **Persistent Compare Tray & PDF Export** — *Status: **Implemented***
+   - Global persisted Redux slice (`web/src/redux/compare/compareSlice.js`) + `ListingItem.jsx` toggle + floating `CompareTray.jsx` across routes + `Listing.jsx` sync.
+   - Dedicated `/compare` & `/user/compare` (`CompareProperties.jsx`) with side-by-side matrix, interactive Rent-vs-Buy wealth break-even simulator (`compareFinance.js`), and branded `jsPDF` export.
 
 ### Phase 2 — Core FinTech, Monetization & Omnichannel Engagement
 5. **Promoted / Featured Listings & Agent Tiers** (checkout via Razorpay/PayPal + `AdminSponsorIntelligence` ROI tracking).

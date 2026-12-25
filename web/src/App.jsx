@@ -80,6 +80,7 @@ import RoutePlannerAdmin from './pages/RoutePlannerAdmin';
 import MediaPreviewGlobal from './components/MediaPreviewGlobal';
 import GlobalReminderListener from './components/GlobalReminderListener';
 import PolicyConsentGate from './components/PolicyConsentGate';
+import CompareTray from './components/compare/CompareTray';
 
 // Lazy load all pages
 const PublicHome = lazy(() => import('./pages/PublicHome'));
@@ -97,6 +98,7 @@ const PublicSearch = lazy(() => import('./pages/PublicSearch'));
 const Search = lazy(() => import('./pages/Search'));
 const Profile = lazy(() => import('./pages/Profile'));
 const SignIn = lazy(() => import("./pages/SignIn"));
+const CompareProperties = lazy(() => import('./pages/CompareProperties'));
 const SignUp = lazy(() => import("./pages/SignUp"));
 const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
 const CreateListing = lazy(() => import("./pages/CreateListing"));
@@ -354,7 +356,7 @@ function normalizeRoute(path, role) {
 
   // List of base routes that have public-facing versions
   const publicBases = [
-    "about", "blogs", "blog", "guides", "guide", "faqs", "search", "terms", "privacy",
+    "about", "blogs", "blog", "guides", "guide", "faqs", "search", "compare", "terms", "privacy",
     "cookie-policy", "listing", "home", "contact", "setuai", "ai", "community-guidelines",
     "community", "help-center", "agents", "market-trends", "error-codes", "view", "download",
     "updates", "status"
@@ -1454,6 +1456,7 @@ function AppRoutes({ bootstrapped, upcomingConfig }) {
             <Route path="/guide/:slug" element={currentUser ? <BlogRedirect /> : <PublicBlogDetail bootstrapped={bootstrapped} sessionChecked={sessionChecked} />} />
             <Route path="/faqs" element={currentUser ? <Navigate to="/user/faqs" /> : <PublicFAQs bootstrapped={bootstrapped} sessionChecked={sessionChecked} />} />
             <Route path="/search" element={currentUser ? <Navigate to="/user/search" /> : <PublicSearch bootstrapped={bootstrapped} sessionChecked={sessionChecked} />} />
+            <Route path="/compare" element={currentUser ? <Navigate to="/user/compare" /> : <CompareProperties />} />
             <Route path="/listing/:listingId" element={currentUser ? <NotFound /> : <Listing />} />
             <Route path="/sign-in" element={<SignIn bootstrapped={bootstrapped} sessionChecked={sessionChecked} />} />
             <Route path="/sign-up" element={<SignUp bootstrapped={bootstrapped} sessionChecked={sessionChecked} />} />
@@ -1501,6 +1504,7 @@ function AppRoutes({ bootstrapped, upcomingConfig }) {
               <Route path="/user/guide/:slug" element={<PublicBlogDetail bootstrapped={bootstrapped} sessionChecked={sessionChecked} />} />
               <Route path="/user/faqs" element={<PublicFAQs bootstrapped={bootstrapped} sessionChecked={sessionChecked} />} />
               <Route path="/user/search" element={<Search />} />
+              <Route path="/user/compare" element={<CompareProperties />} />
               <Route path="/user/profile" element={<Profile />} />
               <Route path="/user/create-listing" element={<CreateListing />} />
               <Route path='/user/update-listing/:listingId' element={<EditListing />} />
@@ -1680,6 +1684,7 @@ function AppRoutes({ bootstrapped, upcomingConfig }) {
       <GlobalCallModals />
       <MediaPreviewGlobal />
       <GlobalReminderListener />
+      <CompareTray />
 
       {/* Global Signout Loading Modal */}
       {isSigningOut && (

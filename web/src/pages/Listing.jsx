@@ -2,11 +2,13 @@ import React, { useEffect, useState } from "react";
 import { useParams, useNavigate, Link, useLocation } from "react-router-dom";
 import { useSelector, useDispatch } from "react-redux";
 import { signoutUserStart, signoutUserSuccess, signoutUserFailure } from "../redux/user/userSlice";
+import { addToCompare, removeFromCompare, clearCompare } from "../redux/compare/compareSlice";
+import { exportComparisonToPdf } from "../utils/compareFinance";
 import { Swiper, SwiperSlide } from "swiper/react";
 import "swiper/css";
 import "swiper/css/navigation";
 import { Navigation } from "swiper/modules";
-import { FaBath, FaBed, FaChair, FaMapMarkerAlt, FaParking, FaShare, FaEdit, FaTrash, FaUndo, FaArrowLeft, FaArrowRight, FaArrowDown, FaStar, FaLock, FaHeart, FaExpand, FaCheckCircle, FaFlag, FaRuler, FaBuilding, FaTree, FaWifi, FaSwimmingPool, FaCar, FaShieldAlt, FaClock, FaPhone, FaEnvelope, FaCalendarAlt, FaEye, FaThumbsUp, FaThumbsDown, FaRegThumbsUp, FaRegThumbsDown, FaComments, FaCalculator, FaChartLine, FaHome, FaUtensils, FaHospital, FaSchool, FaShoppingCart, FaPlane, FaUser, FaTimes, FaSearch, FaTable, FaRocket, FaQuestionCircle, FaChevronDown, FaChevronUp, FaBookOpen, FaTag, FaCompass, FaInfoCircle, FaCalendar, FaRobot, FaBan, FaExclamationTriangle, FaUserTie, FaChevronLeft, FaChevronRight, FaVrCardboard, FaPlay, FaExchangeAlt, FaUserMinus, FaUserCheck, FaHistory } from "react-icons/fa";
+import { FaBath, FaBed, FaChair, FaMapMarkerAlt, FaParking, FaShare, FaEdit, FaTrash, FaUndo, FaArrowLeft, FaArrowRight, FaArrowDown, FaStar, FaLock, FaHeart, FaExpand, FaCheckCircle, FaFlag, FaRuler, FaBuilding, FaTree, FaWifi, FaSwimmingPool, FaCar, FaShieldAlt, FaClock, FaPhone, FaEnvelope, FaCalendarAlt, FaEye, FaThumbsUp, FaThumbsDown, FaRegThumbsUp, FaRegThumbsDown, FaComments, FaCalculator, FaChartLine, FaHome, FaUtensils, FaHospital, FaSchool, FaShoppingCart, FaPlane, FaUser, FaTimes, FaSearch, FaTable, FaRocket, FaQuestionCircle, FaChevronDown, FaChevronUp, FaBookOpen, FaTag, FaCompass, FaInfoCircle, FaCalendar, FaRobot, FaBan, FaExclamationTriangle, FaUserTie, FaChevronLeft, FaChevronRight, FaVrCardboard, FaPlay, FaExchangeAlt, FaUserMinus, FaUserCheck, FaHistory, FaFilePdf } from "react-icons/fa";
 import { motion, AnimatePresence } from "framer-motion";
 import ContactSupportWrapper from "../components/ContactSupportWrapper";
 import ReviewForm from "../components/ReviewForm.jsx";
@@ -177,7 +179,7 @@ export default function Listing() {
   const [daysListed, setDaysListed] = useState(0);
   const [viewTracked, setViewTracked] = useState(false);
   const [showComparisonModal, setShowComparisonModal] = useState(false);
-  const [comparisonProperties, setComparisonProperties] = useState([]);
+  const comparisonProperties = useSelector((state) => state.compare?.items || []);
   const [showComparisonPanel, setShowComparisonPanel] = useState(true);
   const [showComparisonTooltip, setShowComparisonTooltip] = useState(false);
   const [showPropertySearch, setShowPropertySearch] = useState(false);
@@ -595,7 +597,7 @@ export default function Listing() {
       removeFromComparison(propertyId);
     }
     if (type === 'clear-all') {
-      setComparisonProperties([]);
+      dispatch(clearCompare());
       if (origin === 'comparison') {
         setShowComparisonModal(false);
         setShowPropertySearch(true);
@@ -984,12 +986,6 @@ export default function Listing() {
 
   // Function to add property to comparison
   const addToComparison = (property) => {
-    if (!currentUser) {
-      setShowComparisonTooltip(true);
-      setTimeout(() => setShowComparisonTooltip(false), 3000);
-      return;
-    }
-
     if (comparisonProperties.length >= 4) {
       toast.error('You can compare maximum 4 properties');
       return;
@@ -1000,24 +996,18 @@ export default function Listing() {
       return;
     }
 
-    setComparisonProperties(prev => [...prev, property]);
+    dispatch(addToCompare(property));
     toast.success('Property added to comparison');
   };
 
   // Function to remove property from comparison
   const removeFromComparison = (propertyId) => {
-    setComparisonProperties(prev => prev.filter(p => p._id !== propertyId));
+    dispatch(removeFromCompare(propertyId));
     toast.success('Property removed from comparison');
   };
 
   // Function to open comparison modal
   const openComparisonModal = () => {
-    if (!currentUser) {
-      setShowComparisonTooltip(true);
-      setTimeout(() => setShowComparisonTooltip(false), 3000);
-      return;
-    }
-
     if (comparisonProperties.length < 2) {
       toast.error('Please select at least 2 properties to compare');
       return;
@@ -1112,11 +1102,6 @@ export default function Listing() {
 
   // Function to open property search modal
   const openPropertySearch = () => {
-    if (!currentUser) {
-      setShowComparisonTooltip(true);
-      setTimeout(() => setShowComparisonTooltip(false), 3000);
-      return;
-    }
     setShowPropertySearch(true);
   };
 
@@ -1132,7 +1117,7 @@ export default function Listing() {
       return;
     }
 
-    setComparisonProperties(prev => [...prev, property]);
+    dispatch(addToCompare(property));
     toast.success('Property added to comparison');
 
     // Remove from search results
@@ -2173,7 +2158,7 @@ export default function Listing() {
 
                   <div className="grid grid-cols-2 gap-2 sm:gap-3">
                     <button
-                      onClick={() => setComparisonProperties([])}
+                      onClick={() => dispatch(clearCompare())}
                       className="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 hover:text-gray-800 dark:hover:text-white transition-colors flex items-center justify-center gap-2"
                     >
                       Clear
@@ -2183,6 +2168,29 @@ export default function Listing() {
                       className="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 shadow-lg shadow-indigo-200 hover:shadow-indigo-300 transform hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2"
                     >
                       Compare
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 mt-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        try {
+                          exportComparisonToPdf({ properties: comparisonProperties, isAuthenticated: Boolean(currentUser) });
+                          toast.success('Comparison PDF downloaded!');
+                        } catch (err) {
+                          toast.error(err?.message || 'Could not export PDF');
+                        }
+                      }}
+                      className="px-3 py-2 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-300 bg-rose-50 dark:bg-rose-900/30 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 transition-colors flex items-center justify-center gap-1.5"
+                    >
+                      <FaFilePdf /> Export PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate(currentUser ? '/user/compare' : '/compare')}
+                      className="px-3 py-2 rounded-xl text-xs font-bold text-indigo-600 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-900/30 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-colors flex items-center justify-center gap-1.5"
+                    >
+                      <FaCalculator /> Rent vs Buy
                     </button>
                   </div>
                 </div>
@@ -5055,7 +5063,32 @@ export default function Listing() {
                 >
                   <FaTrash /> Clear Comparison
                 </button>
-                <div className="flex gap-3">
+                <div className="flex flex-wrap gap-2 sm:gap-3">
+                  <button
+                    type="button"
+                    disabled={comparisonProperties.length === 0}
+                    onClick={() => {
+                      try {
+                        exportComparisonToPdf({ properties: comparisonProperties, isAuthenticated: Boolean(currentUser) });
+                        toast.success('Comparison PDF downloaded!');
+                      } catch (err) {
+                        toast.error(err?.message || 'Could not export PDF');
+                      }
+                    }}
+                    className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl font-semibold transition-colors inline-flex items-center gap-2 text-sm"
+                  >
+                    <FaFilePdf /> Export PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowComparisonModal(false);
+                      navigate(currentUser ? '/user/compare' : '/compare');
+                    }}
+                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold transition-colors inline-flex items-center gap-2 text-sm"
+                  >
+                    <FaCalculator /> Full Rent vs Buy
+                  </button>
                   <button
                     onClick={() => setShowComparisonModal(false)}
                     className="px-6 py-2 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-xl font-semibold transition-colors"
