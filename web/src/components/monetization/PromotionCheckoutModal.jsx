@@ -7,19 +7,9 @@ import {
 import { toast } from 'react-toastify';
 import { authenticatedFetch } from '../../utils/auth';
 import UrbanSetuSpinner from '../UrbanSetuSpinner';
+import PaymentModal from '../PaymentModal';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
-
-const loadRazorpayScript = () =>
-  new Promise((resolve) => {
-    if (window.Razorpay) return resolve(true);
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.async = true;
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
 
 export default function PromotionCheckoutModal({
   isOpen,
@@ -39,6 +29,8 @@ export default function PromotionCheckoutModal({
   const [submitting, setSubmitting] = useState(false);
   const [showUpgradePlans, setShowUpgradePlans] = useState(false);
   const [justActivatedMsg, setJustActivatedMsg] = useState('');
+  const [showUnifiedPaymentModal, setShowUnifiedPaymentModal] = useState(false);
+  const [promoPaymentAppointment, setPromoPaymentAppointment] = useState(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -47,6 +39,8 @@ export default function PromotionCheckoutModal({
     setRedeemCoins(false);
     setShowUpgradePlans(false);
     setJustActivatedMsg('');
+    setShowUnifiedPaymentModal(false);
+    setPromoPaymentAppointment(null);
 
     let active = true;
     (async () => {
@@ -209,59 +203,30 @@ export default function PromotionCheckoutModal({
     setJustActivatedMsg(bannerMsg || 'Portfolio promotion activated! Confirmation email & property summary sent.');
   };
 
-  const verifyOrderOnServer = async (payload) => {
-    const res = await authenticatedFetch(`${API_BASE_URL}/api/monetization/checkout/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (!res.ok || !data.success) {
-      throw new Error(data.message || 'Verification failed');
-    }
-    toast.success(data.message || 'Activated successfully!');
-    window.dispatchEvent(new CustomEvent('paymentStatusUpdated', {
-      detail: {
-        paymentId: data?.payment?.paymentId || data?.order?.orderId,
-        paymentConfirmed: true,
-      },
-    }));
-
-    if (kind === 'listing_boost') {
-      await transitionToActivePortfolioView(
-        data,
-        `${data.order?.planName || 'Portfolio Promotion'} is now live! Payment receipt & boosted property list emailed.`
-      );
-      return;
-    }
-
-    if (typeof onSuccess === 'function') onSuccess(data);
-    onClose();
-  };
-
   const handleCheckout = async () => {
     if (!selectedPlan) return;
-    setSubmitting(true);
-    try {
-      const createRes = await authenticatedFetch(`${API_BASE_URL}/api/monetization/checkout/create-order`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          kind,
-          planId: selectedPlan.id,
-          listingId: listing?._id,
-          gateway,
-          currency: gateway === 'paypal' ? 'USD' : 'INR',
-          useBoostCredit: canUseCredit && useBoostCredit,
-          coinsToRedeem: pricingPreview.coinsUsed,
-        }),
-      });
-      const createData = await createRes.json();
-      if (!createRes.ok || !createData.success) {
-        throw new Error(createData.message || 'Unable to start checkout');
-      }
 
-      if (createData.instantActivated) {
+    // Instant ₹0 activation using an Agent Boost Credit
+    if (canUseCredit && useBoostCredit) {
+      setSubmitting(true);
+      try {
+        const createRes = await authenticatedFetch(`${API_BASE_URL}/api/monetization/checkout/create-order`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            kind,
+            planId: selectedPlan.id,
+            listingId: listing?._id,
+            gateway: 'credits',
+            currency: 'INR',
+            useBoostCredit: true,
+            coinsToRedeem: 0,
+          }),
+        });
+        const createData = await createRes.json();
+        if (!createRes.ok || !createData.success) {
+          throw new Error(createData.message || 'Unable to redeem boost credit');
+        }
         toast.success(createData.message || 'Promotion activated with Boost Credit!');
         window.dispatchEvent(new CustomEvent('paymentStatusUpdated', {
           detail: {
@@ -278,69 +243,30 @@ export default function PromotionCheckoutModal({
           if (typeof onSuccess === 'function') onSuccess(createData);
           onClose();
         }
-        return;
+      } catch (err) {
+        toast.error(err?.message || 'Credit activation failed');
+      } finally {
+        setSubmitting(false);
       }
-
-      if (createData.razorpay) {
-        const loaded = await loadRazorpayScript();
-        if (!loaded || !window.Razorpay) {
-          throw new Error('Could not load Razorpay checkout SDK');
-        }
-        const options = {
-          key: createData.razorpay.keyId,
-          amount: createData.razorpay.amount,
-          currency: createData.razorpay.currency,
-          name: 'UrbanSetu Monetization',
-          description: createData.order.planName,
-          order_id: createData.razorpay.orderId,
-          handler: async (response) => {
-            try {
-              setSubmitting(true);
-              await verifyOrderOnServer({
-                orderId: createData.order.orderId,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_signature: response.razorpay_signature,
-              });
-            } catch (err) {
-              toast.error(err.message || 'Payment verification failed');
-            } finally {
-              setSubmitting(false);
-            }
-          },
-          theme: { color: '#4f46e5' },
-          modal: {
-            ondismiss: () => {
-              setSubmitting(false);
-              toast.info('Checkout cancelled.');
-            },
-          },
-        };
-        const rzp = new window.Razorpay(options);
-        rzp.open();
-        return;
-      }
-
-      if (createData.sandbox) {
-        await verifyOrderOnServer({
-          orderId: createData.order.orderId,
-          sandboxToken: createData.sandbox.sandboxToken,
-        });
-        return;
-      }
-
-      if (createData.paypal) {
-        toast.info(`PayPal order ${createData.paypal.orderId} created; capturing confirmation...`);
-        await verifyOrderOnServer({
-          orderId: createData.order.orderId,
-          paypal_order_id: createData.paypal.orderId,
-        });
-      }
-    } catch (err) {
-      toast.error(err?.message || 'Checkout failed');
-    } finally {
-      setSubmitting(false);
+      return;
     }
+
+    // Paid checkout: hand off to the unified PaymentModal component so Payment ledger, Razorpay/PayPal,
+    // SetuCoins cashback, MyPayments & PaymentDashboard work identically to all other UrbanSetu payments.
+    const promoLockKey = `promo_${kind}_${selectedPlan.id}`;
+    setPromoPaymentAppointment({
+      _id: promoLockKey,
+      region: gateway === 'paypal' ? 'international' : 'india',
+      propertyName: selectedPlan.name,
+      propertyDescription:
+        kind === 'agent_subscription'
+          ? 'UrbanSetu Agent Tier Subscription'
+          : `Covers all verified properties in your portfolio (${selectedPlan.durationDays} days)`,
+      paymentType: kind,
+      date: new Date().toISOString(),
+      listingId: listing ? { _id: listing._id, name: listing.name } : undefined,
+    });
+    setShowUnifiedPaymentModal(true);
   };
 
   return (
@@ -870,6 +796,45 @@ export default function PromotionCheckoutModal({
           </div>
         )}
       </div>
+      {showUnifiedPaymentModal && promoPaymentAppointment && selectedPlan && (
+        <PaymentModal
+          isOpen={showUnifiedPaymentModal}
+          onClose={() => {
+            setShowUnifiedPaymentModal(false);
+            setPromoPaymentAppointment(null);
+          }}
+          appointment={promoPaymentAppointment}
+          isPromotionPayment={true}
+          promotionDetails={{
+            kind,
+            planId: selectedPlan.id,
+            planName: selectedPlan.name,
+            durationDays: selectedPlan.durationDays,
+            listingId: listing?._id || null,
+            coinsToRedeem: pricingPreview.coinsUsed,
+          }}
+          onPaymentSuccess={async (payment) => {
+            window.dispatchEvent(
+              new CustomEvent('paymentStatusUpdated', {
+                detail: {
+                  paymentId: payment?.paymentId,
+                  paymentConfirmed: true,
+                },
+              })
+            );
+            if (kind === 'listing_boost') {
+              await transitionToActivePortfolioView(
+                { payment },
+                `${selectedPlan.name} payment confirmed (${payment?.paymentId || ''}) & activated across your portfolio!`
+              );
+            } else {
+              if (typeof onSuccess === 'function') onSuccess({ payment });
+              setShowUnifiedPaymentModal(false);
+              onClose();
+            }
+          }}
+        />
+      )}
     </div>
   );
 }

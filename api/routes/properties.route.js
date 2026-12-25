@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import Listing from '../models/listing.model.js';
 import PropertyView from '../models/propertyView.model.js';
 import { optionalAuth } from '../utils/verify.js';
+import { evaluateAndNotifyPromotedMilestones } from '../services/engagementService.js';
 
 const router = express.Router();
 
@@ -49,6 +50,10 @@ router.post('/:id/view', optionalAuth, async (req, res) => {
       // Create view record and increment counter
       await PropertyView.create({ propertyId, viewerId });
       await Listing.findByIdAndUpdate(propertyId, { $inc: { viewCount: 1 } }).lean();
+      evaluateAndNotifyPromotedMilestones(propertyId, {
+        triggerSource: 'view',
+        app: req.app,
+      }).catch(() => {});
     }
 
     // Lightweight response

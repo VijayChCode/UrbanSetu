@@ -10,7 +10,17 @@ import { verifyToken } from '../utils/verify.js';
 import crypto from 'crypto';
 import { createPayPalOrder, capturePayPalOrder, getPayPalAccessToken } from '../controllers/paypalController.js';
 import { generateReceiptPdf } from '../utils/pdfGenerator.js';
-import { syncMissingPromotionPayments } from '../controllers/monetization.controller.js';
+import {
+  syncMissingPromotionPayments,
+  activatePromotionFromPayment,
+} from '../controllers/monetization.controller.js';
+import Agent from '../models/agent.model.js';
+import PromotionOrder from '../models/promotionOrder.model.js';
+import {
+  getPromotionPlanById,
+  getAgentTierById,
+  computePromotionPricing,
+} from '../services/monetizationCatalog.js';
 import {
   sendPaymentSuccessEmail,
   sendPaymentFailedEmail,
@@ -76,12 +86,20 @@ const processCoinRedemption = async (payment) => {
     const amountToDebit = Math.min(coinsToRedeem, balanceData.setuCoinsBalance);
 
     if (amountToDebit > 0) {
-      const source = payment.paymentType === 'emi' ? 'loan_emi_discount' : 'redemption_rent_fee';
+      const isPromoType = payment.paymentType === 'listing_boost' || payment.paymentType === 'agent_subscription';
+      const source = payment.paymentType === 'emi'
+        ? 'loan_emi_discount'
+        : isPromoType
+          ? 'redemption_promotion'
+          : 'redemption_rent_fee';
       let description = '';
       if (payment.paymentType === 'emi') {
         const emiMonth = payment.emiDetails?.month || payment.rentMonth || getMeta('month');
         const emiYear = payment.emiDetails?.year || payment.rentYear || getMeta('year');
         description = `Discount applied to Loan EMI (${emiMonth}/${emiYear})`;
+      } else if (isPromoType) {
+        const planName = getMeta('planName') || 'Portfolio Promotion';
+        description = `SetuCoins discount on ${planName}`;
       } else {
         const rentMonth = payment.rentMonth || getMeta('month');
         const rentYear = payment.rentYear || getMeta('year');
@@ -912,6 +930,15 @@ router.post("/verify", verifyToken, async (req, res) => {
     }
 
 
+    // Activate promotion/subscription benefits when paid via PayPal or Sandbox fallback
+    if (payment.paymentType === 'listing_boost' || payment.paymentType === 'agent_subscription') {
+      try {
+        await activatePromotionFromPayment(payment, io);
+      } catch (promoErr) {
+        console.error('Error activating promotion on payment verification:', promoErr);
+      }
+    }
+
     // --- SetuCoins Consistency: Reward general payments (1% cashback) ---
     if (payment.paymentType !== 'monthly_rent' && payment.paymentType !== 'emi') {
       try {
@@ -1695,6 +1722,16 @@ router.post('/razorpay/verify', verifyToken, async (req, res) => {
     // DELAYED SAVE: Finally save the payment as completed
     await payment.save();
 
+    // Activate promotion/subscription benefits when paid via Razorpay
+    if (payment.paymentType === 'listing_boost' || payment.paymentType === 'agent_subscription') {
+      try {
+        const ioInstance = req.app.get('io');
+        await activatePromotionFromPayment(payment, ioInstance);
+      } catch (promoErr) {
+        console.error('Error activating promotion on Razorpay verification:', promoErr);
+      }
+    }
+
     // Handle Service/Movers Booking Success
     if (payment.paymentType === 'service_booking' || payment.paymentType === 'movers_booking') {
       const requestId = payment.metadata?.requestId;
@@ -1710,6 +1747,15 @@ router.post('/razorpay/verify', verifyToken, async (req, res) => {
           paymentId: payment.paymentId,
           status: 'pending' // Confirm it's active now
         });
+      }
+    }
+
+    // Activate promotion/subscription benefits when paid via PayPal or Sandbox fallback
+    if (payment.paymentType === 'listing_boost' || payment.paymentType === 'agent_subscription') {
+      try {
+        await activatePromotionFromPayment(payment, io);
+      } catch (promoErr) {
+        console.error('Error activating promotion on payment verification:', promoErr);
       }
     }
 
@@ -1920,6 +1966,223 @@ router.post("/service-request", verifyToken, async (req, res) => {
   } catch (err) {
     console.error("Error creating service payment intent:", err);
     res.status(500).json({ message: "Server error creating payment." });
+  }
+});
+
+// POST: Create promotion / agent tier payment intent (unified PaymentModal flow)
+router.post("/promotion", verifyToken, async (req, res) => {
+  try {
+    const {
+      kind = 'listing_boost',
+      planId,
+      listingId = null,
+      gateway = 'razorpay',
+      coinsToRedeem = 0,
+      utmCampaign = '',
+    } = req.body;
+
+    const userId = req.user.id;
+    const isAdmin = req.user.role === 'admin' || req.user.role === 'rootadmin';
+
+    const [agentDoc, CoinServiceModule] = await Promise.all([
+      Agent.findOne({ userId, status: 'approved' }),
+      import('../services/coinService.js'),
+    ]);
+    const CoinService = CoinServiceModule.default;
+    const balanceData = await CoinService.getBalance(userId).catch(() => ({ setuCoinsBalance: 0 }));
+    const availableCoins = Number(balanceData?.setuCoinsBalance || 0);
+
+    let agentTierId = 'free';
+    if (agentDoc?.subscription) {
+      const sub = agentDoc.subscription;
+      const isExpired = sub.expiresAt && new Date(sub.expiresAt) <= new Date();
+      agentTierId = isExpired && sub.tier !== 'free' ? 'free' : (sub.tier || 'free');
+    }
+
+    let planName = '';
+    let durationDays = 7;
+    let baseInr = 0;
+    let baseUsd = 0;
+    let targetListing = null;
+    let targetAgent = null;
+
+    if (kind === 'listing_boost') {
+      const plan = getPromotionPlanById(planId);
+      if (!plan) {
+        return res.status(400).json({ message: 'Invalid promotion package selected.' });
+      }
+      if (listingId) {
+        targetListing = await Listing.findById(listingId);
+        if (!targetListing) {
+          return res.status(404).json({ message: 'Property not found.' });
+        }
+        const isOwner = targetListing.userRef && targetListing.userRef.toString() === userId;
+        if (!isOwner && !isAdmin) {
+          return res.status(403).json({ message: 'You can only promote your own property listings.' });
+        }
+        if (!targetListing.isVerified && !isAdmin) {
+          return res.status(400).json({ message: 'Only verified public listings can be promoted.' });
+        }
+      } else if (!isAdmin) {
+        const verifiedCount = await Listing.countDocuments({
+          userRef: userId,
+          isVerified: true,
+          isDeleted: { $ne: true },
+        });
+        if (verifiedCount === 0) {
+          return res.status(400).json({ message: 'Verify at least one property first before activating a portfolio promotion plan.' });
+        }
+      }
+      planName = plan.name;
+      durationDays = plan.durationDays;
+      baseInr = plan.priceInr;
+      baseUsd = plan.priceUsd;
+    } else if (kind === 'agent_subscription') {
+      const tier = getAgentTierById(planId);
+      if (!tier || tier.id === 'free') {
+        return res.status(400).json({ message: 'Select Pro or Elite Agent tier to subscribe.' });
+      }
+      if (!agentDoc) {
+        return res.status(403).json({ message: 'Approved UrbanSetu Agent profile is required to subscribe to a paid tier.' });
+      }
+      targetAgent = agentDoc;
+      planName = tier.name;
+      durationDays = tier.durationDays;
+      baseInr = tier.monthlyPriceInr;
+      baseUsd = tier.monthlyPriceUsd;
+    } else {
+      return res.status(400).json({ message: 'Unsupported promotion checkout type.' });
+    }
+
+    const currency = gateway === 'paypal' ? 'USD' : 'INR';
+    const pricing = computePromotionPricing({
+      basePriceInr: baseInr,
+      basePriceUsd: baseUsd,
+      agentTierId: kind === 'listing_boost' ? agentTierId : 'free',
+      useBoostCredit: false,
+      availableCredits: 0,
+      coinsToRedeem,
+      availableCoins,
+      currency,
+    });
+
+    const resolvedGateway = gateway === 'paypal' ? 'paypal' : 'razorpay';
+    const orderCode = `PRO_${Date.now()}_${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+    const paymentId = generatePaymentId();
+    const receiptNumber = generateReceiptNumber();
+
+    const promoOrder = new PromotionOrder({
+      orderId: orderCode,
+      userId,
+      kind,
+      listingId: targetListing?._id || null,
+      agentId: targetAgent?._id || agentDoc?._id || null,
+      planId,
+      planName,
+      durationDays,
+      baseAmountInr: pricing.baseAmountInr,
+      tierDiscountInr: pricing.tierDiscountInr,
+      coinsRedeemed: pricing.coinsRedeemed,
+      coinDiscountInr: pricing.coinDiscountInr,
+      finalAmountInr: pricing.finalAmountInr,
+      finalAmount: pricing.finalAmount,
+      currency: pricing.currency,
+      gateway: resolvedGateway,
+      receiptNumber,
+      utmCampaign: utmCampaign?.trim() || `${kind}_${planId}`,
+      status: 'pending',
+    });
+
+    let razorpayPayload = null;
+    if (resolvedGateway === 'razorpay') {
+      const hasKeys = Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
+      if (hasKeys) {
+        const { keyId, authHeader } = getRazorpayAuthHeader();
+        const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
+          method: 'POST',
+          headers: {
+            'Authorization': authHeader,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            amount: Math.max(100, Math.round(pricing.finalAmountInr * 100)),
+            currency: 'INR',
+            receipt: receiptNumber,
+            payment_capture: 1,
+            notes: {
+              paymentId,
+              promotionOrderId: orderCode,
+              kind,
+              planId,
+            },
+          }),
+        });
+        const orderData = await rzpRes.json().catch(() => ({}));
+        if (!rzpRes.ok || !orderData.id) {
+          return res.status(502).json({
+            message: orderData?.error?.description || 'Failed to initialize Razorpay order.',
+          });
+        }
+        promoOrder.gatewayOrderId = orderData.id;
+        razorpayPayload = {
+          orderId: orderData.id,
+          amount: orderData.amount,
+          currency: orderData.currency,
+          keyId,
+        };
+      } else {
+        // Explicit sandbox fallback only when Razorpay credentials aren't configured
+        promoOrder.gateway = 'sandbox';
+        promoOrder.gatewayOrderId = `SBX_${orderCode}`;
+      }
+    }
+
+    await promoOrder.save();
+
+    const payment = new Payment({
+      paymentId,
+      userId,
+      listingId: targetListing?._id || null,
+      appointmentId: null,
+      amount: pricing.finalAmount,
+      currency: pricing.currency,
+      paymentType: kind,
+      gateway: promoOrder.gateway,
+      gatewayOrderId: promoOrder.gatewayOrderId || null,
+      status: 'pending',
+      receiptNumber,
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      metadata: {
+        kind,
+        planId,
+        planName,
+        durationDays,
+        baseAmountInr: pricing.baseAmountInr,
+        tierDiscountInr: pricing.tierDiscountInr,
+        coinsRedeemed: pricing.coinsRedeemed,
+        coinDiscountInr: pricing.coinDiscountInr,
+        promotionOrderId: orderCode,
+        agentId: targetAgent?._id?.toString() || null,
+        listingName: targetListing
+          ? `${targetListing.name} (Portfolio Boost)`
+          : (kind === 'agent_subscription' ? planName : 'All Verified Properties (Portfolio Boost)'),
+      },
+    });
+    await payment.save();
+
+    return res.status(201).json({
+      message: 'Promotion payment intent created successfully',
+      payment,
+      pricing,
+      ...(razorpayPayload ? { razorpay: razorpayPayload } : {}),
+      ...(resolvedGateway === 'paypal' ? { paypal: { amount: pricing.finalAmountUsd, currency: 'USD' } } : {}),
+      ...(!razorpayPayload && promoOrder.gateway === 'sandbox'
+        ? { sandbox: { orderId: promoOrder.gatewayOrderId } }
+        : {}),
+    });
+  } catch (err) {
+    console.error("Error creating promotion payment intent:", err);
+    return res.status(500).json({ message: err.message || "Server error creating promotion payment." });
   }
 });
 
@@ -2961,7 +3224,9 @@ router.get("/history", verifyToken, async (req, res) => {
         { paymentId: rx },
         { receiptNumber: rx },
         { 'appointmentId.propertyName': rx },
-        { 'listingId.name': rx }
+        { 'listingId.name': rx },
+        { 'metadata.planName': rx },
+        { 'metadata.listingName': rx }
       ];
     }
     if (fromDate || toDate) {
@@ -3468,15 +3733,14 @@ router.post('/lock/acquire', verifyToken, async (req, res) => {
       return res.status(400).json({ message: 'Appointment ID is required' });
     }
 
-    // Check if appointment exists and user is authorized
-    const appointment = await Booking.findById(appointmentId);
-    if (!appointment) {
-      return res.status(404).json({ message: 'Appointment not found' });
-    }
-
-    // Check if user is the buyer
-    if (appointment.buyerId.toString() !== userId) {
-      return res.status(403).json({ message: 'Unauthorized' });
+    // Synthetic session lock keys (promotion / service / non-booking flows) skip Booking lookup
+    const isSyntheticLockKey = typeof appointmentId === 'string' && !mongoose.Types.ObjectId.isValid(appointmentId);
+    if (!isSyntheticLockKey) {
+      // Check if appointment exists and user is authorized
+      const appointment = await Booking.findById(appointmentId);
+      if (appointment && appointment.buyerId.toString() !== userId) {
+        return res.status(403).json({ message: 'Unauthorized' });
+      }
     }
 
     const now = Date.now();
@@ -3880,7 +4144,9 @@ router.get('/admin/list', verifyToken, async (req, res) => {
         { receiptNumber: rx },
         { 'userId.username': rx },
         { 'appointmentId.propertyName': rx },
-        { 'listingId.name': rx }
+        { 'listingId.name': rx },
+        { 'metadata.planName': rx },
+        { 'metadata.listingName': rx }
       ];
     }
     if (fromDate || toDate) {

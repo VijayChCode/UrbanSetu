@@ -25,9 +25,12 @@ const {
   mockPromotionEventFindOne,
   mockPromotionEventCreate,
   mockPaymentFindOneAndUpdate,
+  mockPaymentFindOne,
+  mockPaymentCreate,
   mockNotificationCreate,
   mockCoinGetBalance,
   mockTriggerSpotlightAlerts,
+  mockEvaluateMilestones,
   mockSendPromotionConfirmationEmail,
   mockListingFind,
 } = vi.hoisted(() => ({
@@ -43,9 +46,12 @@ const {
   mockPromotionEventFindOne: vi.fn().mockResolvedValue(null),
   mockPromotionEventCreate: vi.fn().mockResolvedValue({ _id: 'pe-1' }),
   mockPaymentFindOneAndUpdate: vi.fn().mockResolvedValue({ _id: 'pay-synced-1', paymentId: 'PRO_TEST_1' }),
+  mockPaymentFindOne: vi.fn().mockResolvedValue(null),
+  mockPaymentCreate: vi.fn().mockImplementation(async (doc) => ({ _id: 'pay-created-1', ...doc })),
   mockNotificationCreate: vi.fn().mockResolvedValue({ _id: 'notif-1' }),
   mockCoinGetBalance: vi.fn().mockResolvedValue({ setuCoinsBalance: 500 }),
   mockTriggerSpotlightAlerts: vi.fn().mockResolvedValue({ emailsSent: 2, matchedUsers: 2 }),
+  mockEvaluateMilestones: vi.fn().mockResolvedValue({ notified: true, alertType: 'click_milestone' }),
   mockSendPromotionConfirmationEmail: vi.fn().mockResolvedValue({ success: true }),
   mockListingFind: vi.fn().mockReturnValue({
     select: vi.fn().mockReturnValue({
@@ -105,6 +111,7 @@ vi.mock('../../models/promotionEvent.model.js', () => ({
 
 vi.mock('../../services/engagementService.js', () => ({
   triggerSpotlightAlertsForPromotedPortfolio: mockTriggerSpotlightAlerts,
+  evaluateAndNotifyPromotedMilestones: mockEvaluateMilestones,
 }));
 
 vi.mock('../../utils/emailService.js', () => ({
@@ -113,6 +120,8 @@ vi.mock('../../utils/emailService.js', () => ({
 
 vi.mock('../../models/payment.model.js', () => ({
   default: {
+    findOne: mockPaymentFindOne,
+    create: mockPaymentCreate,
     findOneAndUpdate: mockPaymentFindOneAndUpdate,
   },
 }));
@@ -232,7 +241,7 @@ describe('Monetization Express Router Integration (Supertest)', () => {
         }),
       })
     );
-    expect(mockPaymentFindOneAndUpdate).toHaveBeenCalled();
+    expect(mockPaymentCreate).toHaveBeenCalled();
   });
 
   it('allows portfolio-wide sandbox checkout without a specific listingId and syncs Payment ledger', async () => {
@@ -275,7 +284,7 @@ describe('Monetization Express Router Integration (Supertest)', () => {
     expect(verifyRes.body.success).toBe(true);
     expect(verifyRes.body.coveredListingsCount).toBe(2);
     expect(mockListingUpdateMany).toHaveBeenCalled();
-    expect(mockPaymentFindOneAndUpdate).toHaveBeenCalled();
+    expect(mockPaymentCreate).toHaveBeenCalled();
   });
 
   it('records deduplicated promoted click events via POST /api/monetization/track/:listingId and ignores duplicates & owner', async () => {
@@ -297,6 +306,10 @@ describe('Monetization Express Router Integration (Supertest)', () => {
     expect(mockListingUpdateOne).toHaveBeenCalledWith(
       { _id: 'listing-verified-1', 'promotion.isPromoted': true },
       { $inc: { 'promotion.clicks': 1 } }
+    );
+    expect(mockEvaluateMilestones).toHaveBeenCalledWith(
+      'listing-verified-1',
+      expect.objectContaining({ triggerSource: 'click' })
     );
 
     // Repeat click within 6h window should be deduplicated

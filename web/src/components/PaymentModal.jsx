@@ -268,7 +268,30 @@ const createPaymentLockManager = (appointmentId) => {
   };
 };
 
-const PaymentModal = ({ isOpen, onClose, appointment, onPaymentSuccess, existingPayment, isServicePayment, servicePaymentDetails, isEMIPayment, emiDetails }) => {
+const PaymentModal = ({
+  isOpen,
+  onClose,
+  appointment,
+  onPaymentSuccess,
+  onSuccess,
+  existingPayment,
+  isServicePayment,
+  servicePaymentDetails,
+  isEMIPayment,
+  emiDetails,
+  isPromotionPayment,
+  promotionDetails,
+}) => {
+  const notifyPaymentSuccess = useCallback(
+    (payment, gamification) => {
+      if (typeof onPaymentSuccess === 'function') {
+        onPaymentSuccess(payment, gamification);
+      } else if (typeof onSuccess === 'function') {
+        onSuccess(payment, gamification);
+      }
+    },
+    [onPaymentSuccess, onSuccess]
+  );
   const [loading, setLoading] = useState(false);
   const [paymentData, setPaymentData] = useState(null);
   const [paymentSuccess, setPaymentSuccess] = useState(false);
@@ -388,7 +411,7 @@ const PaymentModal = ({ isOpen, onClose, appointment, onPaymentSuccess, existing
             // Check if it's already completed
             if (existingPayment.status === 'completed' || existingPayment.status === 'paid') {
               toast.success('Payment already completed!');
-              onPaymentSuccess(existingPayment, existingPayment.gamification);
+              notifyPaymentSuccess(existingPayment, existingPayment.gamification);
               setLockAcquired(false);
               setLoading(false);
               onClose();
@@ -682,8 +705,8 @@ const PaymentModal = ({ isOpen, onClose, appointment, onPaymentSuccess, existing
     try {
       setLoading(true);
 
-      // For rental payments, skip appointment status check (contract is the source of truth)
-      if (!appointment.isRentalPayment) {
+      // For rental, service, and promotion payments, skip Booking appointment status checks
+      if (!appointment.isRentalPayment && !isServicePayment && !isPromotionPayment) {
         // Check appointment status before creating payment intent (only for non-rental payments)
         if (appointment.status === 'rejected') {
           toast.error('This appointment has been rejected by the seller. Payment cannot be processed. Please book a new appointment or explore other alternatives.');
@@ -716,6 +739,19 @@ const PaymentModal = ({ isOpen, onClose, appointment, onPaymentSuccess, existing
             gateway: targetGateway,
             isAutoDebit: false,
             coinsToRedeem: monthlyRentContext.coinsToRedeem
+          })
+        });
+      } else if (isPromotionPayment && promotionDetails) {
+        // Unified flow for Property Portfolio Promotions & Agent Tier Subscriptions
+        response = await authenticatedFetch(`${import.meta.env.VITE_API_BASE_URL}/api/payments/promotion`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            kind: promotionDetails.kind || 'listing_boost',
+            planId: promotionDetails.planId,
+            listingId: promotionDetails.listingId || null,
+            coinsToRedeem: promotionDetails.coinsToRedeem || 0,
+            gateway: targetGateway,
           })
         });
       } else if (isEMIPayment && emiDetails) {
@@ -776,7 +812,7 @@ const PaymentModal = ({ isOpen, onClose, appointment, onPaymentSuccess, existing
           toast.success('Payment already completed!');
           // Call onPaymentSuccess with the existing payment
           if (data.payment) {
-            onPaymentSuccess(data.payment, data.gamification);
+            notifyPaymentSuccess(data.payment, data.gamification);
           }
           // Payment already completed, no need to cancel
           setPaymentData(null);
@@ -818,6 +854,15 @@ const PaymentModal = ({ isOpen, onClose, appointment, onPaymentSuccess, existing
     try {
       setLoading(true);
       if (preferredMethod === 'razorpay') {
+        if (!paymentData.razorpay && paymentData.sandbox?.orderId) {
+          setProcessingPayment(true);
+          try {
+            await verifyPayment({ paypalOrderId: paymentData.sandbox.orderId });
+          } finally {
+            setProcessingPayment(false);
+          }
+          return;
+        }
         // Load Razorpay Checkout
         const loadRazorpay = () => new Promise((resolve, reject) => {
           if (window && window.Razorpay) return resolve();
@@ -845,7 +890,11 @@ const PaymentModal = ({ isOpen, onClose, appointment, onPaymentSuccess, existing
           amount: rzpInfo.amount,
           currency: rzpInfo.currency || 'INR',
           name: 'UrbanSetu',
-          description: 'Advance Booking Payment',
+          description: isPromotionPayment
+            ? (promotionDetails?.planName || 'Portfolio Promotion')
+            : isServicePayment
+              ? (appointment?.propertyName || 'Service Booking')
+              : 'Advance Booking Payment',
           order_id: rzpInfo.orderId,
           prefill: {
             name: appointment?.buyerId?.username || '',
@@ -1012,7 +1061,7 @@ const PaymentModal = ({ isOpen, onClose, appointment, onPaymentSuccess, existing
         setPaymentSuccess(true);
         setReceiptUrl(verifyData.receiptUrl);
         toast.success('Payment successful!');
-        onPaymentSuccess(verifyData.payment, verifyData.gamification);
+        notifyPaymentSuccess(verifyData.payment, verifyData.gamification);
       } else {
         toast.error(verifyData.message || 'Payment verification failed');
         if (verifyData.message && verifyData.message.toLowerCase().includes('signature')) {
@@ -1046,7 +1095,7 @@ const PaymentModal = ({ isOpen, onClose, appointment, onPaymentSuccess, existing
         setPaymentSuccess(true);
         setReceiptUrl(verifyData.receiptUrl);
         toast.success('Payment successful!');
-        onPaymentSuccess(verifyData.payment, verifyData.gamification);
+        notifyPaymentSuccess(verifyData.payment, verifyData.gamification);
       } else {
         toast.error(verifyData.message || 'Payment verification failed');
         // If verification failed, mark payment as failed
@@ -1093,7 +1142,7 @@ const PaymentModal = ({ isOpen, onClose, appointment, onPaymentSuccess, existing
   // Don't render modal content until lock is acquired (prevents flash of modal before lock check)
   if (!lockAcquired && !paymentSuccess) {
     return (
-      <div className="fixed inset-0 bg-gradient-to-br from-blue-900/40 to-purple-900/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+      <div className="fixed inset-0 bg-gradient-to-br from-blue-900/40 to-purple-900/40 backdrop-blur-sm flex items-center justify-center z-[90] p-4">
         <div className="rounded-xl shadow-2xl max-w-md w-full bg-gradient-to-br from-white to-blue-50 dark:from-gray-800 dark:to-gray-900 p-8">
           <div className="flex flex-col items-center justify-center">
             <UrbanSetuSpinner size="xl" />
@@ -1105,7 +1154,7 @@ const PaymentModal = ({ isOpen, onClose, appointment, onPaymentSuccess, existing
   }
 
   return (
-    <div className="fixed inset-0 bg-gradient-to-br from-blue-900/40 to-purple-900/40 backdrop-blur-sm flex items-center justify-center z-50 p-4" style={{ overscrollBehavior: 'contain' }}>
+    <div className="fixed inset-0 bg-gradient-to-br from-blue-900/40 to-purple-900/40 backdrop-blur-sm flex items-center justify-center z-[90] p-4" style={{ overscrollBehavior: 'contain' }}>
       <div className="rounded-xl shadow-2xl max-w-md w-full max-h-[90vh] overflow-y-auto bg-gradient-to-br from-white to-blue-50 dark:from-gray-800 dark:to-gray-900">
         {!paymentSuccess ? (
           <>
@@ -1124,7 +1173,15 @@ const PaymentModal = ({ isOpen, onClose, appointment, onPaymentSuccess, existing
                 </button>
               </div>
               <p className="text-gray-600 dark:text-gray-300 mt-2">
-                Complete your advance payment to confirm the booking
+                {isPromotionPayment
+                  ? (promotionDetails?.kind === 'agent_subscription'
+                    ? 'Complete payment to activate your UrbanSetu Agent Tier'
+                    : 'Complete payment to boost all verified properties in your portfolio')
+                  : isServicePayment
+                    ? 'Complete payment to confirm your service request'
+                    : appointment.paymentType === 'monthly_rent'
+                      ? 'Complete your monthly rent payment'
+                      : 'Complete your advance payment to confirm the booking'}
               </p>
               {paymentData && paymentData.payment && !paymentSuccess && (
                 <div className="mt-4 p-3 rounded-lg border-2 bg-gradient-to-r from-yellow-50 to-orange-50 dark:from-yellow-900/20 dark:to-orange-900/20 border-yellow-300 dark:border-yellow-700 shadow-md">
@@ -1191,23 +1248,35 @@ const PaymentModal = ({ isOpen, onClose, appointment, onPaymentSuccess, existing
                         Payment Type:
                       </span>
                       <span className="text-sm font-medium text-blue-600 dark:text-blue-400">
-                        {isEMIPayment ? 'Loan EMI Payment' : (appointment.paymentType === 'monthly_rent' ? 'Monthly Rent' : 'Appointment Booking')}
+                        {isPromotionPayment
+                          ? (promotionDetails?.kind === 'agent_subscription' ? 'Agent Tier Subscription' : 'Portfolio Spotlight Boost')
+                          : isServicePayment
+                            ? (servicePaymentDetails?.type === 'movers' ? 'Movers Booking' : 'Home Service Booking')
+                            : isEMIPayment
+                              ? 'Loan EMI Payment'
+                              : (appointment.paymentType === 'monthly_rent' ? 'Monthly Rent' : 'Appointment Booking')}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-gray-500 dark:text-gray-400">
-                        {appointment.paymentType === 'monthly_rent' ? 'Rent Period:' : 'Appointment Date:'}
+                        {isPromotionPayment
+                          ? 'Coverage & Duration:'
+                          : appointment.paymentType === 'monthly_rent'
+                            ? 'Rent Period:'
+                            : 'Appointment Date:'}
                       </span>
                       <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                        {isEMIPayment && emiDetails
-                          ? `${new Date(0, emiDetails.month - 1).toLocaleString('default', { month: 'long' })} ${emiDetails.year}`
-                          : (appointment.paymentType === 'monthly_rent' && monthlyRentContext
-                            ? `${new Date(0, monthlyRentContext.month - 1).toLocaleString('default', { month: 'long' })} ${monthlyRentContext.year}`
-                            : new Date(appointment.date).toLocaleDateString('en-GB'))
+                        {isPromotionPayment
+                          ? `${promotionDetails?.durationDays || 7} Days${promotionDetails?.kind === 'listing_boost' ? ' · All Verified Properties' : ''}`
+                          : isEMIPayment && emiDetails
+                            ? `${new Date(0, emiDetails.month - 1).toLocaleString('default', { month: 'long' })} ${emiDetails.year}`
+                            : (appointment.paymentType === 'monthly_rent' && monthlyRentContext
+                              ? `${new Date(0, monthlyRentContext.month - 1).toLocaleString('default', { month: 'long' })} ${monthlyRentContext.year}`
+                              : (appointment.date ? new Date(appointment.date).toLocaleDateString('en-GB') : 'Scheduled'))
                         }
                       </span>
                     </div>
-                    {appointment.paymentType !== 'monthly_rent' && (
+                    {appointment.paymentType !== 'monthly_rent' && !isPromotionPayment && appointment.time && (
                       <div className="flex items-center justify-between">
                         <span className="text-sm text-gray-500 dark:text-gray-400">Time:</span>
                         <span className="text-sm font-medium text-gray-700 dark:text-gray-300">{appointment.time}</span>
@@ -1266,6 +1335,18 @@ const PaymentModal = ({ isOpen, onClose, appointment, onPaymentSuccess, existing
                           <span>- ₹ {Number(paymentData.payment.metadata.coinDiscount).toFixed(2)}</span>
                         </div>
                       )}
+                      {isPromotionPayment && Number(paymentData?.pricing?.tierDiscountInr || 0) > 0 && (
+                        <div className="flex justify-between text-green-600 dark:text-green-400 text-sm font-medium">
+                          <span>Agent Tier Discount</span>
+                          <span>- ₹ {Number(paymentData.pricing.tierDiscountInr).toFixed(2)}</span>
+                        </div>
+                      )}
+                      {isPromotionPayment && Number(paymentData?.pricing?.coinDiscountInr || 0) > 0 && (
+                        <div className="flex justify-between text-amber-600 dark:text-amber-400 text-sm font-medium">
+                          <span className="flex items-center gap-1"><FaCoins className="text-xs" /> SetuCoins Discount</span>
+                          <span>- ₹ {Number(paymentData.pricing.coinDiscountInr).toFixed(2)}</span>
+                        </div>
+                      )}
 
                       {/* EMI Breakdown */}
                       {isEMIPayment && emiDetails ? (
@@ -1288,7 +1369,13 @@ const PaymentModal = ({ isOpen, onClose, appointment, onPaymentSuccess, existing
                       ) : (
                         <div className="flex justify-between">
                           <span className="text-gray-600 dark:text-gray-300">
-                            {appointment.paymentType === 'monthly_rent' ? 'Monthly Rent Payment' : 'Advance Payment (Flat)'}
+                            {isPromotionPayment
+                              ? (promotionDetails?.planName || 'Portfolio Promotion')
+                              : isServicePayment
+                                ? (appointment.propertyName || 'Service Booking Fee')
+                                : appointment.paymentType === 'monthly_rent'
+                                  ? 'Monthly Rent Payment'
+                                  : 'Advance Payment (Flat)'}
                           </span>
                           <span className="font-medium text-gray-800 dark:text-white">
                             {preferredMethod === 'razorpay' ? `₹ ${Number((paymentData?.payment?.amount || (paymentData?.payment?.currency === 'INR' ? 100 : 0))).toFixed(2)}` : `$ ${Number((paymentData?.payment?.amount || (paymentData?.payment?.currency === 'USD' ? 5 : 0))).toFixed(2)}`}
@@ -1299,11 +1386,15 @@ const PaymentModal = ({ isOpen, onClose, appointment, onPaymentSuccess, existing
                       <div className="flex justify-between text-sm text-gray-500 dark:text-gray-400">
                         <span>Note</span>
                         <span>
-                          {isEMIPayment
-                            ? (preferredMethod === 'razorpay' ? 'Loan EMI payment via Razorpay' : 'Loan EMI payment via PayPal')
-                            : appointment.paymentType === 'monthly_rent'
-                              ? (preferredMethod === 'razorpay' ? 'Rent payment via Razorpay' : 'Rent payment via PayPal')
-                              : (preferredMethod === 'razorpay' ? '₹100 advance to confirm booking' : '$5 advance to confirm booking')}
+                          {isPromotionPayment
+                            ? (preferredMethod === 'razorpay' ? 'Portfolio promotion via Razorpay' : 'Portfolio promotion via PayPal')
+                            : isServicePayment
+                              ? (preferredMethod === 'razorpay' ? 'Service fee via Razorpay' : 'Service fee via PayPal')
+                              : isEMIPayment
+                                ? (preferredMethod === 'razorpay' ? 'Loan EMI payment via Razorpay' : 'Loan EMI payment via PayPal')
+                                : appointment.paymentType === 'monthly_rent'
+                                  ? (preferredMethod === 'razorpay' ? 'Rent payment via Razorpay' : 'Rent payment via PayPal')
+                                  : (preferredMethod === 'razorpay' ? '₹100 advance to confirm booking' : '$5 advance to confirm booking')}
                         </span>
                       </div>
                     </div>
@@ -1454,7 +1545,9 @@ const PaymentModal = ({ isOpen, onClose, appointment, onPaymentSuccess, existing
                 <FaCheckCircle className="text-6xl text-green-500 mx-auto mb-4" />
                 <h2 className="text-2xl font-bold text-gray-800 dark:text-white mb-2">Payment Successful!</h2>
                 <p className="text-gray-600 dark:text-gray-300">
-                  Your {appointment.paymentType === 'monthly_rent' ? 'rent payment' : 'advance payment'} has been processed successfully.
+                  {isPromotionPayment
+                    ? `${promotionDetails?.planName || 'Portfolio Promotion'} has been activated across your verified properties.`
+                    : `Your ${appointment.paymentType === 'monthly_rent' ? 'rent payment' : 'advance payment'} has been processed successfully.`}
                 </p>
               </div>
 
@@ -1463,7 +1556,9 @@ const PaymentModal = ({ isOpen, onClose, appointment, onPaymentSuccess, existing
                 <div className="space-y-2 text-sm">
                   <div className="flex justify-between">
                     <span className="text-gray-600 dark:text-gray-400">Amount Paid:</span>
-                    <span className="font-medium text-gray-800 dark:text-white">$ {Number(paymentData.payment.amount).toFixed(2)}</span>
+                    <span className="font-medium text-gray-800 dark:text-white">
+                      {paymentData.payment.currency === 'INR' ? '₹' : '$'} {Number(paymentData.payment.amount).toFixed(2)}
+                    </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-gray-600 dark:text-gray-400">Payment ID:</span>
@@ -1488,12 +1583,13 @@ const PaymentModal = ({ isOpen, onClose, appointment, onPaymentSuccess, existing
                 <button
                   onClick={() => {
                     onClose();
-                    // Navigate to MyAppointments
-                    window.location.href = '/user/my-appointments';
+                    if (!isPromotionPayment && !isServicePayment) {
+                      window.location.href = '/user/my-appointments';
+                    }
                   }}
                   className="w-full bg-blue-600 text-white py-3 px-6 rounded-lg font-semibold hover:bg-blue-700 transition-colors"
                 >
-                  View My Appointments
+                  {isPromotionPayment ? 'View Portfolio Analytics' : isServicePayment ? 'Done' : 'View My Appointments'}
                 </button>
               </div>
             </div>

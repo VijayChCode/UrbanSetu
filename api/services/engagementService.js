@@ -3,6 +3,8 @@ import RentLockContract from '../models/rentLockContract.model.js';
 import SavedSearch from '../models/savedSearch.model.js';
 import Notification from '../models/notification.model.js';
 import User from '../models/user.model.js';
+import PropertyView from '../models/propertyView.model.js';
+import PromotionEvent from '../models/promotionEvent.model.js';
 import {
     buildSavedSearchListingQuery,
     appendNotifiedListingIds
@@ -10,6 +12,7 @@ import {
 import {
     sendSearchAlertEmail,
     sendSpotlightPromotionAlertEmail,
+    sendPromotedPropertyMilestoneEmail,
     sendLeaseRenewalReminderEmail,
     sendIncompleteListingOnboardingEmail
 } from '../utils/emailService.js';
@@ -588,5 +591,175 @@ export const triggerSpotlightAlertsForPromotedPortfolio = async (ownerUserId, pl
     } catch (error) {
         console.error('Error in triggerSpotlightAlertsForPromotedPortfolio:', error);
         return { emailsSent: 0, matchedUsers: 0, error: error.message };
+    }
+};
+
+// 5. Intelligent Boosted Property Milestones & Peak Engagement Alerts (Views & Clicks)
+const PROMOTED_VIEW_MILESTONES = [10, 25, 50, 100, 250, 500, 1000, 2500, 5000];
+const PROMOTED_CLICK_MILESTONES = [5, 10, 25, 50, 100, 250, 500, 1000];
+
+export const evaluateAndNotifyPromotedMilestones = async (listingId, options = {}) => {
+    const { triggerSource = 'view', app = null } = options;
+    try {
+        if (!listingId) return { notified: false };
+
+        const listing = await Listing.findById(listingId).select(
+            '_id name city state userRef viewCount imageUrls promotion'
+        );
+        if (!listing || !listing.userRef || !listing.promotion?.isPromoted) {
+            return { notified: false, reason: 'not_promoted' };
+        }
+
+        const now = new Date();
+        if (listing.promotion?.expiresAt && new Date(listing.promotion.expiresAt) <= now) {
+            return { notified: false, reason: 'expired' };
+        }
+
+        const owner = await User.findById(listing.userRef).select('username email');
+        if (!owner?.email) return { notified: false, reason: 'no_owner_email' };
+
+        const views = Number(listing.viewCount || 0);
+        const clicks = Number(listing.promotion?.clicks || 0);
+        const impressions = Number(listing.promotion?.impressions || 0);
+        const ctrPct = impressions > 0 ? ((clicks / impressions) * 100).toFixed(1) : '0.0';
+        const badgeLabel = listing.promotion?.badgeLabel || 'Spotlight';
+
+        let alertPayload = null;
+
+        // 1. Check Click Milestone (highest crossed un-notified milestone)
+        if (triggerSource === 'click' || triggerSource === 'lead') {
+            const notifiedClicks = new Set(listing.promotion?.notifiedClickMilestones || []);
+            const crossedClicks = PROMOTED_CLICK_MILESTONES.filter((m) => clicks >= m && !notifiedClicks.has(m));
+            if (crossedClicks.length > 0) {
+                const highest = crossedClicks[crossedClicks.length - 1];
+                // Atomically record milestone before sending to avoid duplicate emails under concurrent hits
+                const updated = await Listing.findOneAndUpdate(
+                    { _id: listing._id, 'promotion.notifiedClickMilestones': { $ne: highest } },
+                    { $addToSet: { 'promotion.notifiedClickMilestones': { $each: crossedClicks } } },
+                    { new: true }
+                );
+                if (updated) {
+                    alertPayload = {
+                        alertType: 'click_milestone',
+                        headline: `🎯 ${highest} Unique Promoted Clicks Reached!`,
+                        subheadline: `Your ${badgeLabel} boost on "${listing.name}" crossed ${highest} engaged clicks.`,
+                        metricLabel: 'Unique Promoted Clicks',
+                        metricValue: clicks,
+                    };
+                }
+            }
+        }
+
+        // 2. Check View Milestone (if click milestone didn't already trigger in this hit)
+        if (!alertPayload && triggerSource === 'view') {
+            const notifiedViews = new Set(listing.promotion?.notifiedViewMilestones || []);
+            const crossedViews = PROMOTED_VIEW_MILESTONES.filter((m) => views >= m && !notifiedViews.has(m));
+            if (crossedViews.length > 0) {
+                const highest = crossedViews[crossedViews.length - 1];
+                const updated = await Listing.findOneAndUpdate(
+                    { _id: listing._id, 'promotion.notifiedViewMilestones': { $ne: highest } },
+                    { $addToSet: { 'promotion.notifiedViewMilestones': { $each: crossedViews } } },
+                    { new: true }
+                );
+                if (updated) {
+                    alertPayload = {
+                        alertType: 'view_milestone',
+                        headline: `📈 ${highest} Verified Views on Your Boosted Listing!`,
+                        subheadline: `"${listing.name}" has reached ${views} unique views under ${badgeLabel}.`,
+                        metricLabel: 'Verified Property Views',
+                        metricValue: views,
+                    };
+                }
+            }
+        }
+
+        // 3. Check 24h Peak Engagement Surge (at most once per 24 hours per property)
+        const peakCooldownMs = 24 * 60 * 60 * 1000;
+        const canSendPeak =
+            !alertPayload &&
+            (!listing.promotion?.peakAlertSentAt ||
+                now.getTime() - new Date(listing.promotion.peakAlertSentAt).getTime() >= peakCooldownMs);
+
+        let recentViews24h = 0;
+        let recentClicks24h = 0;
+        if (canSendPeak && (triggerSource === 'click' || triggerSource === 'view')) {
+            const since24h = new Date(now.getTime() - peakCooldownMs);
+            [recentViews24h, recentClicks24h] = await Promise.all([
+                PropertyView.countDocuments({ propertyId: listing._id, createdAt: { $gte: since24h } }),
+                PromotionEvent.countDocuments({ listingId: listing._id, eventType: 'click', createdAt: { $gte: since24h } }),
+            ]);
+
+            const isCtrPeak = impressions >= 20 && clicks >= 5 && Number(ctrPct) >= 20;
+            const isVelocityPeak = recentClicks24h >= 5 || recentViews24h >= 15;
+
+            if (isVelocityPeak || isCtrPeak) {
+                const peakCutoff = new Date(now.getTime() - peakCooldownMs);
+                const claimedPeak = await Listing.findOneAndUpdate(
+                    {
+                        _id: listing._id,
+                        $or: [
+                            { 'promotion.peakAlertSentAt': null },
+                            { 'promotion.peakAlertSentAt': { $exists: false } },
+                            { 'promotion.peakAlertSentAt': { $lte: peakCutoff } },
+                        ],
+                    },
+                    { $set: { 'promotion.peakAlertSentAt': now } },
+                    { new: true }
+                );
+                if (claimedPeak) {
+                    alertPayload = {
+                        alertType: 'peak_surge',
+                        headline: isCtrPeak
+                            ? `🔥 High CTR Peak (${ctrPct}%) on "${listing.name}"!`
+                            : `🔥 Peak Visitor Surge on "${listing.name}"!`,
+                        subheadline: `Strong momentum detected over the last 24 hours (${recentViews24h} views · ${recentClicks24h} clicks).`,
+                        metricLabel: recentClicks24h >= 5 ? 'Clicks in Last 24h' : 'Views in Last 24h',
+                        metricValue: recentClicks24h >= 5 ? recentClicks24h : recentViews24h,
+                    };
+                }
+            }
+        }
+
+        if (!alertPayload) {
+            return { notified: false };
+        }
+
+        const mailResult = await sendPromotedPropertyMilestoneEmail(
+            owner.email,
+            owner.username || 'Partner',
+            {
+                propertyId: listing._id,
+                propertyName: listing.name,
+                city: [listing.city, listing.state].filter(Boolean).join(', '),
+                imageUrl: listing.imageUrls?.[0] || '',
+                badgeLabel,
+                views,
+                clicks,
+                impressions,
+                ctrPct,
+                recentViews24h,
+                recentClicks24h,
+                expiresAt: listing.promotion?.expiresAt || null,
+                ...alertPayload,
+            }
+        );
+
+        const notification = await Notification.create({
+            userId: listing.userRef,
+            type: 'platform_update',
+            title: alertPayload.headline,
+            message: `${alertPayload.subheadline} (${views} views · ${clicks} clicks · ${ctrPct}% CTR)`,
+            listingId: listing._id,
+        }).catch(() => null);
+
+        const io = app?.get ? app.get('io') : null;
+        if (notification && io) {
+            io.to(listing.userRef.toString()).emit('notificationCreated', notification);
+        }
+
+        return { notified: Boolean(mailResult?.success), alertType: alertPayload.alertType };
+    } catch (error) {
+        console.warn('evaluateAndNotifyPromotedMilestones warning:', error?.message || error);
+        return { notified: false, error: error.message };
     }
 };

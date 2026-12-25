@@ -9,7 +9,10 @@ import Payment from '../models/payment.model.js';
 import Notification from '../models/notification.model.js';
 import CoinService from '../services/coinService.js';
 import { getPayPalAccessToken } from './paypalController.js';
-import { triggerSpotlightAlertsForPromotedPortfolio } from '../services/engagementService.js';
+import {
+  triggerSpotlightAlertsForPromotedPortfolio,
+  evaluateAndNotifyPromotedMilestones,
+} from '../services/engagementService.js';
 import { sendPromotionPaymentConfirmationEmail } from '../utils/emailService.js';
 import {
   PROMOTION_PLANS,
@@ -53,7 +56,7 @@ const getActiveAgentSubscription = async (userId) => {
   };
 };
 
-const syncPromotionPaymentLedger = async (order, extraMeta = {}) => {
+const syncPromotionPaymentLedger = async (order, extraMeta = {}, existingPaymentDoc = null) => {
   try {
     const metadataMap = {
       kind: order.kind,
@@ -64,39 +67,102 @@ const syncPromotionPaymentLedger = async (order, extraMeta = {}) => {
       tierDiscountInr: order.tierDiscountInr || 0,
       coinsRedeemed: order.coinsRedeemed || 0,
       coinDiscountInr: order.coinDiscountInr || 0,
+      promotionOrderId: order.orderId,
       expiresAt: order.expiresAt ? new Date(order.expiresAt).toISOString() : null,
-      portfolioScope: order.kind === 'listing_boost' ? 'all_verified_properties' : undefined,
+      ...(order.kind === 'listing_boost' ? { portfolioScope: 'all_verified_properties' } : {}),
       ...extraMeta,
     };
 
-    const payment = await Payment.findOneAndUpdate(
-      { paymentId: order.orderId },
-      {
-        $set: {
-          paymentId: order.orderId,
-          userId: order.userId,
-          listingId: order.listingId || null,
-          appointmentId: null,
-          amount: Number(order.finalAmount ?? order.finalAmountInr ?? 0),
-          currency: order.currency || 'INR',
-          paymentType: order.kind,
-          gateway: order.gateway || 'sandbox',
-          gatewayOrderId: order.gatewayOrderId || null,
-          gatewayPaymentId: order.gatewayPaymentId || null,
-          gatewaySignature: order.gatewaySignature || null,
-          receiptNumber: order.receiptNumber || null,
-          receiptUrl: `/api/payments/${order.orderId}/receipt`,
-          status: 'completed',
-          completedAt: order.activatedAt || order.createdAt || new Date(),
-          metadata: metadataMap,
+    // Strip undefined metadata keys cleanly before saving to Map
+    Object.keys(metadataMap).forEach((k) => {
+      if (metadataMap[k] === undefined) delete metadataMap[k];
+    });
+
+    if (existingPaymentDoc) {
+      existingPaymentDoc.listingId = order.listingId || existingPaymentDoc.listingId || null;
+      existingPaymentDoc.status = 'completed';
+      existingPaymentDoc.completedAt = order.activatedAt || existingPaymentDoc.completedAt || new Date();
+      existingPaymentDoc.receiptUrl = existingPaymentDoc.receiptUrl || `/api/payments/${existingPaymentDoc.paymentId}/receipt`;
+      if (existingPaymentDoc.metadata instanceof Map) {
+        Object.entries(metadataMap).forEach(([k, v]) => existingPaymentDoc.metadata.set(k, v));
+      } else {
+        existingPaymentDoc.metadata = { ...(existingPaymentDoc.metadata || {}), ...metadataMap };
+      }
+      if (typeof existingPaymentDoc.save === 'function') {
+        await existingPaymentDoc.save();
+      }
+      return existingPaymentDoc;
+    }
+
+    // Legacy / Boost-Credit orders created directly via PromotionOrder: avoid upsert-$setOnInsert default quirks
+    const existing = typeof Payment.findOne === 'function'
+      ? await Payment.findOne({ $or: [{ paymentId: order.orderId }, { 'metadata.promotionOrderId': order.orderId }] })
+      : null;
+
+    if (existing) {
+      existing.status = 'completed';
+      existing.completedAt = order.activatedAt || existing.completedAt || new Date();
+      existing.gatewayPaymentId = order.gatewayPaymentId || existing.gatewayPaymentId;
+      existing.gatewayOrderId = order.gatewayOrderId || existing.gatewayOrderId;
+      existing.gatewaySignature = order.gatewaySignature || existing.gatewaySignature;
+      if (existing.metadata instanceof Map) {
+        Object.entries(metadataMap).forEach(([k, v]) => existing.metadata.set(k, v));
+      }
+      if (typeof existing.save === 'function') await existing.save();
+      return existing;
+    }
+
+    if (typeof Payment.create === 'function') {
+      const payment = await Payment.create({
+        paymentId: order.orderId,
+        userId: order.userId,
+        listingId: order.listingId || null,
+        appointmentId: null,
+        amount: Number(order.finalAmount ?? order.finalAmountInr ?? 0),
+        currency: order.currency || 'INR',
+        paymentType: order.kind,
+        gateway: order.gateway || 'sandbox',
+        gatewayOrderId: order.gatewayOrderId || null,
+        gatewayPaymentId: order.gatewayPaymentId || null,
+        gatewaySignature: order.gatewaySignature || null,
+        receiptNumber: order.receiptNumber || null,
+        receiptUrl: `/api/payments/${order.orderId}/receipt`,
+        status: 'completed',
+        completedAt: order.activatedAt || order.createdAt || new Date(),
+        createdAt: order.activatedAt || order.createdAt || new Date(),
+        metadata: metadataMap,
+      });
+      return payment;
+    }
+
+    if (typeof Payment.findOneAndUpdate === 'function') {
+      return await Payment.findOneAndUpdate(
+        { paymentId: order.orderId },
+        {
+          $set: {
+            paymentId: order.orderId,
+            userId: order.userId,
+            listingId: order.listingId || null,
+            appointmentId: null,
+            amount: Number(order.finalAmount ?? order.finalAmountInr ?? 0),
+            currency: order.currency || 'INR',
+            paymentType: order.kind,
+            gateway: order.gateway || 'sandbox',
+            gatewayOrderId: order.gatewayOrderId || null,
+            gatewayPaymentId: order.gatewayPaymentId || null,
+            gatewaySignature: order.gatewaySignature || null,
+            receiptNumber: order.receiptNumber || null,
+            receiptUrl: `/api/payments/${order.orderId}/receipt`,
+            status: 'completed',
+            completedAt: order.activatedAt || order.createdAt || new Date(),
+            metadata: metadataMap,
+          },
         },
-        $setOnInsert: {
-          createdAt: order.activatedAt || order.createdAt || new Date(),
-        },
-      },
-      { upsert: true, new: true }
-    );
-    return payment;
+        { upsert: true, new: true }
+      );
+    }
+
+    return null;
   } catch (err) {
     console.warn('Payment ledger sync warning for promotion order:', err.message);
     return null;
@@ -122,10 +188,20 @@ export const syncMissingPromotionPayments = async (userId = null) => {
     if (!orders || orders.length === 0) return 0;
 
     const orderIds = orders.map((o) => o.orderId).filter(Boolean);
-    const existingPayments = await Payment.find({ paymentId: { $in: orderIds } })
-      .select('paymentId')
+    const existingPayments = await Payment.find({
+      $or: [
+        { paymentId: { $in: orderIds } },
+        { 'metadata.promotionOrderId': { $in: orderIds } },
+      ],
+    })
+      .select('paymentId metadata')
       .lean();
-    const existingSet = new Set(existingPayments.map((p) => p.paymentId));
+    const existingSet = new Set();
+    existingPayments.forEach((p) => {
+      if (p.paymentId) existingSet.add(p.paymentId);
+      const promoOrdId = p.metadata?.promotionOrderId || p.metadata?.get?.('promotionOrderId');
+      if (promoOrdId) existingSet.add(promoOrdId);
+    });
 
     const missing = orders.filter((o) => o.orderId && !existingSet.has(o.orderId));
     for (const ord of missing) {
@@ -281,7 +357,8 @@ export const applyActivePortfolioPromotionToListing = async (listing) => {
   return listing;
 };
 
-const activateOrderBenefits = async (order) => {
+export const activateOrderBenefits = async (order, options = {}) => {
+  const { existingPaymentDoc = null } = options;
   const now = new Date();
   const expiresAt = new Date(now.getTime() + order.durationDays * 24 * 60 * 60 * 1000);
 
@@ -400,10 +477,14 @@ const activateOrderBenefits = async (order) => {
     order.status = 'completed';
     await order.save();
 
-    const payment = await syncPromotionPaymentLedger(order, {
-      listingName: listing ? `${listing.name} (Portfolio Boost)` : 'All Verified Properties (Portfolio)',
-      coveredListingsCount,
-    });
+    const payment = await syncPromotionPaymentLedger(
+      order,
+      {
+        listingName: listing ? `${listing.name} (Portfolio Boost)` : 'All Verified Properties (Portfolio)',
+        coveredListingsCount,
+      },
+      existingPaymentDoc
+    );
 
     const isExtension = Boolean(currentExpiry > now);
 
@@ -507,7 +588,11 @@ const activateOrderBenefits = async (order) => {
     order.status = 'completed';
     await order.save();
 
-    const payment = await syncPromotionPaymentLedger(order, { agentName: agent.name, agentTier: tier.id });
+    const payment = await syncPromotionPaymentLedger(
+      order,
+      { agentName: agent.name, agentTier: tier.id },
+      existingPaymentDoc
+    );
 
     await Notification.create({
       userId: order.userId,
@@ -523,8 +608,74 @@ const activateOrderBenefits = async (order) => {
   order.expiresAt = expiresAt;
   order.status = 'completed';
   await order.save();
-  const payment = await syncPromotionPaymentLedger(order);
+  const payment = await syncPromotionPaymentLedger(order, {}, existingPaymentDoc);
   return { payment };
+};
+
+/**
+ * Activates a PromotionOrder / Portfolio Boost / Agent Tier Subscription directly from a verified PaymentModel doc
+ * (triggered by /api/payments/razorpay/verify or /api/payments/verify from PaymentModal.jsx).
+ */
+export const activatePromotionFromPayment = async (payment, io = null) => {
+  if (!payment) return null;
+  const getMeta = (key) => (payment.metadata instanceof Map ? payment.metadata.get(key) : payment.metadata?.[key]);
+  const promotionOrderId = getMeta('promotionOrderId');
+  const kind = getMeta('kind') || payment.paymentType;
+  const planId = getMeta('planId');
+
+  let order = promotionOrderId
+    ? await PromotionOrder.findOne({ orderId: promotionOrderId })
+    : null;
+
+  if (!order && (kind === 'listing_boost' || kind === 'agent_subscription') && planId) {
+    const plan = kind === 'listing_boost' ? getPromotionPlanById(planId) : getAgentTierById(planId);
+    order = new PromotionOrder({
+      orderId: promotionOrderId || `PRO_${payment.paymentId}`,
+      userId: payment.userId,
+      kind,
+      listingId: payment.listingId || null,
+      agentId: getMeta('agentId') || null,
+      planId,
+      planName: getMeta('planName') || plan?.name || 'Portfolio Promotion',
+      durationDays: Number(getMeta('durationDays') || plan?.durationDays || 7),
+      baseAmountInr: Number(getMeta('baseAmountInr') || 0),
+      tierDiscountInr: Number(getMeta('tierDiscountInr') || 0),
+      coinsRedeemed: Number(getMeta('coinsRedeemed') || 0),
+      coinDiscountInr: Number(getMeta('coinDiscountInr') || 0),
+      finalAmountInr: Number(getMeta('finalAmountInr') ?? payment.amount ?? 0),
+      finalAmount: Number(payment.amount ?? 0),
+      currency: payment.currency || 'INR',
+      gateway: payment.gateway || 'razorpay',
+      gatewayOrderId: payment.gatewayOrderId || null,
+      gatewayPaymentId: payment.gatewayPaymentId || null,
+      gatewaySignature: payment.gatewaySignature || null,
+      receiptNumber: payment.receiptNumber || null,
+      utmCampaign: `${kind}_${planId}`,
+    });
+  }
+
+  if (!order) return null;
+  if (order.status === 'completed') {
+    await syncPromotionPaymentLedger(order, {}, payment);
+    return { order, payment };
+  }
+
+  order.gatewayPaymentId = payment.gatewayPaymentId || order.gatewayPaymentId;
+  order.gatewayOrderId = payment.gatewayOrderId || order.gatewayOrderId;
+  order.gatewaySignature = payment.gatewaySignature || order.gatewaySignature;
+  const activated = await activateOrderBenefits(order, { existingPaymentDoc: payment });
+
+  if (io) {
+    io.emit('promotionActivated', {
+      orderId: order.orderId,
+      kind: order.kind,
+      listingId: order.listingId,
+      agentId: order.agentId,
+      planId: order.planId,
+    });
+  }
+
+  return { order, ...activated };
 };
 
 // GET /api/monetization/catalog
@@ -1054,6 +1205,13 @@ export const trackPromotionEvent = async (req, res) => {
       { _id: listingId, 'promotion.isPromoted': true },
       { $inc: { [incField]: 1 } }
     );
+
+    if (eventType === 'click' || eventType === 'lead') {
+      evaluateAndNotifyPromotedMilestones(listingId, {
+        triggerSource: eventType,
+        app: req.app,
+      }).catch(() => {});
+    }
 
     res.status(200).json({ success: true, counted: true });
   } catch (error) {

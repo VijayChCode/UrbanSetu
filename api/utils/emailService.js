@@ -19949,3 +19949,118 @@ export const sendPromotionPaymentConfirmationEmail = async (email, username, ord
   }
 };
 
+// Send Boosted Property Milestone or Peak Engagement Surge Alert Email to Owner
+export const sendPromotedPropertyMilestoneEmail = async (email, username, milestoneData = {}) => {
+  const clientBaseUrl = (process.env.CLIENT_URL || 'https://urbansetu.vercel.app').replace(/\/$/, '');
+  const {
+    propertyId,
+    propertyName = 'Your Property',
+    city = '',
+    imageUrl = '',
+    badgeLabel = 'Spotlight',
+    alertType = 'milestone', // 'view_milestone' | 'click_milestone' | 'peak_surge'
+    headline = 'Spotlight Milestone Reached!',
+    subheadline = 'Your promoted property is gaining strong buyer attention.',
+    metricLabel = 'Milestone',
+    metricValue = 0,
+    views = 0,
+    clicks = 0,
+    impressions = 0,
+    ctrPct = '0.0',
+    recentViews24h = 0,
+    recentClicks24h = 0,
+    expiresAt = null,
+  } = milestoneData || {};
+
+  const isPeak = alertType === 'peak_surge';
+  const accentGradient = isPeak
+    ? 'linear-gradient(135deg,#dc2626 0%,#ea580c 55%,#f59e0b 100%)'
+    : 'linear-gradient(135deg,#4f46e5 0%,#7c3aed 55%,#d97706 100%)';
+
+  const validText = expiresAt
+    ? new Date(expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+    : 'Active';
+
+  const listingUrl = `${clientBaseUrl}/user/listing/${propertyId}`;
+  const analyticsUrl = `${clientBaseUrl}/user/my-listings`;
+
+  const insightTip = isPeak
+    ? `Activity surged over the last 24 hours (${recentViews24h} unique views &amp; ${recentClicks24h} clicks). Respond rapidly to inquiries and ensure photos &amp; rent/sale terms are up to date to convert this peak interest!`
+    : Number(ctrPct) >= 10
+      ? `Your click-through rate (${ctrPct}%) is outperforming typical listings. Buyers clicking your ${badgeLabel} card are highly engaged—keep appointment slots open!`
+      : `Your ${badgeLabel} campaign continues driving steady traffic (${views} unique views, ${clicks} clicks). Consider adding a 360° virtual tour or price highlight to lift conversions even higher.`;
+
+  const mailOptions = {
+    from: `${process.env.EMAIL_FROM_NAME || 'UrbanSetu Spotlight Analytics'} <${process.env.EMAIL_USER}>`,
+    to: email,
+    subject: `${isPeak ? '🔥 Peak Traffic Surge' : '🎯 Spotlight Milestone'}: "${propertyName}" reached ${metricValue} ${metricLabel}!`,
+    html: `
+      <div style="font-family:'Segoe UI',Arial,sans-serif;max-width:600px;margin:0 auto;color:#1f2937;line-height:1.6;">
+        <div style="background:${accentGradient};padding:26px 22px;text-align:center;border-top-left-radius:12px;border-top-right-radius:12px;color:#ffffff;">
+          <span style="display:inline-block;padding:4px 12px;border-radius:999px;background-color:rgba(255,255,255,0.22);font-size:11px;font-weight:800;letter-spacing:0.8px;text-transform:uppercase;margin-bottom:8px;">
+            ${isPeak ? '🔥 PEAK ENGAGEMENT SURGE' : `🚀 ${String(badgeLabel).toUpperCase()} MILESTONE`}
+          </span>
+          <h2 style="margin:0;font-size:22px;font-weight:800;color:#ffffff;">${headline}</h2>
+          <p style="margin:6px 0 0;font-size:13px;color:#fef3c7;">${subheadline}</p>
+        </div>
+
+        <div style="padding:26px;background-color:#ffffff;border:1px solid #e5e7eb;border-top:none;border-bottom-left-radius:12px;border-bottom-right-radius:12px;">
+          <p style="font-size:15px;margin-top:0;">Hi <strong>${username || 'Partner'}</strong>,</p>
+
+          <div style="border:1px solid #fde68a;border-radius:14px;background:linear-gradient(135deg,#fffbeb 0%,#fefce8 100%);padding:18px;text-align:center;margin:16px 0;">
+            ${imageUrl ? `<img src="${imageUrl}" alt="${propertyName}" style="width:100%;max-height:190px;object-fit:cover;border-radius:10px;margin-bottom:14px;" />` : ''}
+            <span style="display:inline-block;font-size:10px;font-weight:800;color:#ffffff;background:linear-gradient(135deg,#f59e0b 0%,#ea580c 100%);padding:3px 10px;border-radius:999px;text-transform:uppercase;">🚀 ${badgeLabel} Active Until ${validText}</span>
+            <h3 style="margin:10px 0 4px;font-size:18px;font-weight:800;color:#111827;">${propertyName}</h3>
+            ${city ? `<p style="margin:0 0 10px;font-size:13px;color:#6b7280;">📍 ${city}</p>` : ''}
+            <div style="font-size:38px;font-weight:900;color:#d97706;line-height:1.1;margin:8px 0 2px;">${Number(metricValue).toLocaleString('en-IN')}</div>
+            <div style="font-size:12px;font-weight:800;color:#92400e;text-transform:uppercase;letter-spacing:0.7px;">${metricLabel}</div>
+          </div>
+
+          <table style="width:100%;border-collapse:separate;border-spacing:8px;margin:14px -8px;">
+            <tr>
+              <td style="width:25%;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px;text-align:center;">
+                <div style="font-size:18px;font-weight:800;color:#1d4ed8;">${Number(views).toLocaleString('en-IN')}</div>
+                <div style="font-size:10px;font-weight:700;color:#475569;text-transform:uppercase;">Views</div>
+              </td>
+              <td style="width:25%;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px;text-align:center;">
+                <div style="font-size:18px;font-weight:800;color:#d97706;">${Number(clicks).toLocaleString('en-IN')}</div>
+                <div style="font-size:10px;font-weight:700;color:#475569;text-transform:uppercase;">Clicks</div>
+              </td>
+              <td style="width:25%;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;padding:10px;text-align:center;">
+                <div style="font-size:18px;font-weight:800;color:#6d28d9;">${Number(impressions).toLocaleString('en-IN')}</div>
+                <div style="font-size:10px;font-weight:700;color:#475569;text-transform:uppercase;">Impr.</div>
+              </td>
+              <td style="width:25%;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;padding:10px;text-align:center;">
+                <div style="font-size:18px;font-weight:800;color:#047857;">${ctrPct}%</div>
+                <div style="font-size:10px;font-weight:700;color:#475569;text-transform:uppercase;">CTR</div>
+              </td>
+            </tr>
+          </table>
+
+          <div style="background-color:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:14px;margin:16px 0;font-size:13px;color:#0c4a6e;">
+            <strong>💡 Performance Insight:</strong> ${insightTip}
+          </div>
+
+          <div style="text-align:center;margin-top:22px;">
+            <a href="${analyticsUrl}" style="display:inline-block;padding:12px 22px;background:linear-gradient(135deg,#4f46e5 0%,#6366f1 100%);color:#ffffff;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;margin-right:8px;">Open Portfolio Analytics</a>
+            <a href="${listingUrl}" style="display:inline-block;padding:12px 18px;background-color:#f3f4f6;color:#374151;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;">View Listing</a>
+          </div>
+
+          <div style="margin-top:22px;padding-top:14px;border-top:1px solid #f1f5f9;font-size:12px;color:#94a3b8;text-align:center;">
+            <p style="margin:0;">© ${new Date().getFullYear()} UrbanSetu Real Estate • Deduplicated 6h Visitor Telemetry</p>
+          </div>
+        </div>
+      </div>
+    `
+  };
+
+  try {
+    const result = await sendEmailWithRetry(mailOptions, 3, 1000, 'essential');
+    return result.success
+      ? createSuccessResponse(result.messageId, 'promoted_property_milestone')
+      : createErrorResponse(new Error(result.error), 'promoted_property_milestone');
+  } catch (error) {
+    return createErrorResponse(error, 'promoted_property_milestone');
+  }
+};
+

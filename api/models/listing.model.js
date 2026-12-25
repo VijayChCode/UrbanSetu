@@ -524,6 +524,18 @@ const listingSchema = new mongoose.Schema({
             type: mongoose.Schema.Types.ObjectId,
             ref: 'PromotionOrder',
             default: null
+        },
+        notifiedViewMilestones: {
+            type: [Number],
+            default: []
+        },
+        notifiedClickMilestones: {
+            type: [Number],
+            default: []
+        },
+        peakAlertSentAt: {
+            type: Date,
+            default: null
         }
     },
 
