@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useSelector } from 'react-redux';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { toast } from 'react-toastify';
@@ -63,7 +63,7 @@ export default function RentalContracts() {
   const [showRenewalModal, setShowRenewalModal] = useState(false);
   const [renewalContract, setRenewalContract] = useState(null);
   const [highlightedContractId, setHighlightedContractId] = useState(null);
-  const [handledDeepLinkKey, setHandledDeepLinkKey] = useState('');
+  const handledDeepLinkRef = useRef('');
   const [signingContract, setSigningContract] = useState(null);
   const [actionLoading, setActionLoading] = useState('');
   const [loans, setLoans] = useState([]);
@@ -88,18 +88,23 @@ export default function RentalContracts() {
 
   // Handle deep-link query params: ?contractId=...&action=renew|view|sign
   useEffect(() => {
-    if (loading) return;
     const params = new URLSearchParams(location.search);
     const contractIdParam = params.get('contractId');
     const actionParam = params.get('action');
-    if (!contractIdParam) return;
+
+    if (!contractIdParam) {
+      handledDeepLinkRef.current = '';
+      return;
+    }
+
+    if (loading) return;
 
     const deepLinkKey = `${contractIdParam}|${actionParam || 'view'}`;
-    if (handledDeepLinkKey === deepLinkKey) return;
+    if (handledDeepLinkRef.current === deepLinkKey) return;
 
     const openTargetContract = (target) => {
       if (!target) return;
-      setHandledDeepLinkKey(deepLinkKey);
+      handledDeepLinkRef.current = deepLinkKey;
       setFilter('all');
       setHighlightedContractId(target.contractId || target._id);
 
@@ -138,6 +143,7 @@ export default function RentalContracts() {
     if (existing) {
       openTargetContract(existing);
     } else {
+      handledDeepLinkRef.current = deepLinkKey;
       // Fallback: fetch contract directly by ID/code
       authenticatedFetch(`${API_BASE_URL}/api/rental/contracts/${encodeURIComponent(contractIdParam)}`)
         .then(async (res) => {
@@ -145,18 +151,37 @@ export default function RentalContracts() {
           if (res.ok && data.contract) {
             openTargetContract(data.contract);
           } else {
-            setHandledDeepLinkKey(deepLinkKey);
             toast.error(data.message || 'Contract not found.');
             navigate('/user/rental-contracts', { replace: true });
           }
         })
         .catch(() => {
-          setHandledDeepLinkKey(deepLinkKey);
           toast.error('Failed to load the requested contract.');
           navigate('/user/rental-contracts', { replace: true });
         });
     }
-  }, [loading, location.search, contracts, handledDeepLinkKey, navigate]);
+  }, [loading, location.search, contracts, navigate]);
+
+  // Allow Escape key to close Contract Details / Review modals
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      if (showSignatureModal) {
+        setShowSignatureModal(false);
+        setSigningContract(null);
+      } else if (showPreviewModal) {
+        setShowPreviewModal(false);
+        setSelectedContract(null);
+        clearDeepLinkParams();
+      } else if (showReviewModal) {
+        setShowReviewModal(false);
+        setSigningContract(null);
+        clearDeepLinkParams();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showPreviewModal, showReviewModal, showSignatureModal, location.search]);
 
   // Listen for payment status updates
   useEffect(() => {
@@ -302,7 +327,6 @@ export default function RentalContracts() {
 
   const clearDeepLinkParams = () => {
     if (location.search) {
-      setHandledDeepLinkKey('');
       navigate('/user/rental-contracts', { replace: true });
     }
   };
@@ -311,8 +335,8 @@ export default function RentalContracts() {
     setShowRenewalModal(false);
     setRenewalContract(null);
     await fetchContracts(false);
+    handledDeepLinkRef.current = '';
     navigate(`/user/rental-contracts?contractId=${encodeURIComponent(targetContractId)}`, { replace: true });
-    setHandledDeepLinkKey('');
   };
 
   const getStatusColor = (status) => {
@@ -1197,8 +1221,26 @@ export default function RentalContracts() {
       {/* Contract Preview Modal */}
       {
         showPreviewModal && selectedContract && (
-          <div className="fixed inset-0 z-50 overflow-y-auto bg-black bg-opacity-50">
-            <div className="flex min-h-full items-center justify-center p-4">
+          <div
+            className="fixed inset-0 z-50 overflow-y-auto bg-black bg-opacity-50"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setShowPreviewModal(false);
+                setSelectedContract(null);
+                clearDeepLinkParams();
+              }
+            }}
+          >
+            <div
+              className="flex min-h-full items-center justify-center p-4"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) {
+                  setShowPreviewModal(false);
+                  setSelectedContract(null);
+                  clearDeepLinkParams();
+                }
+              }}
+            >
               <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-4xl w-full p-6 relative">
                 <div className="flex items-center justify-between mb-4">
                   <h2 className="text-2xl font-bold text-gray-800 dark:text-white">Contract Details</h2>
@@ -1231,8 +1273,26 @@ export default function RentalContracts() {
       {/* Contract Review Modal (for seller/landlord) */}
       {
         showReviewModal && signingContract && (
-          <div className="fixed inset-0 z-50 overflow-y-auto bg-black bg-opacity-50">
-            <div className="flex min-h-full items-center justify-center p-4">
+          <div
+            className="fixed inset-0 z-50 overflow-y-auto bg-black bg-opacity-50"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setShowReviewModal(false);
+                setSigningContract(null);
+                clearDeepLinkParams();
+              }
+            }}
+          >
+            <div
+              className="flex min-h-full items-center justify-center p-4"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) {
+                  setShowReviewModal(false);
+                  setSigningContract(null);
+                  clearDeepLinkParams();
+                }
+              }}
+            >
               <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-4xl w-full p-6 relative">
                 <div className="flex items-center justify-between mb-4">
                   <h2 className="text-2xl font-bold text-gray-800 dark:text-white">Review Contract</h2>
@@ -1240,6 +1300,7 @@ export default function RentalContracts() {
                     onClick={() => {
                       setShowReviewModal(false);
                       setSigningContract(null);
+                      clearDeepLinkParams();
                     }}
                     className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-2xl"
                   >
@@ -1397,8 +1458,8 @@ export default function RentalContracts() {
               setRenewalContract(null);
               setSigningContract(newContract);
               setShowReviewModal(true);
+              handledDeepLinkRef.current = `${newContract.contractId}|view`;
               navigate(`/user/rental-contracts?contractId=${encodeURIComponent(newContract.contractId)}`, { replace: true });
-              setHandledDeepLinkKey(`${newContract.contractId}|view`);
             }
           }}
           onOpenContract={handleOpenContractById}

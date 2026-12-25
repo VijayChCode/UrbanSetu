@@ -165,7 +165,7 @@ export default function ContractPreview({ contract, listing, tenant, landlord, o
                 <p className="font-semibold text-gray-800 dark:text-white">₹{(contract.maintenanceCharges || listing?.maintenanceCharges || 0).toLocaleString('en-IN')}/month</p>
               </div>
             )}
-            {contract.advanceRent && contract.advanceRent > 0 && (
+            {contract.advanceRent > 0 && (
               <div>
                 <p className="text-gray-600 dark:text-gray-400">Advance Rent</p>
                 <p className="font-semibold text-gray-800 dark:text-white">{contract.advanceRent} month(s)</p>

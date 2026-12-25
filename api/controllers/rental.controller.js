@@ -409,6 +409,7 @@ export const getContract = async (req, res, next) => {
 
     // If active, fetch wallet and payment schedule
     let contractObj = contract.toObject();
+    contractObj.renewalStats = getRenewalStats(contractObj);
     if (contract.status === 'active') {
       try {
         const RentWallet = (await import('../models/rentWallet.model.js')).default;
@@ -484,6 +485,7 @@ export const listContracts = async (req, res, next) => {
       contracts.map(async (contract) => {
         // Fetch checklist statuses
         const contractObj = contract.toObject();
+        contractObj.renewalStats = getRenewalStats(contractObj);
         try {
           const MoveInOutChecklist = (await import('../models/moveInOutChecklist.model.js')).default;
           const checklists = await MoveInOutChecklist.find({ contractId: contract._id }).select('type status');
@@ -3017,11 +3019,13 @@ export const submitRentalRating = async (req, res, next) => {
     // Send notification to the rated party
     const io = req.app.get('io');
     const contractPopulated = await RentLockContract.findById(contract._id)
-      .populate('listingId', 'name address');
+      .populate('listingId', 'name address propertyNumber landmark city district state pincode');
 
     if (contractPopulated) {
       const listing = contractPopulated.listingId;
+      const propertyName = listing?.name || 'Property';
       const ratedUserId = role === 'tenant' ? contract.landlordId._id : contract.tenantId._id;
+      const oppositeRole = role === 'tenant' ? 'landlord' : 'tenant';
       const raterUsername = role === 'tenant' ? contract.tenantId.username : contract.landlordId.username;
       const ratedUser = await User.findById(ratedUserId);
 
@@ -3029,14 +3033,14 @@ export const submitRentalRating = async (req, res, next) => {
         userId: ratedUserId,
         type: 'rent_rating_received',
         title: 'New Rental Rating Received',
-        message: `You have received a new rating from ${raterUsername} for your rental contract at ${listing.name}.`,
+        message: `You have received a new rating from ${raterUsername} for your rental contract at ${propertyName}.`,
         meta: {
           contractId: contract._id,
-          listingId: listing._id,
+          listingId: listing?._id,
           ratingId: rating._id,
           ratedBy: userId
         },
-        actionUrl: `/user/rental-ratings?contractId=${contract._id}`,
+        actionUrl: `/user/rental-ratings?contractId=${contract._id}&role=${oppositeRole}`,
         io
       });
 
@@ -3044,13 +3048,13 @@ export const submitRentalRating = async (req, res, next) => {
       if (ratedUser?.email) {
         const clientUrl = process.env.CLIENT_URL || 'https://urbansetu.vercel.app';
         const overallRating = role === 'tenant'
-          ? rating.tenantRating?.overallRating || 0
-          : rating.landlordRating?.overallRating || 0;
+          ? rating.tenantToLandlordRating?.overallRating || 0
+          : rating.landlordToTenantRating?.overallRating || 0;
         await sendRatingReceivedEmail(ratedUser.email, {
-          propertyName: listing.name,
+          propertyName,
           ratedByName: raterUsername,
           overallRating,
-          ratingUrl: `${clientUrl}/user/rental-ratings?contractId=${contract._id}`
+          ratingUrl: `${clientUrl}/user/rental-ratings?contractId=${contract._id}&role=${oppositeRole}`
         });
       }
     }
@@ -3058,7 +3062,16 @@ export const submitRentalRating = async (req, res, next) => {
     // Populate for response
     await rating.populate('tenantId', 'username email avatar');
     await rating.populate('landlordId', 'username email avatar');
-    await rating.populate('contractId', 'contractId');
+    await rating.populate({
+      path: 'contractId',
+      select: 'contractId listingId lockedRentAmount startDate endDate status tenantId landlordId',
+      populate: {
+        path: 'listingId',
+        select: 'name address propertyNumber landmark city district state pincode imageUrls type',
+        strictPopulate: false
+      },
+      strictPopulate: false
+    });
 
     res.json({
       success: true,
@@ -3095,7 +3108,16 @@ export const getRentalRating = async (req, res, next) => {
     const rating = await RentalRating.findOne({ contractId: contract._id })
       .populate('tenantId', 'username email avatar')
       .populate('landlordId', 'username email avatar')
-      .populate('contractId', 'contractId listingId');
+      .populate({
+        path: 'contractId',
+        select: 'contractId listingId lockedRentAmount startDate endDate status tenantId landlordId',
+        populate: {
+          path: 'listingId',
+          select: 'name address propertyNumber landmark city district state pincode imageUrls type',
+          strictPopulate: false
+        },
+        strictPopulate: false
+      });
 
     if (!rating) {
       return res.json({
@@ -3137,10 +3159,10 @@ export const listRentalRatings = async (req, res, next) => {
     const ratings = await RentalRating.find(query)
       .populate({
         path: 'contractId',
-        select: 'contractId listingId',
+        select: 'contractId listingId lockedRentAmount startDate endDate status tenantId landlordId',
         populate: {
           path: 'listingId',
-          select: 'name address city state imageUrls',
+          select: 'name address propertyNumber landmark city district state pincode imageUrls type',
           strictPopulate: false // Don't fail if listingId is missing
         },
         strictPopulate: false // Don't fail if contractId is invalid
@@ -3195,10 +3217,11 @@ export const listAllRatings = async (req, res, next) => {
     let ratings = await RentalRating.find(query)
       .populate({
         path: 'contractId',
-        select: 'contractId listingId lockedRentAmount startDate endDate',
+        select: 'contractId listingId lockedRentAmount startDate endDate status tenantId landlordId',
         populate: {
           path: 'listingId',
-          select: 'name address city state imageUrls type'
+          select: 'name address propertyNumber landmark city district state pincode imageUrls type',
+          strictPopulate: false
         },
         options: { strictPopulate: false } // Don't fail if contractId is invalid
       })
@@ -4735,6 +4758,93 @@ export const addContractClause = async (req, res, next) => {
   }
 };
 
+// Renewal attempt limits (enforced server-side and exposed to frontend)
+const MAX_RENEWAL_SUBMISSIONS = 3;
+const MAX_RENEWAL_CANCELLATIONS = 2;
+
+const getRenewalStats = (contract) => {
+  const history = Array.isArray(contract?.renewalHistory) ? contract.renewalHistory : [];
+  const counts = {
+    tenant: { submissions: 0, cancellations: 0, rejections: 0 },
+    landlord: { submissions: 0, cancellations: 0, rejections: 0 }
+  };
+
+  if (history.length > 0) {
+    for (const entry of history) {
+      const role = entry.actorRole === 'landlord' ? 'landlord' : 'tenant';
+      if (entry.action === 'submitted') counts[role].submissions += 1;
+      else if (entry.action === 'cancelled') counts[role].cancellations += 1;
+      else if (entry.action === 'rejected') counts[role].rejections += 1;
+    }
+  } else if (contract?.renewalRequest && contract.renewalRequest.status && contract.renewalRequest.status !== 'none') {
+    // Backwards-compatibility for renewal requests created before renewalHistory existed
+    const reqRole = contract.renewalRequest.requestedByRole === 'landlord' ? 'landlord' : 'tenant';
+    counts[reqRole].submissions += 1;
+    if (contract.renewalRequest.status === 'cancelled') {
+      counts[reqRole].cancellations += 1;
+    } else if (contract.renewalRequest.status === 'rejected') {
+      const responderRole = reqRole === 'landlord' ? 'tenant' : 'landlord';
+      counts[responderRole].rejections += 1;
+    }
+  }
+
+  return {
+    maxSubmissions: MAX_RENEWAL_SUBMISSIONS,
+    maxCancellations: MAX_RENEWAL_CANCELLATIONS,
+    tenant: {
+      ...counts.tenant,
+      submissionsRemaining: Math.max(0, MAX_RENEWAL_SUBMISSIONS - counts.tenant.submissions),
+      cancellationsRemaining: Math.max(0, MAX_RENEWAL_CANCELLATIONS - counts.tenant.cancellations)
+    },
+    landlord: {
+      ...counts.landlord,
+      submissionsRemaining: Math.max(0, MAX_RENEWAL_SUBMISSIONS - counts.landlord.submissions),
+      cancellationsRemaining: Math.max(0, MAX_RENEWAL_CANCELLATIONS - counts.landlord.cancellations)
+    }
+  };
+};
+
+// Backfill renewalHistory with an existing legacy renewalRequest if history is empty
+const ensureLegacyRenewalHistory = (contract) => {
+  if (!Array.isArray(contract.renewalHistory)) {
+    contract.renewalHistory = [];
+  }
+  if (
+    contract.renewalHistory.length === 0 &&
+    contract.renewalRequest &&
+    contract.renewalRequest.status &&
+    contract.renewalRequest.status !== 'none' &&
+    contract.renewalRequest.requestedBy
+  ) {
+    const reqRole = contract.renewalRequest.requestedByRole === 'landlord' ? 'landlord' : 'tenant';
+    contract.renewalHistory.push({
+      action: 'submitted',
+      actorId: contract.renewalRequest.requestedBy?._id || contract.renewalRequest.requestedBy,
+      actorRole: reqRole,
+      proposedRentAmount: contract.renewalRequest.proposedRentAmount,
+      proposedDuration: contract.renewalRequest.proposedDuration,
+      proposedPlan: contract.renewalRequest.proposedPlan,
+      proposedStartDate: contract.renewalRequest.proposedStartDate,
+      proposedMaintenanceCharges: contract.renewalRequest.proposedMaintenanceCharges,
+      proposedSecurityDeposit: contract.renewalRequest.proposedSecurityDeposit,
+      note: contract.renewalRequest.message || '',
+      createdAt: contract.renewalRequest.requestedAt || new Date()
+    });
+    if (contract.renewalRequest.status === 'cancelled' || contract.renewalRequest.status === 'rejected' || contract.renewalRequest.status === 'accepted') {
+      const responderRole = contract.renewalRequest.status === 'cancelled'
+        ? reqRole
+        : (reqRole === 'landlord' ? 'tenant' : 'landlord');
+      contract.renewalHistory.push({
+        action: contract.renewalRequest.status,
+        actorId: contract.renewalRequest.respondedBy?._id || contract.renewalRequest.respondedBy || (contract.renewalRequest.requestedBy?._id || contract.renewalRequest.requestedBy),
+        actorRole: responderRole,
+        note: contract.renewalRequest.responseNote || '',
+        createdAt: contract.renewalRequest.respondedAt || new Date()
+      });
+    }
+  }
+};
+
 // Helper to resolve contract by contractId string or MongoDB ObjectId
 const resolveContract = async (contractId, populateFields = []) => {
   let query = RentLockContract.findOne({ contractId });
@@ -4798,6 +4908,16 @@ export const requestLeaseRenewal = async (req, res, next) => {
 
     if (contract.renewalRequest?.status === 'pending') {
       return res.status(400).json({ message: "A renewal request is already pending for this contract." });
+    }
+
+    // Enforce per-role renewal submission limit
+    const roleKey = isLandlord ? 'landlord' : 'tenant';
+    const currentStats = getRenewalStats(contract);
+    if (currentStats[roleKey].submissions >= MAX_RENEWAL_SUBMISSIONS) {
+      return res.status(429).json({
+        message: `Renewal proposal limit reached (${MAX_RENEWAL_SUBMISSIONS}/${MAX_RENEWAL_SUBMISSIONS}) for this contract. Please discuss directly via appointment chat or contact support.`,
+        renewalStats: currentStats
+      });
     }
 
     // Check renewal window (allow expired contracts or active contracts within max(renewalNoticeDays, 90) days)
@@ -4873,6 +4993,21 @@ export const requestLeaseRenewal = async (req, res, next) => {
       newContractId: null
     };
 
+    ensureLegacyRenewalHistory(contract);
+    contract.renewalHistory.push({
+      action: 'submitted',
+      actorId: userId,
+      actorRole: isLandlord ? 'landlord' : 'tenant',
+      proposedRentAmount: rentAmount,
+      proposedDuration: duration,
+      proposedPlan: plan,
+      proposedStartDate: startDateObj,
+      proposedMaintenanceCharges: maintenanceCharges,
+      proposedSecurityDeposit: securityDeposit,
+      note: contract.renewalRequest.message,
+      createdAt: new Date()
+    });
+
     await contract.save();
 
     // Notify other party
@@ -4923,10 +5058,13 @@ export const requestLeaseRenewal = async (req, res, next) => {
 
     await contract.populate('renewalRequest.requestedBy', 'username email avatar');
 
+    const responseContract = contract.toObject();
+    responseContract.renewalStats = getRenewalStats(responseContract);
+
     res.json({
       success: true,
       message: "Lease renewal proposal sent successfully.",
-      contract
+      contract: responseContract
     });
   } catch (error) {
     next(error);
@@ -4977,10 +5115,33 @@ export const respondToLeaseRenewal = async (req, res, next) => {
       if (!isRequester) {
         return res.status(403).json({ message: "Only the requester can cancel a pending renewal proposal." });
       }
+      const actorRole = isLandlord ? 'landlord' : 'tenant';
+      const currentStats = getRenewalStats(contract);
+      if (currentStats[actorRole].cancellations >= MAX_RENEWAL_CANCELLATIONS) {
+        return res.status(429).json({
+          message: `Cancellation limit reached (${MAX_RENEWAL_CANCELLATIONS}/${MAX_RENEWAL_CANCELLATIONS}) for this contract. Please wait for the other party to respond.`,
+          renewalStats: currentStats
+        });
+      }
+
+      ensureLegacyRenewalHistory(contract);
       contract.renewalRequest.status = 'cancelled';
       contract.renewalRequest.respondedBy = userId;
       contract.renewalRequest.respondedAt = new Date();
       contract.renewalRequest.responseNote = note;
+      contract.renewalHistory.push({
+        action: 'cancelled',
+        actorId: userId,
+        actorRole,
+        proposedRentAmount: contract.renewalRequest.proposedRentAmount,
+        proposedDuration: contract.renewalRequest.proposedDuration,
+        proposedPlan: contract.renewalRequest.proposedPlan,
+        proposedStartDate: contract.renewalRequest.proposedStartDate,
+        proposedMaintenanceCharges: contract.renewalRequest.proposedMaintenanceCharges,
+        proposedSecurityDeposit: contract.renewalRequest.proposedSecurityDeposit,
+        note,
+        createdAt: new Date()
+      });
       await contract.save();
 
       if (otherParty?._id) {
@@ -5012,10 +5173,13 @@ export const respondToLeaseRenewal = async (req, res, next) => {
         }
       }
 
+      const cancelledContract = contract.toObject();
+      cancelledContract.renewalStats = getRenewalStats(cancelledContract);
+
       return res.json({
         success: true,
         message: "Renewal request cancelled.",
-        contract
+        contract: cancelledContract
       });
     }
 
@@ -5025,10 +5189,25 @@ export const respondToLeaseRenewal = async (req, res, next) => {
     }
 
     if (action === 'reject') {
+      const actorRole = isLandlord ? 'landlord' : 'tenant';
+      ensureLegacyRenewalHistory(contract);
       contract.renewalRequest.status = 'rejected';
       contract.renewalRequest.respondedBy = userId;
       contract.renewalRequest.respondedAt = new Date();
       contract.renewalRequest.responseNote = note;
+      contract.renewalHistory.push({
+        action: 'rejected',
+        actorId: userId,
+        actorRole,
+        proposedRentAmount: contract.renewalRequest.proposedRentAmount,
+        proposedDuration: contract.renewalRequest.proposedDuration,
+        proposedPlan: contract.renewalRequest.proposedPlan,
+        proposedStartDate: contract.renewalRequest.proposedStartDate,
+        proposedMaintenanceCharges: contract.renewalRequest.proposedMaintenanceCharges,
+        proposedSecurityDeposit: contract.renewalRequest.proposedSecurityDeposit,
+        note,
+        createdAt: new Date()
+      });
       await contract.save();
 
       if (otherParty?._id) {
@@ -5062,10 +5241,13 @@ export const respondToLeaseRenewal = async (req, res, next) => {
         }
       }
 
+      const rejectedContract = contract.toObject();
+      rejectedContract.renewalStats = getRenewalStats(rejectedContract);
+
       return res.json({
         success: true,
         message: "Renewal proposal declined.",
-        contract
+        contract: rejectedContract
       });
     }
 
@@ -5119,12 +5301,26 @@ export const respondToLeaseRenewal = async (req, res, next) => {
 
     await newContract.save();
 
+    ensureLegacyRenewalHistory(contract);
     contract.renewalRequest.status = 'accepted';
     contract.renewalRequest.respondedBy = userId;
     contract.renewalRequest.respondedAt = new Date();
     contract.renewalRequest.responseNote = note;
     contract.renewalRequest.newContractId = newContract._id;
     contract.renewedToContractId = newContract._id;
+    contract.renewalHistory.push({
+      action: 'accepted',
+      actorId: userId,
+      actorRole: isLandlord ? 'landlord' : 'tenant',
+      proposedRentAmount: newContract.lockedRentAmount,
+      proposedDuration: newContract.lockDuration,
+      proposedPlan: newContract.rentLockPlan,
+      proposedStartDate: newContract.startDate,
+      proposedMaintenanceCharges: newContract.maintenanceCharges,
+      proposedSecurityDeposit: newContract.securityDeposit,
+      note,
+      createdAt: new Date()
+    });
     await contract.save();
 
     // Notify requester so both parties can digitally sign the new renewal contract
@@ -5173,10 +5369,13 @@ export const respondToLeaseRenewal = async (req, res, next) => {
     await contract.populate('renewalRequest.newContractId', 'contractId status startDate endDate');
     await contract.populate('renewedToContractId', 'contractId status startDate endDate');
 
+    const acceptedContract = contract.toObject();
+    acceptedContract.renewalStats = getRenewalStats(acceptedContract);
+
     res.status(201).json({
       success: true,
       message: "Renewal accepted! New contract created and ready for digital signatures.",
-      contract,
+      contract: acceptedContract,
       newContract
     });
   } catch (error) {

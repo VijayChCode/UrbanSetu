@@ -104,15 +104,20 @@ export default function RatingForm({ contract, role, currentUser, onSuccess, onC
 
   const isTenant = role === 'tenant';
   const otherParty = isTenant ? contract.landlordId : contract.tenantId;
+  const rentAmount = Number(contract?.lockedRentAmount);
+  const hasRentAmount = Number.isFinite(rentAmount) && rentAmount > 0;
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       {/* Contract Info */}
       <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4 mb-4">
         <h3 className="font-semibold text-blue-800 dark:text-blue-200 mb-1">{contract.listingId?.name || 'Property'}</h3>
-        <p className="text-sm text-blue-700 dark:text-blue-300">Contract ID: {contract.contractId}</p>
+        <p className="text-sm text-blue-700 dark:text-blue-300">Contract ID: {contract.contractId || 'N/A'}</p>
+        {hasRentAmount && (
+          <p className="text-sm text-blue-700 dark:text-blue-300">Rent: ₹{rentAmount.toLocaleString('en-IN')}/month</p>
+        )}
         <p className="text-sm text-blue-700 dark:text-blue-300">
-          {isTenant ? 'Landlord' : 'Tenant'}: {otherParty?.username || 'Unknown'}
+          {isTenant ? 'Landlord' : 'Tenant'}: {otherParty?.username || otherParty?.email || 'Unknown'}
         </p>
       </div>
 

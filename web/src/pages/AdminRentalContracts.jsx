@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useSelector } from 'react-redux';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { toast } from 'react-toastify';
@@ -52,7 +52,7 @@ export default function AdminRentalContracts() {
   const [statusAction, setStatusAction] = useState(null); // 'terminate', 'reject', 'activate'
   const [statusReason, setStatusReason] = useState('');
   const [actionLoading, setActionLoading] = useState('');
-  const [handledDeepLink, setHandledDeepLink] = useState('');
+  const handledDeepLinkRef = useRef('');
 
   useEffect(() => {
     if (!currentUser) {
@@ -73,10 +73,13 @@ export default function AdminRentalContracts() {
 
   // Handle ?contractId=... deep links for admins
   useEffect(() => {
-    if (loading || contracts.length === 0) return;
     const params = new URLSearchParams(location.search);
     const contractIdParam = params.get('contractId');
-    if (!contractIdParam || handledDeepLink === contractIdParam) return;
+    if (!contractIdParam) {
+      handledDeepLinkRef.current = '';
+      return;
+    }
+    if (loading || contracts.length === 0 || handledDeepLinkRef.current === contractIdParam) return;
 
     const found = contracts.find(
       (c) =>
@@ -85,12 +88,12 @@ export default function AdminRentalContracts() {
         String(c._id) === contractIdParam
     );
     if (found) {
-      setHandledDeepLink(contractIdParam);
+      handledDeepLinkRef.current = contractIdParam;
       setStatusFilter('all');
       setSelectedContract(found);
       setShowPreviewModal(true);
     }
-  }, [loading, contracts, location.search, handledDeepLink]);
+  }, [loading, contracts, location.search]);
 
   // Listen for payment status updates
   useEffect(() => {

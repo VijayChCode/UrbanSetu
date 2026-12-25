@@ -209,6 +209,34 @@ const rentLockContractSchema = new mongoose.Schema({
       default: null
     }
   },
+  renewalHistory: [{
+    action: {
+      type: String,
+      enum: ['submitted', 'cancelled', 'rejected', 'accepted'],
+      required: true
+    },
+    actorId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true
+    },
+    actorRole: {
+      type: String,
+      enum: ['tenant', 'landlord'],
+      required: true
+    },
+    proposedRentAmount: Number,
+    proposedDuration: Number,
+    proposedPlan: String,
+    proposedStartDate: Date,
+    proposedMaintenanceCharges: Number,
+    proposedSecurityDeposit: Number,
+    note: String,
+    createdAt: {
+      type: Date,
+      default: Date.now
+    }
+  }],
 
   // Move-in/Move-out
   moveInDate: {
