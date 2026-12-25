@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSelector } from 'react-redux';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
@@ -47,12 +47,14 @@ export default function RentalRatings() {
   const [ratings, setRatings] = useState([]);
   const [contracts, setContracts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [contractsLoaded, setContractsLoaded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [selectedContract, setSelectedContract] = useState(null);
   const [showRatingForm, setShowRatingForm] = useState(false);
   const [ratingRole, setRatingRole] = useState(null); // 'tenant' or 'landlord'
   const [showRatingDisplay, setShowRatingDisplay] = useState(false);
   const [selectedRating, setSelectedRating] = useState(null);
+  const handledDeepLinkRef = useRef('');
   const [filters, setFilters] = useState({
     role: 'all', // 'all', 'tenant', 'landlord'
     status: 'all', // 'all', 'pending_action', 'partial', 'complete'
@@ -135,6 +137,8 @@ export default function RentalRatings() {
       }
     } catch (error) {
       console.error('Error fetching contracts:', error);
+    } finally {
+      setContractsLoaded(true);
     }
     return null;
   }, []);
@@ -157,14 +161,27 @@ export default function RentalRatings() {
     fetchContracts();
   }, [currentUserId, navigate, fetchRatings, fetchContracts]);
 
-  // Handle URL parameters - auto-open rating form or display modal
+  const clearDeepLinkParams = useCallback(() => {
+    if (location.search) {
+      navigate('/user/rental-ratings', { replace: true });
+    }
+  }, [location.search, navigate]);
+
+  // Handle URL parameters - auto-open rating form or display modal (never allow re-rating)
   useEffect(() => {
-    if (!currentUserId || loading) return;
     const searchParams = new URLSearchParams(location.search);
     const contractIdParam = searchParams.get('contractId');
     const roleParam = searchParams.get('role');
 
-    if (!contractIdParam) return;
+    if (!contractIdParam) {
+      handledDeepLinkRef.current = '';
+      return;
+    }
+
+    if (!currentUserId || loading || !contractsLoaded) return;
+
+    const deepLinkKey = `${contractIdParam}|${roleParam || ''}`;
+    if (handledDeepLinkRef.current === deepLinkKey) return;
 
     const existingRating = ratings.find(r =>
       getEntityId(r.contractId) === contractIdParam ||
@@ -190,18 +207,37 @@ export default function RentalRatings() {
           ? Boolean(ratingObj?.landlordToTenantRating?.overallRating)
           : false;
 
-      if (ratingObj && (!resolvedRole || alreadyRated)) {
+      handledDeepLinkRef.current = deepLinkKey;
+
+      if (ratingObj && (alreadyRated || ratingObj.bothRated || !resolvedRole)) {
+        if (alreadyRated) {
+          toast.info('You have already submitted your rating for this contract.');
+        }
         setSelectedRating(ratingObj);
         setSelectedContract(enriched);
         setShowRatingDisplay(true);
         setShowRatingForm(false);
-      } else if (resolvedRole && ((resolvedRole === 'tenant' && isTenant) || (resolvedRole === 'landlord' && isLandlord))) {
+        return;
+      }
+
+      if (resolvedRole && ((resolvedRole === 'tenant' && isTenant) || (resolvedRole === 'landlord' && isLandlord))) {
         setSelectedContract(enriched);
         setRatingRole(resolvedRole);
         setShowRatingForm(true);
         setShowRatingDisplay(false);
-        const newUrl = `/user/rental-ratings?contractId=${contractIdParam}&role=${resolvedRole}`;
+        const newUrl = `/user/rental-ratings?contractId=${encodeURIComponent(contractIdParam)}&role=${resolvedRole}`;
         window.history.replaceState({}, '', newUrl);
+        return;
+      }
+
+      if (ratingObj) {
+        setSelectedRating(ratingObj);
+        setSelectedContract(enriched);
+        setShowRatingDisplay(true);
+        setShowRatingForm(false);
+      } else {
+        toast.error('You are not authorized to rate this contract.');
+        navigate('/user/rental-ratings', { replace: true });
       }
     };
 
@@ -210,16 +246,17 @@ export default function RentalRatings() {
       return;
     }
 
-    // Fallback: fetch contract directly if not in loaded lists
+    // Fallback: fetch contract AND its existing rating directly if not in loaded lists
+    handledDeepLinkRef.current = deepLinkKey;
     fetchContractById(contractIdParam, roleParam);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.search, contracts, ratings, loading, currentUserId]);
+  }, [location.search, contracts, ratings, loading, contractsLoaded, currentUserId]);
 
-  // Fetch contract by ID if not in the list
+  // Fetch contract and existing rating by ID if not in the list
   const fetchContractById = async (contractId, role) => {
     try {
       let foundContract = null;
-      const res = await authenticatedFetch(`${API_BASE_URL}/api/rental/contracts/${contractId}`);
+      const res = await authenticatedFetch(`${API_BASE_URL}/api/rental/contracts/${encodeURIComponent(contractId)}`);
       const data = await res.json();
 
       if (res.ok && data.success && data.contract) {
@@ -241,7 +278,36 @@ export default function RentalRatings() {
           ? role
           : (isTenant ? 'tenant' : isLandlord ? 'landlord' : null);
 
-        if (resolvedRole) {
+        // Always verify existing rating on the server before opening the form
+        let existingRating = null;
+        try {
+          const ratingRes = await authenticatedFetch(`${API_BASE_URL}/api/rental/ratings/${foundContract._id}`);
+          const ratingData = await ratingRes.json();
+          if (ratingRes.ok && ratingData.success && ratingData.rating) {
+            existingRating = ratingData.rating;
+          }
+        } catch (ratingErr) {
+          console.error('Error checking existing rating:', ratingErr);
+        }
+
+        const alreadyRated = resolvedRole === 'tenant'
+          ? Boolean(existingRating?.tenantToLandlordRating?.overallRating)
+          : resolvedRole === 'landlord'
+            ? Boolean(existingRating?.landlordToTenantRating?.overallRating)
+            : false;
+
+        if (existingRating && (alreadyRated || existingRating.bothRated || !resolvedRole)) {
+          if (alreadyRated) {
+            toast.info('You have already submitted your rating for this contract.');
+          }
+          setSelectedRating(existingRating);
+          setSelectedContract(buildEnrichedContract(existingRating, foundContract));
+          setShowRatingDisplay(true);
+          setShowRatingForm(false);
+          return;
+        }
+
+        if (resolvedRole && ((resolvedRole === 'tenant' && isTenant) || (resolvedRole === 'landlord' && isLandlord))) {
           setSelectedContract(foundContract);
           setRatingRole(resolvedRole);
           setShowRatingForm(true);
@@ -259,7 +325,26 @@ export default function RentalRatings() {
   };
 
   const handleSubmitRating = (contract, role, ratingObj = null) => {
-    const enriched = ratingObj ? buildEnrichedContract(ratingObj, contract) : buildEnrichedContract(contract);
+    const existing = ratingObj || ratings.find(r =>
+      getEntityId(r.contractId) === getEntityId(contract) ||
+      (contract?.contractId && r.contractId?.contractId === contract.contractId)
+    );
+    const alreadyRated = role === 'tenant'
+      ? Boolean(existing?.tenantToLandlordRating?.overallRating)
+      : role === 'landlord'
+        ? Boolean(existing?.landlordToTenantRating?.overallRating)
+        : false;
+
+    const enriched = existing ? buildEnrichedContract(existing, contract) : buildEnrichedContract(contract);
+    if (alreadyRated && existing) {
+      toast.info('You have already submitted your rating for this contract.');
+      setSelectedRating(existing);
+      setSelectedContract(enriched);
+      setShowRatingForm(false);
+      setShowRatingDisplay(true);
+      return;
+    }
+
     setSelectedContract(enriched);
     setRatingRole(role);
     setShowRatingDisplay(false);
@@ -831,6 +916,7 @@ export default function RentalRatings() {
                 setShowRatingDisplay(false);
                 setSelectedRating(null);
                 setSelectedContract(null);
+                clearDeepLinkParams();
               }
             }}
           >
@@ -842,6 +928,7 @@ export default function RentalRatings() {
                     setShowRatingDisplay(false);
                     setSelectedRating(null);
                     setSelectedContract(null);
+                    clearDeepLinkParams();
                   }}
                   className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-2xl"
                 >
