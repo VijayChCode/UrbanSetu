@@ -29,12 +29,14 @@ export default function CompareTray() {
   const { currentUser } = useSelector((state) => state.user || {});
 
   const shouldHide =
+    !currentUser ||
     items.length === 0 ||
     HIDDEN_PATH_PREFIXES.some((prefix) => location.pathname.startsWith(prefix));
 
   if (shouldHide) return null;
 
-  const targetPath = currentUser ? '/user/compare' : '/compare';
+  const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'rootadmin';
+  const targetPath = isAdmin ? '/admin/compare' : '/user/compare';
 
   const handleExportPdf = () => {
     try {

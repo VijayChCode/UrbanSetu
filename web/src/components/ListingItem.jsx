@@ -28,6 +28,7 @@ export default function ListingItem({ listing, onDelete, onWishToggle }) {
   const [showAppointmentTooltip, setShowAppointmentTooltip] = useState(false);
   const [showRentTooltip, setShowRentTooltip] = useState(false);
   const [showWishlistTooltip, setShowWishlistTooltip] = useState(false);
+  const [showCompareTooltip, setShowCompareTooltip] = useState(false);
   const [isSharePanelOpen, setIsSharePanelOpen] = useState(false);
   const [showVerifiedModal, setShowVerifiedModal] = useState(false);
   const navigate = useNavigate();
@@ -35,11 +36,16 @@ export default function ListingItem({ listing, onDelete, onWishToggle }) {
   const dispatch = useDispatch();
   const { currentUser } = useSelector((state) => state.user);
   const compareItems = useSelector((state) => state.compare?.items || []);
-  const isInCompare = compareItems.some((p) => p._id === listing._id);
+  const isInCompare = Boolean(currentUser) && compareItems.some((p) => p._id === listing._id);
 
   const handleToggleCompare = (e) => {
     e.preventDefault();
     e.stopPropagation();
+    if (!currentUser) {
+      setShowCompareTooltip(true);
+      setTimeout(() => setShowCompareTooltip(false), 3000);
+      return;
+    }
     if (!isInCompare && compareItems.length >= MAX_COMPARE_ITEMS) {
       toast.info(`You can compare up to ${MAX_COMPARE_ITEMS} properties at once.`);
       return;
@@ -187,19 +193,27 @@ export default function ListingItem({ listing, onDelete, onWishToggle }) {
             </button>
 
             {!listing.isDeleted && (
-              <button
-                type="button"
-                onClick={handleToggleCompare}
-                className={`p-2 rounded-full transition shadow-lg ${
-                  isInCompare
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-white/90 dark:bg-gray-700/90 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-600 hover:text-white'
-                }`}
-                title={isInCompare ? 'Remove from comparison tray' : 'Add to comparison tray'}
-                aria-label={isInCompare ? 'Remove from compare' : 'Add to compare'}
-              >
-                <FaBalanceScale className="text-base sm:text-lg" />
-              </button>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={handleToggleCompare}
+                  className={`p-2 rounded-full transition shadow-lg ${
+                    isInCompare
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-white/90 dark:bg-gray-700/90 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-600 hover:text-white'
+                  }`}
+                  title={!currentUser ? 'Login to compare properties' : isInCompare ? 'Remove from comparison tray' : 'Add to comparison tray'}
+                  aria-label={isInCompare ? 'Remove from compare' : 'Add to compare'}
+                >
+                  <FaBalanceScale className="text-base sm:text-lg" />
+                </button>
+                {showCompareTooltip && (
+                  <div className="absolute top-0 right-full mr-3 bg-red-600 text-white px-3 py-2 rounded-lg text-xs whitespace-nowrap shadow-xl z-50">
+                    Please login to compare properties
+                    <div className="absolute top-1/2 -right-1 -translate-y-1/2 w-2 h-2 bg-red-600 transform rotate-45"></div>
+                  </div>
+                )}
+              </div>
             )}
           </>
         )}

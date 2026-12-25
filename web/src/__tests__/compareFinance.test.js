@@ -13,6 +13,7 @@ import compareReducer, {
   clearCompare,
   MAX_COMPARE_ITEMS,
 } from '../redux/compare/compareSlice';
+import { signoutUserSuccess } from '../redux/user/userSlice';
 
 describe('compareFinance & compareSlice', () => {
   it('calculates effective price, price per sq.ft, and reducing-balance EMI accurately', () => {
@@ -68,6 +69,11 @@ describe('compareFinance & compareSlice', () => {
     expect(state.items).toHaveLength(2);
 
     state = compareReducer(state, clearCompare());
+    expect(state.items).toHaveLength(0);
+
+    state = compareReducer(state, addToCompare({ _id: 'prop-9', name: 'Protected Home', regularPrice: 5000000, type: 'sale' }));
+    expect(state.items).toHaveLength(1);
+    state = compareReducer(state, signoutUserSuccess());
     expect(state.items).toHaveLength(0);
   });
 });

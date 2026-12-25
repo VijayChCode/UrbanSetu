@@ -136,8 +136,9 @@ export default function CompareProperties() {
     return vals.length ? Math.min(...vals) : null;
   }, [properties]);
 
-  const listingBasePath = currentUser ? '/user/listing' : '/listing';
-  const searchBasePath = currentUser ? '/user/search' : '/search';
+  const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'rootadmin';
+  const listingBasePath = isAdmin ? '/admin/listing' : '/user/listing';
+  const searchBasePath = isAdmin ? '/admin/explore' : '/user/search';
 
   const handleExportPdf = () => {
     try {

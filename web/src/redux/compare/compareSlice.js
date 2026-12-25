@@ -1,4 +1,5 @@
 import { createSlice } from '@reduxjs/toolkit';
+import { signoutUserSuccess } from '../user/userSlice';
 
 export const MAX_COMPARE_ITEMS = 4;
 
@@ -85,6 +86,11 @@ const compareSlice = createSlice({
       const map = new Map(incoming.map((item) => [String(item._id), sanitizeCompareProperty(item)]));
       state.items = state.items.map((existing) => map.get(existing._id) || existing);
     },
+  },
+  extraReducers: (builder) => {
+    builder.addCase(signoutUserSuccess, (state) => {
+      state.items = [];
+    });
   },
 });
 

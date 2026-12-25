@@ -42,7 +42,7 @@
 | 7 | **Real Banking / KYC / e-Sign Rails** | Rent Auto-Debit, Rental Loans, Aadhaar/PAN verification, and RERA checks are DB-modeled without live UPI AutoPay mandates, Aadhaar e-Sign, or RERA registry verification. | Medium |
 | 8 | **Monetization & Promoted Listings** | UTM attribution exists (`AdminSponsorIntelligence`), but there are no Featured/Boosted listing packages or paid Agent subscription tiers. | Medium |
 | 9 | **In-Memory Reset Token Store (`auth.controller.js`)** | One legacy token-reset path still uses an in-memory `Map` with `// TODO: Send reset email with token`. | Low-Medium |
-| 10 | **2D Floor Plans (Persistent Compare Done)** | ✅ **Compare Implemented:** Persistent Compare Tray (`CompareTray.jsx`, Redux `compareSlice`), `/compare` & `/user/compare` with Rent-vs-Buy break-even math (`compareFinance.js`), and `jsPDF` export. Structured `floorPlans[]` for 2D floor plans still remains. | Low-Medium |
+| 10 | **2D Floor Plans (Persistent Compare Done)** | ✅ **Compare Implemented:** Login-protected Persistent Compare Tray (`CompareTray.jsx`, Redux `compareSlice`), `/user/compare` & `/admin/compare` with Rent-vs-Buy break-even math (`compareFinance.js`), and `jsPDF` export. Structured `floorPlans[]` for 2D floor plans still remains. | Low-Medium |
 
 ---
 
@@ -58,7 +58,7 @@
    - Upgraded `realTimeDataService.js` + `analytics.route.js` (`/api/analytics/property/:id/nearby-transit`) with live OSM Overpass + Mapbox/Google POI aggregation, 0–100 Transit & Walkability scores, and `TransitScoreCard.jsx` synced with `ListingLocationMap.jsx`.
 4. **Persistent Compare Tray & PDF Export** — *Status: **Implemented***
    - Global persisted Redux slice (`web/src/redux/compare/compareSlice.js`) + `ListingItem.jsx` toggle + floating `CompareTray.jsx` across routes + `Listing.jsx` sync.
-   - Dedicated `/compare` & `/user/compare` (`CompareProperties.jsx`) with side-by-side matrix, interactive Rent-vs-Buy wealth break-even simulator (`compareFinance.js`), and branded `jsPDF` export.
+   - Dedicated login-protected `/user/compare` & `/admin/compare` (`CompareProperties.jsx`) with side-by-side matrix, interactive Rent-vs-Buy wealth break-even simulator (`compareFinance.js`), and branded `jsPDF` export.
 
 ### Phase 2 — Core FinTech, Monetization & Omnichannel Engagement
 5. **Promoted / Featured Listings & Agent Tiers** (checkout via Razorpay/PayPal + `AdminSponsorIntelligence` ROI tracking).

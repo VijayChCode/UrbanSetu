@@ -356,7 +356,7 @@ function normalizeRoute(path, role) {
 
   // List of base routes that have public-facing versions
   const publicBases = [
-    "about", "blogs", "blog", "guides", "guide", "faqs", "search", "compare", "terms", "privacy",
+    "about", "blogs", "blog", "guides", "guide", "faqs", "search", "terms", "privacy",
     "cookie-policy", "listing", "home", "contact", "setuai", "ai", "community-guidelines",
     "community", "help-center", "agents", "market-trends", "error-codes", "view", "download",
     "updates", "status"
@@ -364,7 +364,7 @@ function normalizeRoute(path, role) {
 
   // List of base routes that exist for both user and admin but are NOT public
   const parallelBases = [
-    "year", "profile", "settings", "investment-tools", "create-listing", "update-listing",
+    "year", "profile", "settings", "investment-tools", "compare", "create-listing", "update-listing",
     "change-password", "view-chat", "reviews", "disputes",
     "property-verification", "rental-ratings", "rental-contracts", "rental-loans", "contracts",
     "services", "route-planner", "device-management", "reminders", "saved-searches"
@@ -1456,7 +1456,6 @@ function AppRoutes({ bootstrapped, upcomingConfig }) {
             <Route path="/guide/:slug" element={currentUser ? <BlogRedirect /> : <PublicBlogDetail bootstrapped={bootstrapped} sessionChecked={sessionChecked} />} />
             <Route path="/faqs" element={currentUser ? <Navigate to="/user/faqs" /> : <PublicFAQs bootstrapped={bootstrapped} sessionChecked={sessionChecked} />} />
             <Route path="/search" element={currentUser ? <Navigate to="/user/search" /> : <PublicSearch bootstrapped={bootstrapped} sessionChecked={sessionChecked} />} />
-            <Route path="/compare" element={currentUser ? <Navigate to="/user/compare" /> : <CompareProperties />} />
             <Route path="/listing/:listingId" element={currentUser ? <NotFound /> : <Listing />} />
             <Route path="/sign-in" element={<SignIn bootstrapped={bootstrapped} sessionChecked={sessionChecked} />} />
             <Route path="/sign-up" element={<SignUp bootstrapped={bootstrapped} sessionChecked={sessionChecked} />} />
@@ -1648,6 +1647,7 @@ function AppRoutes({ bootstrapped, upcomingConfig }) {
               <Route path="/admin/settings" element={<Settings />} />
               <Route path="/admin/reminders" element={<RemindersPage />} />
               <Route path="/admin/saved-searches" element={<SavedSearches />} />
+              <Route path="/admin/compare" element={<CompareProperties />} />
               <Route path="/admin/view/:documentId" element={<ViewDocument />} />
               <Route path="/admin/view/preview" element={<ViewDocument />} />
               <Route path="/admin/view-chat/preview" element={<ViewChatDocument />} />

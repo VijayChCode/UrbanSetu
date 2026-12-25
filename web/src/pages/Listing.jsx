@@ -986,6 +986,12 @@ export default function Listing() {
 
   // Function to add property to comparison
   const addToComparison = (property) => {
+    if (!currentUser) {
+      setShowComparisonTooltip(true);
+      setTimeout(() => setShowComparisonTooltip(false), 3000);
+      return;
+    }
+
     if (comparisonProperties.length >= 4) {
       toast.error('You can compare maximum 4 properties');
       return;
@@ -1008,6 +1014,12 @@ export default function Listing() {
 
   // Function to open comparison modal
   const openComparisonModal = () => {
+    if (!currentUser) {
+      setShowComparisonTooltip(true);
+      setTimeout(() => setShowComparisonTooltip(false), 3000);
+      return;
+    }
+
     if (comparisonProperties.length < 2) {
       toast.error('Please select at least 2 properties to compare');
       return;
@@ -1102,6 +1114,11 @@ export default function Listing() {
 
   // Function to open property search modal
   const openPropertySearch = () => {
+    if (!currentUser) {
+      setShowComparisonTooltip(true);
+      setTimeout(() => setShowComparisonTooltip(false), 3000);
+      return;
+    }
     setShowPropertySearch(true);
   };
 
@@ -2088,7 +2105,7 @@ export default function Listing() {
           </div>
 
           {/* Floating Comparison Panel - Redesigned */}
-          {comparisonProperties.length > 0 && (
+          {currentUser && comparisonProperties.length > 0 && (
             <div className={`fixed bottom-0 right-0 sm:bottom-6 sm:right-6 transition-all duration-500 z-40 w-full sm:w-80 ${showComparisonPanel ? 'translate-y-0' : 'translate-y-[calc(100%-3rem)] sm:translate-y-[calc(100%-4rem)]'}`}>
               <div className="bg-white/90 dark:bg-gray-800/90 backdrop-blur-md border hover:border-purple-300 border-gray-200 dark:border-gray-700 shadow-2xl sm:rounded-2xl rounded-t-2xl overflow-hidden transition-all duration-300">
 
@@ -2187,7 +2204,7 @@ export default function Listing() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => navigate(currentUser ? '/user/compare' : '/compare')}
+                      onClick={() => navigate((currentUser?.role === 'admin' || currentUser?.role === 'rootadmin') ? '/admin/compare' : '/user/compare')}
                       className="px-3 py-2 rounded-xl text-xs font-bold text-indigo-600 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-900/30 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-colors flex items-center justify-center gap-1.5"
                     >
                       <FaCalculator /> Rent vs Buy
@@ -5083,7 +5100,7 @@ export default function Listing() {
                     type="button"
                     onClick={() => {
                       setShowComparisonModal(false);
-                      navigate(currentUser ? '/user/compare' : '/compare');
+                      navigate((currentUser?.role === 'admin' || currentUser?.role === 'rootadmin') ? '/admin/compare' : '/user/compare');
                     }}
                     className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold transition-colors inline-flex items-center gap-2 text-sm"
                   >
