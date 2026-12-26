@@ -20064,3 +20064,237 @@ export const sendPromotedPropertyMilestoneEmail = async (email, username, milest
   }
 };
 
+// Send OTP Email for Promotion / Boost Subscription Cancellation
+export const sendPromotionCancellationOTPEmail = async (email, username, otp, cancelContext = {}) => {
+  const {
+    targetLabel = 'Portfolio Promotion Subscription',
+    planName = 'Active Promotion Plan',
+    expiresAt = null,
+    coveredPropertiesCount = 0,
+    reason = '',
+    plansBreakdown = [],
+  } = cancelContext || {};
+
+  const expiryText = expiresAt
+    ? new Date(expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+    : 'N/A';
+
+  const breakdownHtml = Array.isArray(plansBreakdown) && plansBreakdown.length > 0
+    ? `<ul style="margin:8px 0 0;padding-left:18px;font-size:13px;color:#374151;">
+        ${plansBreakdown
+          .map(
+            (p) =>
+              `<li style="margin-bottom:4px;"><strong>${p.title}</strong> (${p.badgeLabel || p.kind}) · Valid until ${
+                p.expiresAt ? new Date(p.expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Active'
+              }</li>`
+          )
+          .join('')}
+      </ul>`
+    : '';
+
+  const mailOptions = {
+    from: `${process.env.EMAIL_FROM_NAME || 'UrbanSetu Security & Subscriptions'} <${process.env.EMAIL_USER}>`,
+    to: email,
+    subject: `🔐 Security OTP: Confirm Cancellation of ${planName} - UrbanSetu`,
+    html: `
+      <div style="font-family:'Segoe UI',Arial,sans-serif;max-width:600px;margin:0 auto;color:#1f2937;line-height:1.6;">
+        <div style="background:linear-gradient(135deg,#dc2626 0%,#ea580c 100%);padding:26px 22px;text-align:center;border-top-left-radius:12px;border-top-right-radius:12px;color:#ffffff;">
+          <span style="display:inline-block;padding:4px 12px;border-radius:999px;background-color:rgba(255,255,255,0.22);font-size:11px;font-weight:800;letter-spacing:0.8px;text-transform:uppercase;margin-bottom:8px;">
+            🔐 SUBSCRIPTION CANCELLATION VERIFICATION
+          </span>
+          <h2 style="margin:0;font-size:22px;font-weight:800;color:#ffffff;">Authorize Subscription Cancellation</h2>
+          <p style="margin:6px 0 0;font-size:13px;color:#fee2e2;">One-Time Passcode (OTP) expires in 10 minutes</p>
+        </div>
+
+        <div style="padding:26px;background-color:#ffffff;border:1px solid #e5e7eb;border-top:none;border-bottom-left-radius:12px;border-bottom-right-radius:12px;">
+          <p style="font-size:15px;margin-top:0;">Hi <strong>${username || 'Partner'}</strong>,</p>
+          <p style="font-size:14px;color:#4b5563;">
+            We received a request to cancel and halt your active promotion subscription: <strong>${targetLabel}</strong>. Enter the 6-digit OTP below to confirm this cancellation.
+          </p>
+
+          <div style="background:linear-gradient(135deg,#fef2f2 0%,#fff1f2 100%);border:2px solid #fecaca;border-radius:12px;padding:18px;text-align:center;margin:18px 0;">
+            <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:1px;color:#991b1b;margin-bottom:6px;">Your Verification Code</div>
+            <div style="display:inline-block;background-color:#dc2626;color:#ffffff;padding:12px 28px;border-radius:10px;font-size:30px;font-weight:900;letter-spacing:8px;font-family:monospace;">
+              ${otp}
+            </div>
+            <div style="font-size:12px;color:#7f1d1d;margin-top:8px;">Valid for 10 minutes • Single use only</div>
+          </div>
+
+          <div style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin:16px 0;">
+            <h3 style="margin:0 0 8px;font-size:13px;font-weight:800;color:#0f172a;text-transform:uppercase;">Subscription Scheduled for Cancellation</h3>
+            <table style="width:100%;border-collapse:collapse;font-size:13px;">
+              <tr><td style="padding:4px 0;color:#64748b;">Plan Selected</td><td style="padding:4px 0;text-align:right;font-weight:700;color:#111827;">${planName}</td></tr>
+              ${coveredPropertiesCount > 0 ? `<tr><td style="padding:4px 0;color:#64748b;">Currently Boosted Listings</td><td style="padding:4px 0;text-align:right;font-weight:700;">${coveredPropertiesCount} verified properties</td></tr>` : ''}
+              <tr><td style="padding:4px 0;color:#64748b;">Current Valid Until</td><td style="padding:4px 0;text-align:right;font-weight:700;">${expiryText}</td></tr>
+              ${reason ? `<tr><td style="padding:4px 0;color:#64748b;">Reason Given</td><td style="padding:4px 0;text-align:right;font-weight:600;">${reason}</td></tr>` : ''}
+            </table>
+            ${breakdownHtml}
+          </div>
+
+          <p style="font-size:12px;color:#991b1b;background-color:#fef2f2;padding:10px 12px;border-radius:8px;margin:14px 0 0;">
+            ⚠️ Once confirmed, boosted badges &amp; priority search placement are halted immediately. Your analytics history &amp; payment receipts stay intact. If you did not request this, ignore this email.
+          </p>
+
+          <div style="margin-top:22px;padding-top:14px;border-top:1px solid #f1f5f9;font-size:12px;color:#94a3b8;text-align:center;">
+            <p style="margin:0;">© ${new Date().getFullYear()} UrbanSetu Real Estate • Account &amp; Subscription Security</p>
+          </div>
+        </div>
+      </div>
+    `
+  };
+
+  try {
+    const result = await sendEmailWithRetry(mailOptions, 3, 1000, 'essential');
+    return result.success
+      ? createSuccessResponse(result.messageId, 'promotion_cancellation_otp')
+      : createErrorResponse(new Error(result.error), 'promotion_cancellation_otp');
+  } catch (error) {
+    return createErrorResponse(error, 'promotion_cancellation_otp');
+  }
+};
+
+// Send Detailed Confirmation Email after Promotion / Boost Unsubscription is Halted
+export const sendPromotionCancellationConfirmationEmail = async (email, username, details = {}) => {
+  const clientBaseUrl = (process.env.CLIENT_URL || 'https://urbansetu.vercel.app').replace(/\/$/, '');
+  const {
+    cancelledPlans = [],
+    reason = 'User requested cancellation',
+    haltedAt = new Date(),
+    affectedProperties = [],
+    remainingActivePlan = null,
+    totalViews = 0,
+    totalClicks = 0,
+    totalImpressions = 0,
+  } = details || {};
+
+  const haltedDateStr = new Date(haltedAt).toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Asia/Kolkata',
+  });
+
+  const planRowsHtml = (Array.isArray(cancelledPlans) ? cancelledPlans : [])
+    .map(
+      (p) => `
+        <tr>
+          <td style="padding:8px 0;border-bottom:1px solid #e5e7eb;font-weight:700;color:#111827;">${p.planName || p.title || 'Promotion Plan'}</td>
+          <td style="padding:8px 0;border-bottom:1px solid #e5e7eb;text-align:center;">
+            <span style="display:inline-block;padding:2px 8px;border-radius:999px;background-color:#fee2e2;color:#b91c1c;font-size:10px;font-weight:800;text-transform:uppercase;">HALTED</span>
+          </td>
+          <td style="padding:8px 0;border-bottom:1px solid #e5e7eb;text-align:right;font-size:12px;color:#6b7280;">
+            Was valid until ${p.previousExpiresAt ? new Date(p.previousExpiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Active'}
+          </td>
+        </tr>
+      `
+    )
+    .join('');
+
+  const affectedPropsHtml = (Array.isArray(affectedProperties) ? affectedProperties : [])
+    .slice(0, 12)
+    .map(
+      (prop) => `
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:#ffffff;border:1px solid #e5e7eb;border-radius:8px;margin-bottom:6px;">
+          <div>
+            <div style="font-size:13px;font-weight:700;color:#111827;">${prop.name}</div>
+            <div style="font-size:11px;color:#6b7280;">📍 ${[prop.city, prop.state].filter(Boolean).join(', ') || 'Verified Property'}</div>
+          </div>
+          <div style="font-size:11px;font-weight:700;color:#475569;text-align:right;">
+            ${Number(prop.viewCount || 0)} views · ${Number(prop.promotion?.clicks || 0)} clicks
+          </div>
+        </div>
+      `
+    )
+    .join('');
+
+  const ctrPct = totalImpressions > 0 ? ((totalClicks / totalImpressions) * 100).toFixed(1) : '0.0';
+
+  const mailOptions = {
+    from: `${process.env.EMAIL_FROM_NAME || 'UrbanSetu Subscriptions'} <${process.env.EMAIL_USER}>`,
+    to: email,
+    subject: `🛑 Subscription Halted: Promotion Unsubscription Confirmation - UrbanSetu`,
+    html: `
+      <div style="font-family:'Segoe UI',Arial,sans-serif;max-width:620px;margin:0 auto;color:#1f2937;line-height:1.6;">
+        <div style="background:linear-gradient(135deg,#334155 0%,#475569 60%,#b91c1c 100%);padding:26px 22px;text-align:center;border-top-left-radius:12px;border-top-right-radius:12px;color:#ffffff;">
+          <span style="display:inline-block;padding:4px 12px;border-radius:999px;background-color:rgba(255,255,255,0.2);font-size:11px;font-weight:800;letter-spacing:0.8px;text-transform:uppercase;margin-bottom:8px;">
+            SUBSCRIPTION UNSUBSCRIBED &amp; HALTED
+          </span>
+          <h2 style="margin:0;font-size:22px;font-weight:800;color:#ffffff;">Promotion Subscription Cancelled</h2>
+          <p style="margin:6px 0 0;font-size:13px;color:#e2e8f0;">Effective ${haltedDateStr} IST</p>
+        </div>
+
+        <div style="padding:26px;background-color:#ffffff;border:1px solid #e5e7eb;border-top:none;border-bottom-left-radius:12px;border-bottom-right-radius:12px;">
+          <p style="font-size:15px;margin-top:0;">Hi <strong>${username || 'Partner'}</strong>,</p>
+          <p style="font-size:14px;color:#4b5563;">
+            This email confirms that you have unsubscribed and halted your promotion subscription on UrbanSetu. Here is the complete summary for your records:
+          </p>
+
+          <div style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin:16px 0;">
+            <h3 style="margin:0 0 10px;font-size:13px;font-weight:800;color:#0f172a;text-transform:uppercase;">Cancelled Subscription Details</h3>
+            <table style="width:100%;border-collapse:collapse;font-size:13px;">
+              ${planRowsHtml}
+              <tr><td style="padding:8px 0 4px;color:#64748b;" colspan="2">Cancellation Reason</td><td style="padding:8px 0 4px;text-align:right;font-weight:600;color:#111827;">${reason || 'User requested'}</td></tr>
+              <tr><td style="padding:4px 0;color:#64748b;" colspan="2">Halted At</td><td style="padding:4px 0;text-align:right;font-weight:600;">${haltedDateStr} IST</td></tr>
+            </table>
+          </div>
+
+          ${remainingActivePlan ? `
+            <div style="background-color:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;padding:14px;margin:14px 0;font-size:13px;color:#065f46;">
+              ✅ <strong>Remaining Active Plan:</strong> Your <strong>${remainingActivePlan.planName}</strong> (${remainingActivePlan.badgeLabel}) remains active until <strong>${new Date(remainingActivePlan.expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</strong>.
+            </div>
+          ` : ''}
+
+          <div style="background-color:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:16px;margin:16px 0;">
+            <h3 style="margin:0 0 10px;font-size:13px;font-weight:800;color:#92400e;text-transform:uppercase;">Final Campaign Snapshot</h3>
+            <table style="width:100%;border-collapse:separate;border-spacing:6px;margin:0 -6px 10px;">
+              <tr>
+                <td style="width:25%;background:#ffffff;border:1px solid #fde68a;border-radius:8px;padding:8px;text-align:center;">
+                  <div style="font-size:16px;font-weight:800;color:#1d4ed8;">${Number(totalViews).toLocaleString('en-IN')}</div>
+                  <div style="font-size:10px;color:#64748b;font-weight:700;">VIEWS</div>
+                </td>
+                <td style="width:25%;background:#ffffff;border:1px solid #fde68a;border-radius:8px;padding:8px;text-align:center;">
+                  <div style="font-size:16px;font-weight:800;color:#d97706;">${Number(totalClicks).toLocaleString('en-IN')}</div>
+                  <div style="font-size:10px;color:#64748b;font-weight:700;">CLICKS</div>
+                </td>
+                <td style="width:25%;background:#ffffff;border:1px solid #fde68a;border-radius:8px;padding:8px;text-align:center;">
+                  <div style="font-size:16px;font-weight:800;color:#6d28d9;">${Number(totalImpressions).toLocaleString('en-IN')}</div>
+                  <div style="font-size:10px;color:#64748b;font-weight:700;">IMPR.</div>
+                </td>
+                <td style="width:25%;background:#ffffff;border:1px solid #fde68a;border-radius:8px;padding:8px;text-align:center;">
+                  <div style="font-size:16px;font-weight:800;color:#047857;">${ctrPct}%</div>
+                  <div style="font-size:10px;color:#64748b;font-weight:700;">CTR</div>
+                </td>
+              </tr>
+            </table>
+            ${affectedPropsHtml ? `<div style="margin-top:8px;">${affectedPropsHtml}</div>` : ''}
+          </div>
+
+          <p style="font-size:13px;color:#4b5563;">
+            All your verified listings remain live and searchable normally on UrbanSetu, and your payment receipts stay permanently accessible under <strong>My Payments</strong>. You can re-activate portfolio boosting anytime starting at just ₹49.
+          </p>
+
+          <div style="text-align:center;margin-top:20px;">
+            <a href="${clientBaseUrl}/user/my-listings" style="display:inline-block;padding:12px 22px;background:linear-gradient(135deg,#4f46e5 0%,#6366f1 100%);color:#ffffff;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;margin-right:8px;">Go to My Listings</a>
+            <a href="${clientBaseUrl}/user/my-payments" style="display:inline-block;padding:12px 18px;background-color:#f3f4f6;color:#374151;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;">View Payment History</a>
+          </div>
+
+          <div style="margin-top:22px;padding-top:14px;border-top:1px solid #f1f5f9;font-size:12px;color:#94a3b8;text-align:center;">
+            <p style="margin:0;">© ${new Date().getFullYear()} UrbanSetu Real Estate • Subscription Lifecycle Notice</p>
+          </div>
+        </div>
+      </div>
+    `
+  };
+
+  try {
+    const result = await sendEmailWithRetry(mailOptions, 3, 1000, 'essential');
+    return result.success
+      ? createSuccessResponse(result.messageId, 'promotion_cancellation_confirmation')
+      : createErrorResponse(new Error(result.error), 'promotion_cancellation_confirmation');
+  } catch (error) {
+    return createErrorResponse(error, 'promotion_cancellation_confirmation');
+  }
+};
+

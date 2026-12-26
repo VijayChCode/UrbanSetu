@@ -32,6 +32,10 @@ const {
   mockTriggerSpotlightAlerts,
   mockEvaluateMilestones,
   mockSendPromotionConfirmationEmail,
+  mockSendPromotionCancelOtpEmail,
+  mockSendPromotionCancelConfirmEmail,
+  mockOrderUpdateOne,
+  mockOrderUpdateMany,
   mockListingFind,
 } = vi.hoisted(() => ({
   mockUserFindById: vi.fn(),
@@ -53,8 +57,15 @@ const {
   mockTriggerSpotlightAlerts: vi.fn().mockResolvedValue({ emailsSent: 2, matchedUsers: 2 }),
   mockEvaluateMilestones: vi.fn().mockResolvedValue({ notified: true, alertType: 'click_milestone' }),
   mockSendPromotionConfirmationEmail: vi.fn().mockResolvedValue({ success: true }),
+  mockSendPromotionCancelOtpEmail: vi.fn().mockResolvedValue({ success: true }),
+  mockSendPromotionCancelConfirmEmail: vi.fn().mockResolvedValue({ success: true }),
+  mockOrderUpdateOne: vi.fn().mockResolvedValue({ modifiedCount: 1 }),
+  mockOrderUpdateMany: vi.fn().mockResolvedValue({ modifiedCount: 1 }),
   mockListingFind: vi.fn().mockReturnValue({
     select: vi.fn().mockReturnValue({
+      lean: vi.fn().mockResolvedValue([
+        { _id: 'l-1', name: 'Skyline Crest', city: 'Warangal', type: 'rent', viewCount: 25, promotion: { clicks: 4, impressions: 50 } },
+      ]),
       limit: vi.fn().mockReturnValue({
         lean: vi.fn().mockResolvedValue([
           { _id: 'l-1', name: 'Skyline Crest', city: 'Warangal', type: 'rent', regularPrice: 42500 },
@@ -97,7 +108,17 @@ vi.mock('../../models/promotionOrder.model.js', () => {
     this.save = mockOrderSave.mockResolvedValue(this);
   }
   MockPromotionOrder.findOne = mockOrderFindOne;
-  MockPromotionOrder.find = vi.fn();
+  MockPromotionOrder.find = vi.fn().mockReturnValue({
+    select: vi.fn().mockReturnValue({
+      sort: vi.fn().mockReturnValue({
+        limit: vi.fn().mockReturnValue({
+          lean: vi.fn().mockResolvedValue([]),
+        }),
+      }),
+    }),
+  });
+  MockPromotionOrder.updateOne = mockOrderUpdateOne;
+  MockPromotionOrder.updateMany = mockOrderUpdateMany;
   MockPromotionOrder.aggregate = vi.fn();
   return { default: MockPromotionOrder };
 });
@@ -116,6 +137,8 @@ vi.mock('../../services/engagementService.js', () => ({
 
 vi.mock('../../utils/emailService.js', () => ({
   sendPromotionPaymentConfirmationEmail: mockSendPromotionConfirmationEmail,
+  sendPromotionCancellationOTPEmail: mockSendPromotionCancelOtpEmail,
+  sendPromotionCancellationConfirmationEmail: mockSendPromotionCancelConfirmEmail,
 }));
 
 vi.mock('../../models/payment.model.js', () => ({
@@ -431,6 +454,78 @@ describe('Monetization Express Router Integration (Supertest)', () => {
         boostWeight: 1000,
       }),
       expect.arrayContaining([expect.objectContaining({ name: 'Skyline Crest' })])
+    );
+  });
+
+  it('sends OTP email and halts active portfolio boost after OTP verification with confirmation email', async () => {
+    const activeExpiry = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000);
+    const ownerDoc = {
+      _id: userId,
+      username: 'vijay_owner',
+      email: 'owner@urbansetu.test',
+      role: 'user',
+      status: 'active',
+      activeSessions: [{ sessionId }],
+      promotionPlan: {
+        isActive: true,
+        planId: 'featured_15',
+        planName: '15-Day Featured Portfolio Pro',
+        tier: 'featured',
+        badgeLabel: 'Featured',
+        boostWeight: 500,
+        startedAt: new Date(Date.now() - 86400_000),
+        expiresAt: activeExpiry,
+      },
+      promotionCancellation: {},
+      save: vi.fn().mockResolvedValue(true),
+    };
+    const makeSelectableUserQuery = () => Object.assign(Promise.resolve(ownerDoc), {
+      select: vi.fn().mockResolvedValue(ownerDoc),
+    });
+    mockUserFindById.mockImplementation(makeSelectableUserQuery);
+    mockAgentFindOne.mockResolvedValue(null);
+    mockListingCountDocuments.mockResolvedValue(4);
+
+    // Step 1: Send cancellation OTP
+    const otpRes = await request(app)
+      .post('/api/monetization/subscription/cancel/send-otp')
+      .set('Authorization', `Bearer ${validToken}`)
+      .send({ target: 'portfolio_boost', reason: 'Property rented out' });
+
+    expect(otpRes.status).toBe(200);
+    expect(otpRes.body.success).toBe(true);
+    expect(mockSendPromotionCancelOtpEmail).toHaveBeenCalledTimes(1);
+    const sentOtp = mockSendPromotionCancelOtpEmail.mock.calls[0][2];
+    expect(sentOtp).toMatch(/^\d{6}$/);
+
+    // Invalid OTP rejects safely
+    const badRes = await request(app)
+      .post('/api/monetization/subscription/cancel/confirm')
+      .set('Authorization', `Bearer ${validToken}`)
+      .send({ otp: '000000' });
+    expect(badRes.status).toBe(400);
+
+    // Valid OTP halts subscription across User, Listing, and PromotionOrder + sends confirmation mail
+    const confirmRes = await request(app)
+      .post('/api/monetization/subscription/cancel/confirm')
+      .set('Authorization', `Bearer ${validToken}`)
+      .send({ otp: sentOtp });
+
+    expect(confirmRes.status).toBe(200);
+    expect(confirmRes.body.success).toBe(true);
+    expect(ownerDoc.promotionPlan.isActive).toBe(false);
+    expect(mockOrderUpdateMany).toHaveBeenCalledWith(
+      { userId, kind: 'listing_boost', status: 'completed' },
+      expect.objectContaining({ $set: expect.objectContaining({ status: 'cancelled' }) })
+    );
+    expect(mockListingUpdateMany).toHaveBeenCalledWith(
+      { userRef: userId },
+      expect.objectContaining({ $set: expect.objectContaining({ 'promotion.isPromoted': false, 'promotion.tier': 'none' }) })
+    );
+    expect(mockSendPromotionCancelConfirmEmail).toHaveBeenCalledWith(
+      'owner@urbansetu.test',
+      'vijay_owner',
+      expect.objectContaining({ reason: 'Property rented out', totalViews: 25, totalClicks: 4 })
     );
   });
 });

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  FaChartLine, FaCheck, FaCoins, FaCrown, FaEye, FaExternalLinkAlt,
+  FaBan, FaChartLine, FaCheck, FaCoins, FaCrown, FaExclamationTriangle, FaEye, FaExternalLinkAlt,
   FaFire, FaLock, FaMousePointer, FaRocket, FaShieldAlt, FaStar, FaTimes, FaTicketAlt
 } from 'react-icons/fa';
 import { toast } from 'react-toastify';
@@ -31,6 +31,12 @@ export default function PromotionCheckoutModal({
   const [justActivatedMsg, setJustActivatedMsg] = useState('');
   const [showUnifiedPaymentModal, setShowUnifiedPaymentModal] = useState(false);
   const [promoPaymentAppointment, setPromoPaymentAppointment] = useState(null);
+  const [cancelStep, setCancelStep] = useState('none'); // 'none' | 'confirm' | 'otp'
+  const [cancelTarget, setCancelTarget] = useState('portfolio_boost');
+  const [cancelReason, setCancelReason] = useState('No longer needed right now');
+  const [cancelOtp, setCancelOtp] = useState('');
+  const [cancelMaskedEmail, setCancelMaskedEmail] = useState('');
+  const [cancelLoading, setCancelLoading] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -41,6 +47,11 @@ export default function PromotionCheckoutModal({
     setJustActivatedMsg('');
     setShowUnifiedPaymentModal(false);
     setPromoPaymentAppointment(null);
+    setCancelStep('none');
+    setCancelTarget(kind === 'agent_subscription' ? 'agent_subscription' : 'portfolio_boost');
+    setCancelReason('No longer needed right now');
+    setCancelOtp('');
+    setCancelMaskedEmail('');
 
     let active = true;
     (async () => {
@@ -91,6 +102,8 @@ export default function PromotionCheckoutModal({
   const setuCoinsBalance = Number(userContext.setuCoinsBalance || 0);
   const portfolioPromotion = userContext.portfolioPromotion || null;
   const verifiedListingsCount = Number(userContext.verifiedListingsCount || 0);
+  const activeSubscriptions = Array.isArray(userContext.activeSubscriptions) ? userContext.activeSubscriptions : [];
+  const activeBoostOrders = Array.isArray(userContext.activeBoostOrders) ? userContext.activeBoostOrders : [];
   const isPortfolioActive =
     kind === 'listing_boost' &&
     Boolean(
@@ -104,6 +117,121 @@ export default function PromotionCheckoutModal({
       agentInfo.tierId !== 'free' &&
       (!agentInfo?.expiresAt || new Date(agentInfo.expiresAt) > new Date())
     );
+
+  // Build intelligent list of cancellable targets (Portfolio Boost, Agent Tier, specific orders if multiple orders exist, or All)
+  const cancellableOptions = useMemo(() => {
+    const opts = [];
+    activeSubscriptions.forEach((sub) => {
+      opts.push({
+        target: sub.target,
+        title: sub.title,
+        badgeLabel: sub.badgeLabel,
+        expiresAt: sub.expiresAt,
+        description: sub.scopeSummary,
+      });
+    });
+
+    if (activeBoostOrders.length > 1) {
+      activeBoostOrders.forEach((ord) => {
+        opts.push({
+          target: `order:${ord.orderId}`,
+          title: `${ord.planName} (Order #${ord.orderId.slice(-6)})`,
+          badgeLabel: 'Single Boost Order',
+          expiresAt: ord.expiresAt,
+          description: `Cancel only this order (${ord.durationDays} days · ₹${Number(ord.finalAmountInr || 0).toLocaleString('en-IN')}); keeps remaining active plan`,
+        });
+      });
+    }
+
+    if (activeSubscriptions.length > 1) {
+      opts.push({
+        target: 'all',
+        title: 'All Active Subscriptions',
+        badgeLabel: `${activeSubscriptions.length} Active Plans`,
+        expiresAt: null,
+        description: 'Halt both Portfolio Property Boost and Agent Tier subscription together',
+      });
+    }
+    return opts;
+  }, [activeSubscriptions, activeBoostOrders]);
+
+  const openCancelFlow = (defaultTarget) => {
+    const preferred = cancellableOptions.find((o) => o.target === defaultTarget)?.target
+      || cancellableOptions[0]?.target
+      || defaultTarget;
+    setCancelTarget(preferred);
+    setCancelOtp('');
+    setCancelMaskedEmail('');
+    setCancelStep('confirm');
+  };
+
+  const handleSendCancelOtp = async () => {
+    setCancelLoading(true);
+    try {
+      const res = await authenticatedFetch(`${API_BASE_URL}/api/monetization/subscription/cancel/send-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          target: cancelTarget,
+          reason: cancelReason,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to send verification OTP');
+      }
+      setCancelMaskedEmail(data.maskedEmail || 'your email');
+      setCancelStep('otp');
+      toast.success(data.message || 'Verification OTP sent to your email.');
+    } catch (err) {
+      toast.error(err?.message || 'Unable to send OTP');
+    } finally {
+      setCancelLoading(false);
+    }
+  };
+
+  const handleConfirmCancelSubscription = async (e) => {
+    if (e) e.preventDefault();
+    if (!cancelOtp || cancelOtp.trim().length < 6) {
+      toast.error('Please enter the 6-digit OTP from your email.');
+      return;
+    }
+    setCancelLoading(true);
+    try {
+      const res = await authenticatedFetch(`${API_BASE_URL}/api/monetization/subscription/cancel/confirm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          otp: cancelOtp.trim(),
+          target: cancelTarget,
+          reason: cancelReason,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Cancellation verification failed');
+      }
+      toast.success(data.message || 'Subscription cancelled and halted.');
+      window.dispatchEvent(new CustomEvent('promotionCancelled', { detail: { target: cancelTarget } }));
+      if (typeof onSuccess === 'function') {
+        await Promise.resolve(onSuccess({ cancelled: true, ...data })).catch(() => {});
+      }
+      const freshRes = await authenticatedFetch(`${API_BASE_URL}/api/monetization/catalog`);
+      const freshData = await freshRes.json().catch(() => null);
+      if (freshRes.ok && freshData?.success) {
+        setCatalog(freshData);
+      }
+      setCancelStep('none');
+      setCancelOtp('');
+      if (!data.remainingActivePlan || kind === 'agent_subscription') {
+        onClose();
+      }
+    } catch (err) {
+      toast.error(err?.message || 'Failed to confirm cancellation');
+    } finally {
+      setCancelLoading(false);
+    }
+  };
 
   const activeTierObj = useMemo(() => {
     if (!catalog || !agentInfo) return null;
@@ -309,6 +437,194 @@ export default function PromotionCheckoutModal({
           <div className="py-16 flex flex-col items-center justify-center gap-3">
             <UrbanSetuSpinner size="md" />
             <p className="text-sm text-gray-500 dark:text-gray-400">Loading packages &amp; eligibility...</p>
+          </div>
+        ) : cancelStep !== 'none' ? (
+          <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
+            <div className="rounded-2xl border-2 border-red-200 dark:border-red-900/60 bg-gradient-to-br from-red-50 to-orange-50 dark:from-red-950/30 dark:to-orange-950/20 p-5 space-y-3">
+              <div className="flex items-start gap-3">
+                <div className="p-3 rounded-xl bg-red-600 text-white shadow shrink-0">
+                  <FaExclamationTriangle className="text-lg" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-extrabold text-red-900 dark:text-red-200">
+                    {cancelStep === 'confirm'
+                      ? 'Confirm Subscription Cancellation'
+                      : 'Enter Email Verification OTP'}
+                  </h3>
+                  <p className="text-xs text-red-800 dark:text-red-300 mt-0.5 leading-relaxed">
+                    {cancelStep === 'confirm'
+                      ? 'Cancelling halts priority search ranking and sponsored badges immediately. Your analytics & payment receipts stay preserved in My Payments. We will send a 6-digit OTP + details to your email to verify.'
+                      : `We sent a 6-digit security OTP and plan summary to ${cancelMaskedEmail}. Enter it below to finalize halting the selected subscription.`}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {cancelStep === 'confirm' ? (
+              <div className="space-y-4">
+                {cancellableOptions.length > 1 ? (
+                  <div className="space-y-2.5">
+                    <label className="text-xs font-extrabold uppercase tracking-wider text-gray-600 dark:text-gray-300">
+                      Select Which Plan to Cancel ({cancellableOptions.length} Active)
+                    </label>
+                    <div className="space-y-2">
+                      {cancellableOptions.map((opt) => {
+                        const checked = cancelTarget === opt.target;
+                        return (
+                          <button
+                            key={opt.target}
+                            type="button"
+                            onClick={() => setCancelTarget(opt.target)}
+                            className={`w-full text-left p-3.5 rounded-xl border-2 transition-all flex items-start justify-between gap-3 ${
+                              checked
+                                ? 'border-red-600 bg-red-50/70 dark:bg-red-950/30 shadow-sm'
+                                : 'border-gray-200 dark:border-gray-700 hover:border-red-300 dark:hover:border-red-800'
+                            }`}
+                          >
+                            <div className="space-y-0.5">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-sm font-extrabold text-gray-900 dark:text-white">{opt.title}</span>
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                                  {opt.badgeLabel}
+                                </span>
+                              </div>
+                              <p className="text-xs text-gray-600 dark:text-gray-400">{opt.description}</p>
+                              {opt.expiresAt && (
+                                <p className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
+                                  Currently valid until {new Date(opt.expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                                </p>
+                              )}
+                            </div>
+                            <span className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 mt-0.5 ${
+                              checked ? 'border-red-600 bg-red-600 text-white' : 'border-gray-300 dark:border-gray-600'
+                            }`}>
+                              {checked && <FaCheck className="text-[10px]" />}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : cancellableOptions.length === 1 ? (
+                  <div className="p-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-slate-50 dark:bg-gray-800/50">
+                    <p className="text-xs font-bold uppercase text-gray-500 dark:text-gray-400">Active Plan to Halt</p>
+                    <p className="text-base font-extrabold text-gray-900 dark:text-white mt-0.5">{cancellableOptions[0].title}</p>
+                    <p className="text-xs text-gray-600 dark:text-gray-300 mt-0.5">{cancellableOptions[0].description}</p>
+                  </div>
+                ) : null}
+
+                <div>
+                  <label className="block text-xs font-bold text-gray-600 dark:text-gray-300 mb-1.5">
+                    Reason for Cancellation (optional)
+                  </label>
+                  <select
+                    value={cancelReason}
+                    onChange={(e) => setCancelReason(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm text-gray-900 dark:text-white font-medium"
+                  >
+                    <option value="No longer needed right now">No longer needed right now</option>
+                    <option value="Property sold or rented out">Property sold or rented out</option>
+                    <option value="Switching to another promotion tier">Switching to another promotion tier</option>
+                    <option value="Testing checkout flow">Testing checkout flow</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-3 justify-end pt-2">
+                  <button
+                    type="button"
+                    disabled={cancelLoading}
+                    onClick={() => setCancelStep('none')}
+                    className="px-4 py-2.5 rounded-xl border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 font-bold text-sm hover:bg-gray-100 dark:hover:bg-gray-800"
+                  >
+                    Keep Active Plan
+                  </button>
+                  <button
+                    type="button"
+                    disabled={cancelLoading || cancellableOptions.length === 0}
+                    onClick={handleSendCancelOtp}
+                    className="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm shadow flex items-center justify-center gap-2 disabled:opacity-60"
+                  >
+                    {cancelLoading ? (
+                      <>
+                        <UrbanSetuSpinner size="xs" isBright={true} />
+                        <span>Sending OTP...</span>
+                      </>
+                    ) : (
+                      <>
+                        <FaBan className="text-xs" />
+                        <span>Confirm &amp; Send OTP Email</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleConfirmCancelSubscription} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-extrabold uppercase tracking-wider text-gray-600 dark:text-gray-300 mb-1.5">
+                    6-Digit Verification OTP
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={cancelOtp}
+                    onChange={(e) => setCancelOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="Enter 6-digit OTP"
+                    className="w-full px-4 py-3 rounded-xl border-2 border-gray-300 dark:border-gray-700 focus:border-red-500 bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-center text-2xl font-black tracking-[0.5em]"
+                    autoFocus
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <button
+                    type="button"
+                    disabled={cancelLoading}
+                    onClick={handleSendCancelOtp}
+                    className="font-bold text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-50"
+                  >
+                    Resend OTP Email
+                  </button>
+                  <button
+                    type="button"
+                    disabled={cancelLoading}
+                    onClick={() => setCancelStep('confirm')}
+                    className="font-semibold text-gray-500 dark:text-gray-400 hover:underline"
+                  >
+                    &larr; Change Plan Selection
+                  </button>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-3 justify-end pt-2">
+                  <button
+                    type="button"
+                    disabled={cancelLoading}
+                    onClick={() => setCancelStep('none')}
+                    className="px-4 py-2.5 rounded-xl border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 font-bold text-sm hover:bg-gray-100 dark:hover:bg-gray-800"
+                  >
+                    Abort
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={cancelLoading || cancelOtp.trim().length < 6}
+                    className="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm shadow flex items-center justify-center gap-2 disabled:opacity-60"
+                  >
+                    {cancelLoading ? (
+                      <>
+                        <UrbanSetuSpinner size="xs" isBright={true} />
+                        <span>Halting Subscription...</span>
+                      </>
+                    ) : (
+                      <>
+                        <FaBan className="text-xs" />
+                        <span>Verify OTP &amp; Halt Subscription</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         ) : isPortfolioActive && !showUpgradePlans ? (
           (() => {
@@ -548,32 +864,55 @@ export default function PromotionCheckoutModal({
                   All verified properties in your portfolio stay boosted under this single subscription. Refresh clicks by the same visitor are automatically deduplicated so metrics stay accurate.
                 </p>
 
-                <div className="flex flex-col sm:flex-row gap-3 justify-end">
+                <div className="flex flex-col sm:flex-row gap-3 justify-between items-stretch sm:items-center">
                   <button
                     type="button"
-                    onClick={() => {
-                      if (portfolioPromotion?.planId) {
-                        setSelectedPlanId(portfolioPromotion.planId);
-                      }
-                      setShowUpgradePlans(true);
-                    }}
-                    className="px-4 py-2.5 rounded-xl border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 font-bold text-sm transition-colors"
+                    onClick={() => openCancelFlow('portfolio_boost')}
+                    className="px-4 py-2.5 rounded-xl border border-red-300 dark:border-red-800 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 font-bold text-sm transition-colors inline-flex items-center justify-center gap-2"
                   >
-                    Extend Days or Upgrade Tier
+                    <FaBan className="text-xs" /> Cancel Subscription
                   </button>
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow transition-colors"
-                  >
-                    Done
-                  </button>
+                  <div className="flex flex-col sm:flex-row gap-3 justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (portfolioPromotion?.planId) {
+                          setSelectedPlanId(portfolioPromotion.planId);
+                        }
+                        setShowUpgradePlans(true);
+                      }}
+                      className="px-4 py-2.5 rounded-xl border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 font-bold text-sm transition-colors"
+                    >
+                      Extend Days or Upgrade Tier
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow transition-colors"
+                    >
+                      Done
+                    </button>
+                  </div>
                 </div>
               </div>
             );
           })()
         ) : (
           <div className="p-6 space-y-6 max-h-[75vh] overflow-y-auto">
+            {kind === 'agent_subscription' && isAgentActive && (
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-xs">
+                <span className="text-emerald-900 dark:text-emerald-100 font-bold">
+                  Active Agent Tier: {agentInfo?.badgeLabel} (valid until {agentInfo?.expiresAt ? new Date(agentInfo.expiresAt).toLocaleDateString('en-IN') : 'Active'})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => openCancelFlow('agent_subscription')}
+                  className="font-bold text-red-600 dark:text-red-400 hover:underline inline-flex items-center gap-1"
+                >
+                  <FaBan className="text-[10px]" /> Cancel Subscription
+                </button>
+              </div>
+            )}
             {isPortfolioActive && showUpgradePlans && (
               <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 text-xs">
                 <div className="space-y-0.5">

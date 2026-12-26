@@ -493,6 +493,15 @@ const userSchema = new mongoose.Schema({
     }
   },
 
+  // Promotion / Subscription Cancellation Verification OTP
+  promotionCancellation: {
+    otpHash: { type: String, select: false, default: null },
+    expiresAt: { type: Date, select: false, default: null },
+    target: { type: String, select: false, default: null },
+    reason: { type: String, select: false, default: null },
+    attempts: { type: Number, select: false, default: 0 }
+  },
+
   // Blockchain Integration
   blockchain: {
     walletAddress: {

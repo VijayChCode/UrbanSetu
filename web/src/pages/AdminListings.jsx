@@ -491,6 +491,18 @@ export default function AdminListings() {
               <input type="text" value={filters.city} onChange={(e) => setFilters({ ...filters, city: e.target.value })} className="border dark:border-gray-700 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white" placeholder="City" />
               <input type="text" value={filters.state} onChange={(e) => setFilters({ ...filters, state: e.target.value })} className="border dark:border-gray-700 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white" placeholder="State" />
               <input type="text" value={filters.ownerSearch} onChange={(e) => setFilters({ ...filters, ownerSearch: e.target.value })} className="border dark:border-gray-700 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white" placeholder="Filter Properties by Owner..." />
+              <div className="sm:col-span-2 lg:col-span-2 flex items-center justify-end min-h-[38px]">
+                {fetching && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-900/30 border border-blue-200 dark:border-blue-800 text-xs font-semibold text-blue-700 dark:text-blue-300"
+                  >
+                    <span className="w-3 h-3 rounded-full border-2 border-blue-500 border-t-transparent animate-spin" />
+                    <span>Updating results…</span>
+                  </div>
+                )}
+              </div>
             </div>
 
             {listings.length === 0 ? (
@@ -663,9 +675,6 @@ export default function AdminListings() {
                     </div>
                   ))}
                 </div>
-                {fetching && (
-                  <div className="flex justify-center mt-4 text-sm text-gray-500">Updating results…</div>
-                )}
                 {showMoreListing && (
                   <div className="flex justify-center mt-6">
                     <button

@@ -8,6 +8,8 @@ import {
   trackPromotionEvent,
   getAdminRoiStats,
   adminToggleListingBoost,
+  sendPromotionCancelOtp,
+  confirmPromotionCancel,
 } from '../controllers/monetization.controller.js';
 
 const router = express.Router();
@@ -20,6 +22,8 @@ router.post('/track/:listingId', optionalAuth, trackPromotionEvent);
 router.post('/checkout/create-order', verifyToken, createCheckoutOrder);
 router.post('/checkout/verify', verifyToken, verifyCheckoutOrder);
 router.get('/my-orders', verifyToken, getMyOrders);
+router.post('/subscription/cancel/send-otp', verifyToken, sendPromotionCancelOtp);
+router.post('/subscription/cancel/confirm', verifyToken, confirmPromotionCancel);
 
 // Admin ROI & manual boost override
 router.get('/admin/roi', verifyToken, verifyAdmin, getAdminRoiStats);

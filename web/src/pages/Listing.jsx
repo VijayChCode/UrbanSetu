@@ -2533,134 +2533,149 @@ export default function Listing() {
 
           {/* Details Card */}
           <div className="p-3 sm:p-6 bg-gray-50 dark:bg-gray-800 shadow-md rounded-lg mb-6">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-4 gap-2">
-              <h1 className="text-lg sm:text-2xl md:text-3xl font-bold text-gray-800 dark:text-white break-words flex flex-wrap items-center gap-2">
+            <div className="mb-4 space-y-2.5">
+              {/* Row 1: Property Name on a dedicated single clean line */}
+              <h1
+                className="text-xl sm:text-2xl md:text-3xl font-bold text-gray-800 dark:text-white leading-snug break-words"
+                title={listing.name}
+              >
                 {listing.name}
-                {listing.promotion?.isPromoted && (!listing.promotion?.expiresAt || new Date(listing.promotion.expiresAt) > new Date()) && (
-                  <span
-                    className={`inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-extrabold px-3 py-1 rounded-full shadow-md uppercase tracking-wide ${
-                      listing.promotion?.tier === 'premier'
-                        ? 'bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 text-white'
-                        : listing.promotion?.tier === 'featured'
-                          ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white'
-                          : 'bg-gradient-to-r from-blue-600 to-cyan-500 text-white'
-                    }`}
-                    title={listing.promotion?.expiresAt ? `Sponsored until ${new Date(listing.promotion.expiresAt).toLocaleDateString('en-IN')}` : 'Featured Spotlight Property'}
-                  >
-                    <FaRocket className="w-3 h-3" /> {listing.promotion?.badgeLabel || 'Premier Sponsor'}
-                  </span>
-                )}
-                {listing.isVerified && (
-                  <>
-                    <div
-                      onClick={() => setShowVerifiedModal(true)}
-                      className="ml-2"
+              </h1>
+
+              {/* Row 2: Left = Offer, Verified & Sponsor tags | Right = Wishlist & Watchlist icons */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  {listing.offer && getDiscountPercentage() > 0 && (
+                    <span
+                      className="inline-flex items-center bg-yellow-400 text-gray-900 text-xs sm:text-sm font-bold px-3.5 py-1 rounded-full shadow-sm whitespace-nowrap"
+                      title="Limited-time offer!"
                     >
-                      <VerifiedBadge size="md" />
-                    </div>
-                    {(currentUser?.role === 'rootadmin' || currentUser?.role === 'admin') && (
-                      <button
-                        onClick={() => openConfirm('root-unpublish', { message: 'Unpublish this property?' })}
-                        className="ml-3 px-3 py-1 bg-red-100 text-red-700 rounded-full text-xs font-semibold flex items-center gap-1 cursor-pointer hover:bg-red-200 transition-colors focus:outline-none"
-                        title="Unpublish this property"
+                      {getDiscountPercentage()}% OFF
+                    </span>
+                  )}
+
+                  {listing.isVerified && (
+                    <>
+                      <div
+                        onClick={() => setShowVerifiedModal(true)}
+                        className="inline-flex items-center cursor-pointer"
                       >
-                        <FaBan /> Unpublish
-                      </button>
-                    )}
-                  </>
-                )}
-                {/* Root Admin verification bypass button - ONLY for NOT verified */}
-                {currentUser?.role === 'rootadmin' && !listing.isVerified && (
-                  <button
-                    onClick={(e) => {
-                      if (listing.isDeleted) return;
-                      e.stopPropagation();
-                      setConfirmModal({
-                        open: true,
-                        type: 'root-verify',
-                        message: 'Are you sure you want to BYPASS verification? This will instantly verify and publish this property, and notify the owner.'
-                      });
-                    }}
-                    disabled={listing.isDeleted}
-                    className={`ml-3 px-3 py-1 rounded-full text-xs sm:text-sm font-bold flex items-center gap-1 shadow-md transition-transform ${
-                      listing.isDeleted
-                        ? 'bg-gray-400 text-gray-200 cursor-not-allowed opacity-50'
-                        : 'bg-gradient-to-r from-orange-500 to-red-600 text-white hover:scale-105 animate-pulse'
-                    }`}
-                    title={listing.isDeleted ? "Cannot verify deleted property" : "Root Admin Privilege: Instantly Verify & Publish"}
-                  >
-                    <FaRocket className="text-xs" /> Root Verify
-                  </button>
-                )}
-                {/* Wishlist Heart Icon - hide for admins */}
-                {(!currentUser || (currentUser && !(currentUser.role === 'admin' || currentUser.role === 'rootadmin'))) && (
-                  <div className="ml-2 relative inline-block">
+                        <VerifiedBadge size="md" />
+                      </div>
+                      {(currentUser?.role === 'rootadmin' || currentUser?.role === 'admin') && (
+                        <button
+                          onClick={() => openConfirm('root-unpublish', { message: 'Unpublish this property?' })}
+                          className="px-3 py-1 bg-red-100 text-red-700 rounded-full text-xs font-semibold flex items-center gap-1 cursor-pointer hover:bg-red-200 transition-colors focus:outline-none whitespace-nowrap"
+                          title="Unpublish this property"
+                        >
+                          <FaBan /> Unpublish
+                        </button>
+                      )}
+                    </>
+                  )}
+
+                  {/* Root Admin verification bypass button - ONLY for NOT verified */}
+                  {currentUser?.role === 'rootadmin' && !listing.isVerified && (
                     <button
-                      onClick={() => {
+                      onClick={(e) => {
                         if (listing.isDeleted) return;
-                        if (!currentUser) {
-                          showSignInPrompt('wishlist');
-                          return;
-                        }
-                        if (isInWishlist(listing._id)) {
-                          removeFromWishlist(listing._id);
-                          setWishlistCount(prev => Math.max(0, prev - 1));
-                        } else {
-                          addToWishlist(listing);
-                          setWishlistCount(prev => prev + 1);
-                        }
+                        e.stopPropagation();
+                        setConfirmModal({
+                          open: true,
+                          type: 'root-verify',
+                          message: 'Are you sure you want to BYPASS verification? This will instantly verify and publish this property, and notify the owner.'
+                        });
                       }}
                       disabled={listing.isDeleted}
-                      className={`p-2 rounded-full transition z-20 ${
+                      className={`px-3 py-1 rounded-full text-xs sm:text-sm font-bold flex items-center gap-1 shadow-md transition-transform whitespace-nowrap ${
+                        listing.isDeleted
+                          ? 'bg-gray-400 text-gray-200 cursor-not-allowed opacity-50'
+                          : 'bg-gradient-to-r from-orange-500 to-red-600 text-white hover:scale-105 animate-pulse'
+                      }`}
+                      title={listing.isDeleted ? "Cannot verify deleted property" : "Root Admin Privilege: Instantly Verify & Publish"}
+                    >
+                      <FaRocket className="text-xs" /> Root Verify
+                    </button>
+                  )}
+
+                  {listing.promotion?.isPromoted && (!listing.promotion?.expiresAt || new Date(listing.promotion.expiresAt) > new Date()) && (
+                    <span
+                      className={`inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-extrabold px-3 py-1 rounded-full shadow-md uppercase tracking-wide whitespace-nowrap ${
+                        listing.promotion?.tier === 'premier'
+                          ? 'bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 text-white'
+                          : listing.promotion?.tier === 'featured'
+                            ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white'
+                            : 'bg-gradient-to-r from-blue-600 to-cyan-500 text-white'
+                      }`}
+                      title={listing.promotion?.expiresAt ? `Sponsored until ${new Date(listing.promotion.expiresAt).toLocaleDateString('en-IN')}` : 'Featured Spotlight Property'}
+                    >
+                      <FaRocket className="w-3 h-3" /> {listing.promotion?.badgeLabel || 'Premier Sponsor'}
+                    </span>
+                  )}
+                </div>
+
+                {/* Right side action icons: Wishlist Heart & Watchlist Eye */}
+                <div className="flex items-center gap-2 ml-auto shrink-0">
+                  {/* Wishlist Heart Icon - hide for admins */}
+                  {(!currentUser || (currentUser && !(currentUser.role === 'admin' || currentUser.role === 'rootadmin'))) && (
+                    <div className="relative inline-block">
+                      <button
+                        onClick={() => {
+                          if (listing.isDeleted) return;
+                          if (!currentUser) {
+                            showSignInPrompt('wishlist');
+                            return;
+                          }
+                          if (isInWishlist(listing._id)) {
+                            removeFromWishlist(listing._id);
+                            setWishlistCount(prev => Math.max(0, prev - 1));
+                          } else {
+                            addToWishlist(listing);
+                            setWishlistCount(prev => prev + 1);
+                          }
+                        }}
+                        disabled={listing.isDeleted}
+                        className={`p-2 rounded-full transition z-20 ${
+                          listing.isDeleted
+                            ? 'bg-gray-100 text-gray-400 dark:bg-gray-800 dark:text-gray-600 cursor-not-allowed'
+                            : isInWishlist(listing._id) 
+                              ? 'bg-red-500 text-white hover:bg-red-600' 
+                              : 'bg-gray-200 dark:bg-gray-700 text-red-500 hover:text-red-600'
+                        } focus:outline-none`}
+                        title={listing.isDeleted ? 'Cannot wishlist deleted property' : isInWishlist(listing._id) ? 'Remove from wishlist' : 'Add to wishlist'}
+                        style={{ lineHeight: 0 }}
+                      >
+                        <FaHeart className="text-base sm:text-lg" />
+                      </button>
+                      {showWishlistTooltip && !listing.isDeleted && (
+                        <div className="absolute bottom-full right-0 mb-2 bg-red-600 text-white px-3 py-2 rounded-lg text-xs whitespace-nowrap shadow-lg">
+                          Please login to save properties
+                          <div className="absolute top-full right-4 w-2 h-2 bg-red-600 transform rotate-45"></div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Watchlist Eye Icon - for users only */}
+                  {currentUser && !(currentUser.role === 'admin' || currentUser.role === 'rootadmin') && (
+                    <button
+                      onClick={listing.isDeleted ? undefined : toggleWatchlist}
+                      disabled={listing.isDeleted}
+                      className={`p-2 rounded-full transition z-20 focus:outline-none active:scale-90 ${
                         listing.isDeleted
                           ? 'bg-gray-100 text-gray-400 dark:bg-gray-800 dark:text-gray-600 cursor-not-allowed'
-                          : isInWishlist(listing._id) 
-                            ? 'bg-red-500 text-white hover:bg-red-600' 
-                            : 'bg-gray-200 text-red-500 hover:text-red-600'
-                      } focus:outline-none`}
-                      title={listing.isDeleted ? 'Cannot wishlist deleted property' : isInWishlist(listing._id) ? 'Remove from wishlist' : 'Add to wishlist'}
+                          : isInWatchlist
+                            ? 'bg-blue-600 text-white hover:bg-blue-700'
+                            : 'bg-gray-200 dark:bg-gray-700 text-blue-500 hover:text-blue-600 hover:bg-blue-100 dark:hover:bg-gray-600'
+                      }`}
+                      title={listing.isDeleted ? 'Cannot watchlist deleted property' : isInWatchlist ? 'Remove from watchlist' : 'Add to watchlist'}
                       style={{ lineHeight: 0 }}
                     >
-                      <FaHeart className="text-base sm:text-lg" />
+                      <FaEye className="text-base sm:text-lg" />
                     </button>
-                    {showWishlistTooltip && !listing.isDeleted && (
-                      <div className="absolute bottom-full right-0 mb-2 bg-red-600 text-white px-3 py-2 rounded-lg text-xs whitespace-nowrap shadow-lg">
-                        Please login to save properties
-                        <div className="absolute top-full right-4 w-2 h-2 bg-red-600 transform rotate-45"></div>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Watchlist Eye Icon - for users only */}
-                {currentUser && !(currentUser.role === 'admin' || currentUser.role === 'rootadmin') && (
-                  <button
-                    onClick={listing.isDeleted ? undefined : toggleWatchlist}
-                    disabled={listing.isDeleted}
-                    className={`ml-2 p-2 rounded-full transition z-20 focus:outline-none active:scale-90 ${
-                      listing.isDeleted
-                        ? 'bg-gray-100 text-gray-400 dark:bg-gray-800 dark:text-gray-600 cursor-not-allowed'
-                        : isInWatchlist
-                          ? 'bg-blue-600 text-white hover:bg-blue-700'
-                          : 'bg-gray-200 text-blue-500 hover:text-blue-600 hover:bg-blue-100'
-                    }`}
-                    title={listing.isDeleted ? 'Cannot watchlist deleted property' : isInWatchlist ? 'Remove from watchlist' : 'Add to watchlist'}
-                    style={{ lineHeight: 0 }}
-                  >
-                    <FaEye className="text-base sm:text-lg" />
-                  </button>
-                )}
-              </h1>
-              {/* Offer Badge */}
-              {listing.offer && getDiscountPercentage() > 0 && (
-                <span
-                  className="bg-yellow-400 text-gray-900 text-sm font-semibold px-4 py-1 rounded-full shadow-md animate-pulse w-max sm:w-auto ml-0 sm:ml-2 mt-2 sm:mt-0"
-                  style={{ alignSelf: 'flex-start' }}
-                  title="Limited-time offer!"
-                >
-                  {getDiscountPercentage()}% OFF
-                </span>
-              )}
+                  )}
+                </div>
+              </div>
             </div>
 
             {/* Price Display */}

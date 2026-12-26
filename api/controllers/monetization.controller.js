@@ -13,7 +13,11 @@ import {
   triggerSpotlightAlertsForPromotedPortfolio,
   evaluateAndNotifyPromotedMilestones,
 } from '../services/engagementService.js';
-import { sendPromotionPaymentConfirmationEmail } from '../utils/emailService.js';
+import {
+  sendPromotionPaymentConfirmationEmail,
+  sendPromotionCancellationOTPEmail,
+  sendPromotionCancellationConfirmationEmail,
+} from '../utils/emailService.js';
 import {
   PROMOTION_PLANS,
   AGENT_TIERS,
@@ -678,6 +682,63 @@ export const activatePromotionFromPayment = async (payment, io = null) => {
   return { order, ...activated };
 };
 
+// Build normalized list of all active cancellable subscriptions (Portfolio Boost + individual active orders + Agent Tier)
+const getActiveCancellableSubscriptions = async (userId, portfolioPromotion, agentInfo) => {
+  const now = new Date();
+  const list = [];
+
+  if (portfolioPromotion?.isActive && (!portfolioPromotion.expiresAt || new Date(portfolioPromotion.expiresAt) > now)) {
+    list.push({
+      target: 'portfolio_boost',
+      kind: 'listing_boost',
+      title: portfolioPromotion.planName || 'Portfolio Promotion',
+      badgeLabel: portfolioPromotion.badgeLabel || 'Spotlight',
+      expiresAt: portfolioPromotion.expiresAt,
+      boostWeight: portfolioPromotion.boostWeight || 200,
+      coveredListingsCount: portfolioPromotion.coveredListingsCount || 0,
+      scopeSummary: `Covers all ${portfolioPromotion.coveredListingsCount || 0} verified properties`,
+    });
+  }
+
+  if (agentInfo?.tierId && agentInfo.tierId !== 'free' && (!agentInfo.expiresAt || new Date(agentInfo.expiresAt) > now)) {
+    const tierObj = getAgentTierById(agentInfo.tierId);
+    list.push({
+      target: 'agent_subscription',
+      kind: 'agent_subscription',
+      title: tierObj?.name || (agentInfo.tierId === 'elite' ? 'Elite Agency Partner' : 'UrbanSetu Pro Agent'),
+      badgeLabel: agentInfo.badgeLabel || tierObj?.badgeLabel || 'Pro Agent',
+      expiresAt: agentInfo.expiresAt,
+      boostCreditsRemaining: agentInfo.boostCreditsRemaining || 0,
+      scopeSummary: `Agent Tier · ${agentInfo.boostCreditsRemaining || 0} boost credits left`,
+    });
+  }
+
+  // Check if user has multiple individual completed & un-expired boost orders (e.g., stacked Premier + Spotlight/Featured)
+  let activeOrders = [];
+  try {
+    if (typeof PromotionOrder.find === 'function') {
+      const q = PromotionOrder.find({
+        userId,
+        kind: 'listing_boost',
+        status: 'completed',
+        $or: [{ expiresAt: { $gt: now } }, { expiresAt: null }],
+      });
+      if (q && typeof q.select === 'function') {
+        const s = q.select('orderId planId planName durationDays expiresAt activatedAt finalAmountInr currency');
+        const sorted = s && typeof s.sort === 'function' ? s.sort({ createdAt: -1 }) : s;
+        const limited = sorted && typeof sorted.limit === 'function' ? sorted.limit(10) : sorted;
+        activeOrders = limited && typeof limited.lean === 'function' ? await limited.lean() : await limited;
+      } else if (q) {
+        activeOrders = await q;
+      }
+    }
+  } catch (_) {
+    activeOrders = [];
+  }
+
+  return { activeSubscriptions: list, activeBoostOrders: Array.isArray(activeOrders) ? activeOrders : [] };
+};
+
 // GET /api/monetization/catalog
 export const getCatalog = async (req, res, next) => {
   try {
@@ -685,6 +746,8 @@ export const getCatalog = async (req, res, next) => {
     let setuCoinsBalance = 0;
     let portfolioPromotion = null;
     let verifiedListingsCount = 0;
+    let activeSubscriptions = [];
+    let activeBoostOrders = [];
 
     const reqUserId = req.user?.id || req.user?._id?.toString();
     if (reqUserId) {
@@ -707,6 +770,9 @@ export const getCatalog = async (req, res, next) => {
       setuCoinsBalance = Number(balanceData?.setuCoinsBalance || 0);
       portfolioPromotion = syncedPortfolio;
       verifiedListingsCount = verifiedCount;
+      const subSummary = await getActiveCancellableSubscriptions(reqUserId, portfolioPromotion, agentInfo);
+      activeSubscriptions = subSummary.activeSubscriptions;
+      activeBoostOrders = subSummary.activeBoostOrders;
     }
 
     res.status(200).json({
@@ -724,6 +790,8 @@ export const getCatalog = async (req, res, next) => {
         setuCoinsBalance,
         portfolioPromotion,
         verifiedListingsCount,
+        activeSubscriptions,
+        activeBoostOrders,
       },
     });
   } catch (error) {
@@ -1406,6 +1474,424 @@ export const adminToggleListingBoost = async (req, res, next) => {
       success: true,
       message: `${plan.badgeLabel} boost granted until ${expiresAt.toLocaleDateString('en-IN')}.`,
       listing,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Hash helper for promotion cancellation OTP
+const hashCancelOtp = (userId, otp) =>
+  crypto
+    .createHmac('sha256', getSandboxSecret())
+    .update(`cancel:${String(userId)}:${String(otp).trim()}`)
+    .digest('hex');
+
+const resolveCancellationTargets = (target, activeSubscriptions = [], activeBoostOrders = []) => {
+  if (target === 'all') {
+    return {
+      cancelPortfolio: activeSubscriptions.some((s) => s.target === 'portfolio_boost'),
+      cancelAgent: activeSubscriptions.some((s) => s.target === 'agent_subscription'),
+      specificOrderId: null,
+      selectedItems: activeSubscriptions,
+    };
+  }
+  if (target === 'portfolio_boost') {
+    return {
+      cancelPortfolio: true,
+      cancelAgent: false,
+      specificOrderId: null,
+      selectedItems: activeSubscriptions.filter((s) => s.target === 'portfolio_boost'),
+    };
+  }
+  if (target === 'agent_subscription') {
+    return {
+      cancelPortfolio: false,
+      cancelAgent: true,
+      specificOrderId: null,
+      selectedItems: activeSubscriptions.filter((s) => s.target === 'agent_subscription'),
+    };
+  }
+  if (typeof target === 'string' && target.startsWith('order:')) {
+    const orderId = target.slice('order:'.length);
+    const matchedOrder = activeBoostOrders.find((o) => o.orderId === orderId);
+    return {
+      cancelPortfolio: Boolean(matchedOrder),
+      cancelAgent: false,
+      specificOrderId: matchedOrder ? orderId : null,
+      selectedItems: matchedOrder
+        ? [{ title: matchedOrder.planName, badgeLabel: 'Boost Order', expiresAt: matchedOrder.expiresAt, kind: 'listing_boost' }]
+        : [],
+    };
+  }
+  return { cancelPortfolio: false, cancelAgent: false, specificOrderId: null, selectedItems: [] };
+};
+
+// POST /api/monetization/subscription/cancel/send-otp
+export const sendPromotionCancelOtp = async (req, res, next) => {
+  try {
+    const userId = req.user.id || req.user._id?.toString();
+    const { target = 'portfolio_boost', reason = '' } = req.body || {};
+
+    const user = await User.findById(userId).select(
+      'username firstName email promotionPlan +promotionCancellation.otpHash +promotionCancellation.expiresAt +promotionCancellation.target +promotionCancellation.reason +promotionCancellation.attempts'
+    );
+    if (!user?.email) {
+      return res.status(404).json({ success: false, message: 'User account or verified email not found.' });
+    }
+
+    const [{ agent, tierId, credits }, syncedPortfolio] = await Promise.all([
+      getActiveAgentSubscription(userId),
+      ensurePortfolioPromotionSynced(userId),
+    ]);
+    const agentInfo = agent
+      ? {
+          agentId: agent._id,
+          tierId,
+          badgeLabel: agent.subscription?.badgeLabel || 'Verified Agent',
+          boostCreditsRemaining: credits,
+          expiresAt: agent.subscription?.expiresAt || null,
+        }
+      : null;
+
+    const { activeSubscriptions, activeBoostOrders } = await getActiveCancellableSubscriptions(
+      userId,
+      syncedPortfolio,
+      agentInfo
+    );
+
+    if (activeSubscriptions.length === 0) {
+      return res.status(400).json({ success: false, message: 'No active promotion or agent subscription found to cancel.' });
+    }
+
+    const resolvedTarget = activeSubscriptions.some((s) => s.target === target) || target === 'all' || target.startsWith('order:')
+      ? target
+      : activeSubscriptions[0].target;
+
+    const planScope = resolveCancellationTargets(resolvedTarget, activeSubscriptions, activeBoostOrders);
+    if (!planScope.selectedItems.length) {
+      return res.status(400).json({ success: false, message: 'Selected subscription plan is no longer active.' });
+    }
+
+    const otp = String(crypto.randomInt(100000, 1000000));
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+
+    user.promotionCancellation = {
+      otpHash: hashCancelOtp(userId, otp),
+      expiresAt,
+      target: resolvedTarget,
+      reason: String(reason || '').trim().slice(0, 200),
+      attempts: 0,
+    };
+    if (typeof user.save === 'function') await user.save();
+
+    const primaryPlan = planScope.selectedItems[0];
+    const targetLabel =
+      resolvedTarget === 'all' && planScope.selectedItems.length > 1
+        ? `All Active Plans (${planScope.selectedItems.map((i) => i.title).join(' + ')})`
+        : primaryPlan.title;
+
+    const mailRes = await sendPromotionCancellationOTPEmail(
+      user.email,
+      user.username || user.firstName || 'Partner',
+      otp,
+      {
+        targetLabel,
+        planName: targetLabel,
+        expiresAt: primaryPlan.expiresAt,
+        coveredPropertiesCount: syncedPortfolio?.coveredListingsCount || 0,
+        reason: String(reason || '').trim(),
+        plansBreakdown: planScope.selectedItems,
+      }
+    );
+
+    if (mailRes && mailRes.success === false) {
+      return res.status(502).json({
+        success: false,
+        message: 'Failed to send verification OTP email. Please try again shortly.',
+      });
+    }
+
+    const maskedEmail = user.email.replace(/(.{2})(.*)(@.*)/, (_, a, b, c) => `${a}${'*'.repeat(Math.min(6, Math.max(2, b.length)))}${c}`);
+
+    return res.status(200).json({
+      success: true,
+      message: `Verification OTP sent to ${maskedEmail}. Valid for 10 minutes.`,
+      maskedEmail,
+      target: resolvedTarget,
+      expiresAt,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// POST /api/monetization/subscription/cancel/confirm
+export const confirmPromotionCancel = async (req, res, next) => {
+  try {
+    const userId = req.user.id || req.user._id?.toString();
+    const { otp, target: bodyTarget, reason: bodyReason } = req.body || {};
+
+    if (!otp || !String(otp).trim()) {
+      return res.status(400).json({ success: false, message: 'Please enter the 6-digit verification OTP.' });
+    }
+
+    const user = await User.findById(userId).select(
+      'username firstName email promotionPlan +promotionCancellation.otpHash +promotionCancellation.expiresAt +promotionCancellation.target +promotionCancellation.reason +promotionCancellation.attempts'
+    );
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User account not found.' });
+    }
+
+    const stored = user.promotionCancellation || {};
+    if (!stored.otpHash || !stored.expiresAt) {
+      return res.status(400).json({ success: false, message: 'No active cancellation OTP found. Please request a new OTP.' });
+    }
+    if (new Date(stored.expiresAt) <= new Date()) {
+      user.promotionCancellation = { otpHash: null, expiresAt: null, target: null, reason: null, attempts: 0 };
+      if (typeof user.save === 'function') await user.save();
+      return res.status(400).json({ success: false, message: 'Verification OTP expired. Please request a new OTP.' });
+    }
+
+    const expectedHash = hashCancelOtp(userId, String(otp).trim());
+    if (stored.otpHash !== expectedHash) {
+      const nextAttempts = Number(stored.attempts || 0) + 1;
+      if (nextAttempts >= 5) {
+        user.promotionCancellation = { otpHash: null, expiresAt: null, target: null, reason: null, attempts: 0 };
+        if (typeof user.save === 'function') await user.save();
+        return res.status(429).json({ success: false, message: 'Too many invalid OTP attempts. Please request a fresh OTP.' });
+      }
+      user.promotionCancellation.attempts = nextAttempts;
+      if (typeof user.save === 'function') await user.save();
+      return res.status(400).json({
+        success: false,
+        message: `Invalid verification OTP. ${5 - nextAttempts} attempt(s) remaining.`,
+      });
+    }
+
+    const now = new Date();
+    const effectiveTarget = stored.target || bodyTarget || 'portfolio_boost';
+    const effectiveReason = stored.reason || bodyReason || 'User requested cancellation';
+
+    const [{ agent, tierId, credits }, syncedPortfolio] = await Promise.all([
+      getActiveAgentSubscription(userId),
+      ensurePortfolioPromotionSynced(userId),
+    ]);
+    const agentInfo = agent
+      ? {
+          agentId: agent._id,
+          tierId,
+          badgeLabel: agent.subscription?.badgeLabel || 'Verified Agent',
+          boostCreditsRemaining: credits,
+          expiresAt: agent.subscription?.expiresAt || null,
+        }
+      : null;
+
+    const { activeSubscriptions, activeBoostOrders } = await getActiveCancellableSubscriptions(
+      userId,
+      syncedPortfolio,
+      agentInfo
+    );
+    const planScope = resolveCancellationTargets(effectiveTarget, activeSubscriptions, activeBoostOrders);
+
+    // Fetch affected listings & telemetry BEFORE halting so the confirmation email has exact snapshot numbers
+    const affectedListings = await Listing.find({ userRef: userId, isVerified: true, isDeleted: { $ne: true } })
+      .select('_id name city state viewCount promotion')
+      .lean();
+
+    const totalViews = affectedListings.reduce((sum, l) => sum + Number(l.viewCount || 0), 0);
+    const totalClicks = affectedListings.reduce((sum, l) => sum + Number(l.promotion?.clicks || 0), 0);
+    const totalImpressions = affectedListings.reduce((sum, l) => sum + Number(l.promotion?.impressions || 0), 0);
+
+    const cancelledPlansSummary = [];
+    let remainingActivePlan = null;
+
+    if (planScope.cancelPortfolio) {
+      if (planScope.specificOrderId) {
+        const ord = activeBoostOrders.find((o) => o.orderId === planScope.specificOrderId);
+        await PromotionOrder.updateOne(
+          { userId, orderId: planScope.specificOrderId },
+          { $set: { status: 'cancelled', expiresAt: now } }
+        );
+        if (ord) {
+          cancelledPlansSummary.push({
+            planName: ord.planName,
+            previousExpiresAt: ord.expiresAt,
+          });
+        }
+
+        // Check if another active listing_boost order still exists; otherwise halt all portfolio boost
+        const remainingOrders = await PromotionOrder.find({
+          userId,
+          kind: 'listing_boost',
+          status: 'completed',
+          expiresAt: { $gt: now },
+        })
+          .sort({ expiresAt: -1 })
+          .lean();
+
+        if (remainingOrders.length > 0) {
+          const topRemaining = remainingOrders[0];
+          const topPlan = getPromotionPlanById(topRemaining.planId);
+          user.promotionPlan = {
+            isActive: true,
+            planId: topPlan?.id || topRemaining.planId,
+            planName: topPlan?.name || topRemaining.planName,
+            tier: topPlan?.tier || 'spotlight',
+            badgeLabel: topPlan?.badgeLabel || 'Spotlight',
+            boostWeight: topPlan?.boostWeight || 200,
+            startedAt: topRemaining.activatedAt || now,
+            expiresAt: new Date(topRemaining.expiresAt),
+            activeOrderId: topRemaining._id,
+          };
+          remainingActivePlan = user.promotionPlan;
+          await Listing.updateMany(
+            { userRef: userId, isVerified: true, isDeleted: { $ne: true } },
+            {
+              $set: {
+                'promotion.isPromoted': true,
+                'promotion.planId': user.promotionPlan.planId,
+                'promotion.tier': user.promotionPlan.tier,
+                'promotion.badgeLabel': user.promotionPlan.badgeLabel,
+                'promotion.boostWeight': user.promotionPlan.boostWeight,
+                'promotion.expiresAt': user.promotionPlan.expiresAt,
+                'promotion.activeOrderId': topRemaining._id,
+              },
+            }
+          );
+        } else {
+          user.promotionPlan = {
+            isActive: false,
+            planId: null,
+            planName: null,
+            tier: 'none',
+            badgeLabel: null,
+            boostWeight: 0,
+            startedAt: null,
+            expiresAt: now,
+            activeOrderId: null,
+          };
+          await Listing.updateMany(
+            { userRef: userId },
+            {
+              $set: {
+                'promotion.isPromoted': false,
+                'promotion.tier': 'none',
+                'promotion.boostWeight': 0,
+                'promotion.badgeLabel': null,
+                'promotion.expiresAt': now,
+              },
+            }
+          );
+        }
+      } else {
+        if (syncedPortfolio?.isActive) {
+          cancelledPlansSummary.push({
+            planName: syncedPortfolio.planName || 'Portfolio Promotion',
+            previousExpiresAt: syncedPortfolio.expiresAt,
+          });
+        }
+        await PromotionOrder.updateMany(
+          { userId, kind: 'listing_boost', status: 'completed' },
+          { $set: { status: 'cancelled', expiresAt: now } }
+        );
+        user.promotionPlan = {
+          isActive: false,
+          planId: null,
+          planName: null,
+          tier: 'none',
+          badgeLabel: null,
+          boostWeight: 0,
+          startedAt: null,
+          expiresAt: now,
+          activeOrderId: null,
+        };
+        await Listing.updateMany(
+          { userRef: userId },
+          {
+            $set: {
+              'promotion.isPromoted': false,
+              'promotion.tier': 'none',
+              'promotion.boostWeight': 0,
+              'promotion.badgeLabel': null,
+              'promotion.expiresAt': now,
+            },
+          }
+        );
+      }
+    }
+
+    if (planScope.cancelAgent && agent) {
+      const tierObj = getAgentTierById(agentInfo?.tierId || agent.subscription?.tier);
+      cancelledPlansSummary.push({
+        planName: tierObj?.name || 'UrbanSetu Paid Agent Tier',
+        previousExpiresAt: agent.subscription?.expiresAt,
+      });
+      await PromotionOrder.updateMany(
+        { userId, kind: 'agent_subscription', status: 'completed' },
+        { $set: { status: 'cancelled', expiresAt: now } }
+      );
+      agent.subscription = {
+        tier: 'free',
+        status: 'cancelled',
+        badgeLabel: 'Verified Agent',
+        priorityWeight: 0,
+        boostCreditsRemaining: 0,
+        startedAt: agent.subscription?.startedAt || null,
+        expiresAt: now,
+        autoRenew: false,
+        lastOrderId: agent.subscription?.lastOrderId || null,
+      };
+      if (typeof agent.save === 'function') await agent.save();
+    }
+
+    // Clear OTP state
+    user.promotionCancellation = { otpHash: null, expiresAt: null, target: null, reason: null, attempts: 0 };
+    if (typeof user.save === 'function') await user.save();
+
+    // Send detailed confirmation email (non-blocking)
+    if (user.email) {
+      sendPromotionCancellationConfirmationEmail(
+        user.email,
+        user.username || user.firstName || 'Partner',
+        {
+          cancelledPlans: cancelledPlansSummary,
+          reason: effectiveReason,
+          haltedAt: now,
+          affectedProperties: planScope.cancelPortfolio ? affectedListings : [],
+          remainingActivePlan,
+          totalViews,
+          totalClicks,
+          totalImpressions,
+        }
+      ).catch((mailErr) => {
+        console.warn('Cancellation confirmation email warning:', mailErr?.message || mailErr);
+      });
+    }
+
+    const cancelledTitles = cancelledPlansSummary.map((c) => c.planName).join(' & ') || 'Subscription';
+    const notification = await Notification.create({
+      userId,
+      type: 'platform_update',
+      title: `Subscription Halted: ${cancelledTitles}`,
+      message: `Your ${cancelledTitles} has been cancelled and halted. Full details and final metrics have been sent to your email.`,
+    }).catch(() => null);
+
+    const io = req.app?.get ? req.app.get('io') : null;
+    if (io) {
+      if (typeof io.emit === 'function') {
+        io.emit('promotionCancelled', { userId, target: effectiveTarget });
+      }
+      if (notification && typeof io.to === 'function') {
+        io.to(userId.toString()).emit('notificationCreated', notification);
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `${cancelledTitles} has been cancelled and halted. Confirmation email sent.`,
+      cancelledPlans: cancelledPlansSummary,
+      remainingActivePlan,
     });
   } catch (error) {
     next(error);
