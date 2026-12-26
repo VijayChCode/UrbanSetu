@@ -56,6 +56,61 @@ router.get("/razorpay-key", (req, res) => {
   }
 });
 
+// Helper: build an unsaved Payment instance from a pending PromotionOrder so verified subscriptions
+// only hit the Payment ledger after successful verification (zero stale pending logs).
+const buildSubscriptionPaymentFromOrder = async (promoOrder) => {
+  if (!promoOrder) return null;
+  let listingName = promoOrder.kind === 'agent_subscription'
+    ? promoOrder.planName
+    : 'All Verified Properties (Portfolio Boost)';
+  if (promoOrder.listingId && promoOrder.kind === 'listing_boost') {
+    try {
+      const targetListing = await Listing.findById(promoOrder.listingId).select('name');
+      if (targetListing?.name) listingName = `${targetListing.name} (Portfolio Boost)`;
+    } catch (_) {}
+  }
+  return new Payment({
+    paymentId: promoOrder.orderId,
+    userId: promoOrder.userId,
+    listingId: promoOrder.listingId || null,
+    appointmentId: null,
+    amount: Number(promoOrder.finalAmount ?? promoOrder.finalAmountInr ?? 0),
+    currency: promoOrder.currency || 'INR',
+    paymentType: promoOrder.kind,
+    gateway: promoOrder.gateway || 'razorpay',
+    gatewayOrderId: promoOrder.gatewayOrderId || null,
+    status: 'pending',
+    receiptNumber: promoOrder.receiptNumber || generateReceiptNumber(),
+    expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+    metadata: {
+      kind: promoOrder.kind,
+      planId: promoOrder.planId,
+      planName: promoOrder.planName,
+      durationDays: promoOrder.durationDays,
+      baseAmountInr: promoOrder.baseAmountInr,
+      tierDiscountInr: promoOrder.tierDiscountInr,
+      coinsRedeemed: promoOrder.coinsRedeemed,
+      coinDiscountInr: promoOrder.coinDiscountInr,
+      promotionOrderId: promoOrder.orderId,
+      agentId: promoOrder.agentId?.toString() || null,
+      listingName,
+    },
+  });
+};
+
+// Clean up any historical/abandoned pending or cancelled subscription payment logs
+const cleanupStaleSubscriptionPendingPayments = async (userId = null) => {
+  try {
+    await Payment.deleteMany({
+      ...(userId ? { userId } : {}),
+      paymentType: { $in: ['listing_boost', 'agent_subscription'] },
+      status: { $in: ['pending', 'processing', 'cancelled'] },
+    });
+  } catch (err) {
+    console.warn('Subscription pending ledger cleanup warning:', err.message);
+  }
+};
+
 // Generate unique payment ID
 const generatePaymentId = () => {
   return 'PAY_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
@@ -433,8 +488,17 @@ router.post("/verify", verifyToken, async (req, res) => {
   try {
     const { paymentId, paypalOrderId, clientIp, userAgent, paymentStatus } = req.body;
 
-    // Update payment record
-    const payment = await Payment.findOne({ paymentId });
+    // Look up payment record, falling back to an un-persisted PromotionOrder for subscription checkouts
+    let payment = await Payment.findOne({ paymentId });
+    let pendingPromoOrder = null;
+    if (!payment && paymentId) {
+      pendingPromoOrder = await PromotionOrder.findOne({
+        $or: [{ orderId: paymentId }, { gatewayOrderId: paymentId }],
+      });
+      if (pendingPromoOrder) {
+        payment = await buildSubscriptionPaymentFromOrder(pendingPromoOrder);
+      }
+    }
     if (!payment) {
       return res.status(404).json({ message: "Payment not found" });
     }
@@ -461,6 +525,11 @@ router.post("/verify", verifyToken, async (req, res) => {
 
     // Check if payment was successful or failed
     if (paymentStatus === 'failed' || !paypalOrderId) {
+      if (pendingPromoOrder) {
+        pendingPromoOrder.status = 'failed';
+        await pendingPromoOrder.save();
+        return res.status(400).json({ message: "Payment failed", payment });
+      }
       payment.status = 'failed';
       payment.failedAt = new Date();
       payment.clientIp = clientIp || req.ip;
@@ -1068,7 +1137,16 @@ router.post("/verify", verifyToken, async (req, res) => {
 router.post('/razorpay/verify', verifyToken, async (req, res) => {
   try {
     const { paymentId, razorpay_payment_id, razorpay_order_id, razorpay_signature, clientIp, userAgent, paymentStatus } = req.body;
-    const payment = await Payment.findOne({ paymentId });
+    let payment = await Payment.findOne({ paymentId });
+    let pendingPromoOrder = null;
+    if (!payment && paymentId) {
+      pendingPromoOrder = await PromotionOrder.findOne({
+        $or: [{ orderId: paymentId }, { gatewayOrderId: paymentId }],
+      });
+      if (pendingPromoOrder) {
+        payment = await buildSubscriptionPaymentFromOrder(pendingPromoOrder);
+      }
+    }
     if (!payment) {
       return res.status(404).json({ message: 'Payment not found' });
     }
@@ -1098,6 +1176,11 @@ router.post('/razorpay/verify', verifyToken, async (req, res) => {
 
     // Check if payment was successful or failed
     if (paymentStatus === 'failed' || !razorpay_payment_id) {
+      if (pendingPromoOrder) {
+        pendingPromoOrder.status = 'failed';
+        await pendingPromoOrder.save();
+        return res.status(400).json({ message: "Payment failed", payment });
+      }
       payment.status = 'failed';
       payment.failedAt = new Date();
       payment.clientIp = clientIp || req.ip;
@@ -1137,6 +1220,11 @@ router.post('/razorpay/verify', verifyToken, async (req, res) => {
     hmac.update(`${razorpay_order_id}|${razorpay_payment_id}`);
     const expectedSignature = hmac.digest('hex');
     if (expectedSignature !== razorpay_signature) {
+      if (pendingPromoOrder) {
+        pendingPromoOrder.status = 'failed';
+        await pendingPromoOrder.save();
+        return res.status(400).json({ message: 'Signature verification failed', payment });
+      }
       payment.status = 'failed';
       payment.failedAt = new Date();
       payment.clientIp = clientIp || req.ip;
@@ -1750,15 +1838,6 @@ router.post('/razorpay/verify', verifyToken, async (req, res) => {
       }
     }
 
-    // Activate promotion/subscription benefits when paid via PayPal or Sandbox fallback
-    if (payment.paymentType === 'listing_boost' || payment.paymentType === 'agent_subscription') {
-      try {
-        await activatePromotionFromPayment(payment, io);
-      } catch (promoErr) {
-        console.error('Error activating promotion on payment verification:', promoErr);
-      }
-    }
-
     // --- SetuCoins Consistency: Reward general payments (1% cashback) ---
     if (payment.paymentType !== 'monthly_rent' && payment.paymentType !== 'emi') {
       try {
@@ -2139,8 +2218,12 @@ router.post("/promotion", verifyToken, async (req, res) => {
 
     await promoOrder.save();
 
-    const payment = new Payment({
-      paymentId,
+    // Do NOT save a pending Payment document for subscription / promotion checkouts.
+    // The Payment ledger entry is materialized ONLY once verification completes so cancelled
+    // or interrupted checkouts never leave stale "pending" logs in My Payments / Payment Dashboard.
+    const ephemeralExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    const ephemeralPayment = {
+      paymentId: orderCode,
       userId,
       listingId: targetListing?._id || null,
       appointmentId: null,
@@ -2151,7 +2234,8 @@ router.post("/promotion", verifyToken, async (req, res) => {
       gatewayOrderId: promoOrder.gatewayOrderId || null,
       status: 'pending',
       receiptNumber,
-      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      createdAt: promoOrder.createdAt || new Date(),
+      expiresAt: ephemeralExpiresAt,
       metadata: {
         kind,
         planId,
@@ -2167,12 +2251,11 @@ router.post("/promotion", verifyToken, async (req, res) => {
           ? `${targetListing.name} (Portfolio Boost)`
           : (kind === 'agent_subscription' ? planName : 'All Verified Properties (Portfolio Boost)'),
       },
-    });
-    await payment.save();
+    };
 
     return res.status(201).json({
       message: 'Promotion payment intent created successfully',
-      payment,
+      payment: ephemeralPayment,
       pricing,
       ...(razorpayPayload ? { razorpay: razorpayPayload } : {}),
       ...(resolvedGateway === 'paypal' ? { paypal: { amount: pricing.finalAmountUsd, currency: 'USD' } } : {}),
@@ -3208,7 +3291,8 @@ router.get("/history", verifyToken, async (req, res) => {
         return res.status(404).json({ message: 'Appointment not found' });
       }
     } else {
-      // Backfill any historical completed PromotionOrders for this user before reading Payment history
+      // Clean up stale/cancelled subscription pending logs and backfill any missing completed PromotionOrders
+      await cleanupStaleSubscriptionPendingPayments(userId);
       await syncMissingPromotionPayments(userId);
       // For general payment history, only show user's own payments
       query.userId = userId;
@@ -3365,6 +3449,7 @@ router.get("/stats/overview", verifyToken, async (req, res) => {
       return res.status(403).json({ message: "Unauthorized" });
     }
 
+    await cleanupStaleSubscriptionPendingPayments();
     await syncMissingPromotionPayments();
 
     const stats = await Payment.aggregate([
@@ -3916,6 +4001,23 @@ router.post('/cancel', verifyToken, async (req, res) => {
 
     const payment = await Payment.findOne({ paymentId });
     if (!payment) {
+      const promoOrder = await PromotionOrder.findOne({
+        $or: [{ orderId: paymentId }, { gatewayOrderId: paymentId }],
+      });
+      if (promoOrder) {
+        if (promoOrder.userId.toString() !== userId) {
+          return res.status(403).json({ message: 'Unauthorized to cancel this payment' });
+        }
+        if (promoOrder.status === 'pending' || promoOrder.status === 'processing') {
+          promoOrder.status = 'cancelled';
+          await promoOrder.save();
+        }
+        return res.json({
+          ok: true,
+          message: 'Subscription payment session closed without creating a pending charge.',
+          payment: promoOrder,
+        });
+      }
       return res.status(404).json({ message: 'Payment not found' });
     }
 
@@ -4129,6 +4231,7 @@ router.get('/admin/list', verifyToken, async (req, res) => {
     if (user.role !== 'admin' && user.role !== 'rootadmin') {
       return res.status(403).json({ message: 'Unauthorized' });
     }
+    await cleanupStaleSubscriptionPendingPayments();
     await syncMissingPromotionPayments();
     const { currency, status, gateway, paymentType, page = 1, limit = 20, q, fromDate, toDate, contractId } = req.query;
     const query = {};

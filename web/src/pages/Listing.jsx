@@ -2534,15 +2534,23 @@ export default function Listing() {
           {/* Details Card */}
           <div className="p-3 sm:p-6 bg-gray-50 dark:bg-gray-800 shadow-md rounded-lg mb-6">
             <div className="mb-4 space-y-2.5">
-              {/* Row 1: Property Name on a dedicated single clean line */}
+              {/* Row 1: Property Name with inline Verified tick right after title text */}
               <h1
                 className="text-xl sm:text-2xl md:text-3xl font-bold text-gray-800 dark:text-white leading-snug break-words"
                 title={listing.name}
               >
-                {listing.name}
+                <span>{listing.name}</span>
+                {listing.isVerified && (
+                  <span
+                    onClick={() => setShowVerifiedModal(true)}
+                    className="inline-flex items-center align-middle ml-2 cursor-pointer"
+                  >
+                    <VerifiedBadge size="sm" />
+                  </span>
+                )}
               </h1>
 
-              {/* Row 2: Left = Offer, Verified & Sponsor tags | Right = Wishlist & Watchlist icons */}
+              {/* Row 2: Left = Offer, Admin Unpublish/Verify & Sponsor tags | Right = Wishlist & Watchlist icons */}
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex flex-wrap items-center gap-2">
                   {listing.offer && getDiscountPercentage() > 0 && (
@@ -2554,24 +2562,14 @@ export default function Listing() {
                     </span>
                   )}
 
-                  {listing.isVerified && (
-                    <>
-                      <div
-                        onClick={() => setShowVerifiedModal(true)}
-                        className="inline-flex items-center cursor-pointer"
-                      >
-                        <VerifiedBadge size="md" />
-                      </div>
-                      {(currentUser?.role === 'rootadmin' || currentUser?.role === 'admin') && (
-                        <button
-                          onClick={() => openConfirm('root-unpublish', { message: 'Unpublish this property?' })}
-                          className="px-3 py-1 bg-red-100 text-red-700 rounded-full text-xs font-semibold flex items-center gap-1 cursor-pointer hover:bg-red-200 transition-colors focus:outline-none whitespace-nowrap"
-                          title="Unpublish this property"
-                        >
-                          <FaBan /> Unpublish
-                        </button>
-                      )}
-                    </>
+                  {listing.isVerified && (currentUser?.role === 'rootadmin' || currentUser?.role === 'admin') && (
+                    <button
+                      onClick={() => openConfirm('root-unpublish', { message: 'Unpublish this property?' })}
+                      className="px-3 py-1 bg-red-100 text-red-700 rounded-full text-xs font-semibold flex items-center gap-1 cursor-pointer hover:bg-red-200 transition-colors focus:outline-none whitespace-nowrap"
+                      title="Unpublish this property"
+                    >
+                      <FaBan /> Unpublish
+                    </button>
                   )}
 
                   {/* Root Admin verification bypass button - ONLY for NOT verified */}

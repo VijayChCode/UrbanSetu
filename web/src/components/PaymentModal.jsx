@@ -306,7 +306,27 @@ const PaymentModal = ({
   const lockManagerRef = useRef(null); // Ref for payment lock manager
   const lowTimeWarningShownRef = useRef(false); // Ref to track if low time warning has been shown
   const expiresAtRef = useRef(null); // Ref to store the expiry timestamp for accurate time calculation
+  const onCloseRef = useRef(onClose);
+  const appointmentRef = useRef(appointment);
+  const existingPaymentRef = useRef(existingPayment);
   const [monthlyRentContext, setMonthlyRentContext] = useState(null); // Store context to recreate monthly rent payments
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    appointmentRef.current = appointment;
+  }, [appointment]);
+
+  useEffect(() => {
+    existingPaymentRef.current = existingPayment;
+  }, [existingPayment]);
+
+  const notifyPaymentSuccessRef = useRef(notifyPaymentSuccess);
+  useEffect(() => {
+    notifyPaymentSuccessRef.current = notifyPaymentSuccess;
+  }, [notifyPaymentSuccess]);
 
 
   // Cancel payment when modal is closed without completing
@@ -330,6 +350,11 @@ const PaymentModal = ({
 
   // Handle modal close
   const handleClose = async () => {
+    if (processingPayment) {
+      toast.warning('Payment verification is in progress. Please wait and do not close this window.');
+      return;
+    }
+
     // Clear expiry timer
     setExpiryTimer((prevTimer) => {
       if (prevTimer) {
@@ -345,21 +370,20 @@ const PaymentModal = ({
       lockManagerRef.current = null;
     }
 
-    // Show message that payment was not completed
-    if (paymentData && paymentData.payment) {
-      toast.info('Payment not completed. You can try again later.');
-    } else {
-      toast.info('Payment session closed. You can try again later.');
+    if (!paymentSuccess) {
+      if (isPromotionPayment && paymentDataRef.current?.payment?.paymentId) {
+        await cancelPayment();
+      }
+      // Show message that payment was not completed
+      if (paymentData && paymentData.payment) {
+        toast.info('Payment not completed. You can try again later.');
+      } else {
+        toast.info('Payment session closed. You can try again later.');
+      }
     }
 
-    // Don't cancel payment when modal is closed - let it expire naturally after 10 minutes
-    // This allows the user to reopen the modal and create a new payment ID if within 10 minutes
-    // Payment will only be cancelled when:
-    // 1. Timer expires (10 minutes) - handled by handleExpiry
-    // 2. User explicitly cancels - handled separately
-    // 3. Payment is completed - handled by onPaymentSuccess
-
-    // Reset states (but keep payment data in backend for reuse)
+    // Don't cancel non-subscription payment when modal is closed - let it expire naturally after 10 minutes
+    // Reset states
     setTimeRemaining(10 * 60);
     setPaymentData(null);
     paymentDataRef.current = null;
@@ -367,14 +391,20 @@ const PaymentModal = ({
     setPaymentInitiatedTime(null); // Reset initiation time
     setLockAcquired(false); // Reset lock acquired state
 
-    onClose();
+    onCloseRef.current();
   };
 
+  const appointmentKey = appointment?._id ? String(appointment._id) : '';
+  const existingPaymentKey = existingPayment?._id ? String(existingPayment._id) : (existingPayment?.paymentId || '');
+
   useEffect(() => {
-    if (isOpen && appointment) {
+    const activeAppointment = appointmentRef.current;
+    const activeExistingPayment = existingPaymentRef.current;
+
+    if (isOpen && activeAppointment) {
       // Initialize lock manager for this appointment
       if (!lockManagerRef.current) {
-        lockManagerRef.current = createPaymentLockManager(appointment._id);
+        lockManagerRef.current = createPaymentLockManager(activeAppointment._id);
       }
 
       // Reset lock acquired state when modal opens
@@ -391,7 +421,7 @@ const PaymentModal = ({
             // Close modal immediately
             setLoading(false);
             setLockAcquired(false);
-            onClose();
+            onCloseRef.current();
             return;
           }
 
@@ -399,7 +429,7 @@ const PaymentModal = ({
           setLockAcquired(true);
 
           // Initialize method from appointment region before creating intent
-          const methodFromAppt = appointment?.region === 'india' ? 'razorpay' : 'paypal';
+          const methodFromAppt = activeAppointment?.region === 'india' ? 'razorpay' : 'paypal';
           setPreferredMethod(methodFromAppt);
           setPaymentData(null);
           paymentDataRef.current = null; // Reset ref
@@ -407,44 +437,44 @@ const PaymentModal = ({
           setPaymentInitiatedTime(null); // Reset initiation time
 
           // If an existing payment is provided (e.g., from PayMonthlyRent), use it instead of creating a new intent
-          if (existingPayment) {
+          if (activeExistingPayment) {
             // Check if it's already completed
-            if (existingPayment.status === 'completed' || existingPayment.status === 'paid') {
+            if (activeExistingPayment.status === 'completed' || activeExistingPayment.status === 'paid') {
               toast.success('Payment already completed!');
-              notifyPaymentSuccess(existingPayment, existingPayment.gamification);
+              notifyPaymentSuccessRef.current(activeExistingPayment, activeExistingPayment.gamification);
               setLockAcquired(false);
               setLoading(false);
-              onClose();
+              onCloseRef.current();
               return;
             }
 
-            if (existingPayment.paymentType === 'monthly_rent' && existingPayment.metadata) {
-              setMonthlyRentContext(existingPayment.metadata);
+            if (activeExistingPayment.paymentType === 'monthly_rent' && activeExistingPayment.metadata) {
+              setMonthlyRentContext(activeExistingPayment.metadata);
             }
 
             // Sync preferred method with valid existing payment gateway
-            if (existingPayment.gateway === 'razorpay' || existingPayment.gateway === 'paypal') {
-              setPreferredMethod(existingPayment.gateway);
+            if (activeExistingPayment.gateway === 'razorpay' || activeExistingPayment.gateway === 'paypal') {
+              setPreferredMethod(activeExistingPayment.gateway);
             }
 
             const paymentWrapper = {
-              payment: existingPayment,
+              payment: activeExistingPayment,
               // If it's a Razorpay payment, construct the razorpay object needed for frontend
-              ...(existingPayment.gateway === 'razorpay' && {
+              ...(activeExistingPayment.gateway === 'razorpay' && {
                 razorpay: {
-                  orderId: existingPayment.gatewayOrderId,
-                  amount: existingPayment.amount * 100,
-                  currency: existingPayment.currency || 'INR',
-                  keyId: existingPayment.razorpay?.keyId || import.meta.env.VITE_RAZORPAY_KEY_ID
+                  orderId: activeExistingPayment.gatewayOrderId,
+                  amount: activeExistingPayment.amount * 100,
+                  currency: activeExistingPayment.currency || 'INR',
+                  keyId: activeExistingPayment.razorpay?.keyId || import.meta.env.VITE_RAZORPAY_KEY_ID
                 }
               }),
-              appointment: appointment
+              appointment: activeAppointment
             };
 
             setPaymentData(paymentWrapper);
             paymentDataRef.current = paymentWrapper;
 
-            const initiatedAt = existingPayment.createdAt ? new Date(existingPayment.createdAt) : new Date();
+            const initiatedAt = activeExistingPayment.createdAt ? new Date(activeExistingPayment.createdAt) : new Date();
             setPaymentInitiatedTime(initiatedAt);
             setLoading(false);
           } else {
@@ -456,7 +486,7 @@ const PaymentModal = ({
           toast.error('Failed to acquire payment lock. Please try again.');
           setLoading(false);
           setLockAcquired(false);
-          onClose();
+          onCloseRef.current();
         }
       };
 
@@ -489,8 +519,9 @@ const PaymentModal = ({
       // Reset lock acquired state when modal closes
       setLockAcquired(false);
     }
+  }, [isOpen, appointmentKey, existingPaymentKey]);
 
-    // Lock body scroll when modal is open
+  useEffect(() => {
     if (isOpen) {
       document.body.style.overflow = 'hidden';
       document.body.style.position = 'fixed';
@@ -502,7 +533,6 @@ const PaymentModal = ({
     }
 
     return () => {
-      // Cleanup on unmount
       if (expiryTimer) {
         clearInterval(expiryTimer);
       }
@@ -515,7 +545,7 @@ const PaymentModal = ({
       document.body.style.position = '';
       document.body.style.width = '';
     };
-  }, [isOpen, appointment, onClose, existingPayment]);
+  }, [isOpen]);
 
   // Handle payment expiry
   const handleExpiry = useCallback(async () => {
@@ -548,8 +578,8 @@ const PaymentModal = ({
       }
       return null;
     });
-    onClose();
-  }, [onClose]);
+    onCloseRef.current();
+  }, []);
 
   // Helper function to calculate remaining time from appointment lock expiry
   // Since each payment attempt creates a new payment ID, the appointment lock is reset to 10 minutes
@@ -1167,7 +1197,9 @@ const PaymentModal = ({
                 </h2>
                 <button
                   onClick={handleClose}
-                  className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                  aria-disabled={processingPayment}
+                  title={processingPayment ? 'Payment verification in progress. Please wait.' : 'Close payment modal'}
+                  className={`transition-colors ${processingPayment ? 'text-gray-300 dark:text-gray-600 cursor-not-allowed opacity-60' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}
                 >
                   <FaTimes className="text-xl" />
                 </button>
@@ -1540,7 +1572,15 @@ const PaymentModal = ({
         ) : (
           <>
             {/* Success Screen */}
-            <div className="p-6 text-center">
+            <div className="p-6 text-center relative">
+              <button
+                type="button"
+                onClick={handleClose}
+                className="absolute top-4 right-4 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors p-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700"
+                aria-label="Close receipt"
+              >
+                <FaTimes className="text-lg" />
+              </button>
               <div className="mb-6">
                 <FaCheckCircle className="text-6xl text-green-500 mx-auto mb-4" />
                 <h2 className="text-2xl font-bold text-gray-800 dark:text-white mb-2">Payment Successful!</h2>
@@ -1582,14 +1622,18 @@ const PaymentModal = ({
 
                 <button
                   onClick={() => {
-                    onClose();
+                    onCloseRef.current();
                     if (!isPromotionPayment && !isServicePayment) {
                       window.location.href = '/user/my-appointments';
                     }
                   }}
                   className="w-full bg-blue-600 text-white py-3 px-6 rounded-lg font-semibold hover:bg-blue-700 transition-colors"
                 >
-                  {isPromotionPayment ? 'View Portfolio Analytics' : isServicePayment ? 'Done' : 'View My Appointments'}
+                  {isPromotionPayment
+                    ? (promotionDetails?.kind === 'agent_subscription' ? 'Done' : 'View Portfolio Analytics')
+                    : isServicePayment
+                      ? 'Done'
+                      : 'View My Appointments'}
                 </button>
               </div>
             </div>

@@ -37,6 +37,16 @@ export default function PromotionCheckoutModal({
   const [cancelOtp, setCancelOtp] = useState('');
   const [cancelMaskedEmail, setCancelMaskedEmail] = useState('');
   const [cancelLoading, setCancelLoading] = useState(false);
+  const [cancelOtpCooldown, setCancelOtpCooldown] = useState(0);
+  const [subscriptionReceiptPendingClose, setSubscriptionReceiptPendingClose] = useState(false);
+
+  useEffect(() => {
+    if (cancelOtpCooldown <= 0) return undefined;
+    const timer = setInterval(() => {
+      setCancelOtpCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cancelOtpCooldown]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -52,6 +62,8 @@ export default function PromotionCheckoutModal({
     setCancelReason('No longer needed right now');
     setCancelOtp('');
     setCancelMaskedEmail('');
+    setCancelOtpCooldown(0);
+    setSubscriptionReceiptPendingClose(false);
 
     let active = true;
     (async () => {
@@ -162,10 +174,17 @@ export default function PromotionCheckoutModal({
     setCancelTarget(preferred);
     setCancelOtp('');
     setCancelMaskedEmail('');
+    setCancelOtpCooldown(0);
+    setSubscriptionReceiptPendingClose(false);
     setCancelStep('confirm');
   };
 
   const handleSendCancelOtp = async () => {
+    if (cancelLoading) return;
+    if (cancelStep === 'otp' && cancelOtpCooldown > 0) {
+      toast.info(`Please wait ${cancelOtpCooldown}s before requesting a new OTP.`);
+      return;
+    }
     setCancelLoading(true);
     try {
       const res = await authenticatedFetch(`${API_BASE_URL}/api/monetization/subscription/cancel/send-otp`, {
@@ -182,6 +201,7 @@ export default function PromotionCheckoutModal({
       }
       setCancelMaskedEmail(data.maskedEmail || 'your email');
       setCancelStep('otp');
+      setCancelOtpCooldown(30);
       toast.success(data.message || 'Verification OTP sent to your email.');
     } catch (err) {
       toast.error(err?.message || 'Unable to send OTP');
@@ -578,18 +598,27 @@ export default function PromotionCheckoutModal({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  {cancelOtpCooldown > 0 ? (
+                    <span className="font-semibold text-gray-400 dark:text-gray-500">
+                      Resend OTP in <span className="text-gray-600 dark:text-gray-300 font-bold">{cancelOtpCooldown}s</span>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={cancelLoading}
+                      onClick={handleSendCancelOtp}
+                      className="font-bold text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-50"
+                    >
+                      {cancelLoading ? 'Sending OTP...' : 'Resend OTP Email'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={cancelLoading}
-                    onClick={handleSendCancelOtp}
-                    className="font-bold text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-50"
-                  >
-                    Resend OTP Email
-                  </button>
-                  <button
-                    type="button"
-                    disabled={cancelLoading}
-                    onClick={() => setCancelStep('confirm')}
+                    onClick={() => {
+                      setCancelOtpCooldown(0);
+                      setCancelStep('confirm');
+                    }}
                     className="font-semibold text-gray-500 dark:text-gray-400 hover:underline"
                   >
                     &larr; Change Plan Selection
@@ -1139,8 +1168,13 @@ export default function PromotionCheckoutModal({
         <PaymentModal
           isOpen={showUnifiedPaymentModal}
           onClose={() => {
+            const shouldCloseParent = subscriptionReceiptPendingClose;
             setShowUnifiedPaymentModal(false);
             setPromoPaymentAppointment(null);
+            setSubscriptionReceiptPendingClose(false);
+            if (shouldCloseParent && kind === 'agent_subscription') {
+              onClose();
+            }
           }}
           appointment={promoPaymentAppointment}
           isPromotionPayment={true}
@@ -1167,9 +1201,11 @@ export default function PromotionCheckoutModal({
                 `${selectedPlan.name} payment confirmed (${payment?.paymentId || ''}) & activated across your portfolio!`
               );
             } else {
-              if (typeof onSuccess === 'function') onSuccess({ payment });
-              setShowUnifiedPaymentModal(false);
-              onClose();
+              // Keep PaymentModal open on the Payment Successful & Receipt screen until the user closes/clicks Done
+              setSubscriptionReceiptPendingClose(true);
+              if (typeof onSuccess === 'function') {
+                await Promise.resolve(onSuccess({ payment })).catch(() => {});
+              }
             }
           }}
         />

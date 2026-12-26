@@ -195,6 +195,12 @@ const MyPayments = () => {
     // First pass: Group payments by appointment ID
     const paymentsByAppointment = {};
     allPayments.forEach(payment => {
+      // Suppress stale/abandoned pending or cancelled subscription logs (subscriptions only record completed/failed/refunded)
+      const isSubType = payment.paymentType === 'listing_boost' || payment.paymentType === 'agent_subscription';
+      if (isSubType && (payment.status === 'pending' || payment.status === 'processing' || payment.status === 'cancelled')) {
+        return;
+      }
+
       const appointmentId = payment.appointmentId?._id || payment.appointmentId;
       if (!appointmentId) {
         // If no appointment ID, add to a special group
@@ -272,7 +278,47 @@ const MyPayments = () => {
   }, [allPayments, currentPage]);
 
   const payNow = async (payment) => {
-    if (!payment || !payment.appointmentId) return;
+    if (!payment) return;
+
+    // Handle Subscription / Promotion payments cleanly without requiring an appointmentId
+    if (payment.paymentType === 'listing_boost' || payment.paymentType === 'agent_subscription') {
+      const meta = payment.metadata instanceof Map
+        ? Object.fromEntries(payment.metadata)
+        : (payment.metadata || {});
+      const planId = meta.planId || (payment.paymentType === 'agent_subscription' ? 'pro' : 'featured_15');
+      const planName = meta.planName || (payment.paymentType === 'agent_subscription' ? 'Agent Tier Subscription' : 'Portfolio Boost');
+      const durationDays = Number(meta.durationDays || (payment.paymentType === 'agent_subscription' ? 30 : 15));
+      const lockKey = `promo_${payment.paymentType}_${planId}`;
+
+      setPaymentAppointment({
+        _id: lockKey,
+        region: payment.gateway === 'paypal' ? 'international' : 'india',
+        propertyName: planName,
+        propertyDescription:
+          payment.paymentType === 'agent_subscription'
+            ? 'UrbanSetu Agent Tier Subscription'
+            : `Covers all verified properties in your portfolio (${durationDays} days)`,
+        paymentType: payment.paymentType,
+        date: new Date().toISOString(),
+        listingId: payment.listingId || undefined,
+        isPromotionPayment: true,
+        promotionDetails: {
+          kind: payment.paymentType,
+          planId,
+          planName,
+          durationDays,
+          listingId: payment.listingId?._id || payment.listingId || null,
+          coinsToRedeem: Number(meta.coinsRedeemed || 0),
+        },
+      });
+      setShowPaymentModal(true);
+      return;
+    }
+
+    if (!payment.appointmentId) {
+      toast.info('Please complete this payment from its original booking or loan page.');
+      return;
+    }
 
     try {
       // Track which payment is loading
@@ -584,16 +630,18 @@ const MyPayments = () => {
               <option value="service_booking">Home Service Booking</option>
               <option value="movers_booking">Packers &amp; Movers</option>
             </select>
-            <button
-              onClick={() => {
-                setShowExportPasswordModal(true);
-                setExportPassword('');
-                setExportPasswordError('');
-              }}
-              className="px-3 py-2 bg-green-100 text-green-700 rounded-lg text-sm flex items-center gap-2"
-            >
-              <FaDownload /> Export CSV
-            </button>
+            {!loading && payments.length > 0 && (
+              <button
+                onClick={() => {
+                  setShowExportPasswordModal(true);
+                  setExportPassword('');
+                  setExportPasswordError('');
+                }}
+                className="px-3 py-2 bg-green-100 text-green-700 hover:bg-green-200 rounded-lg text-sm flex items-center gap-2 transition-colors"
+              >
+                <FaDownload /> Export CSV
+              </button>
+            )}
           </div>
 
           {loading ? (
@@ -1054,13 +1102,12 @@ const MyPayments = () => {
           onClose={() => {
             setShowPaymentModal(false);
             setPaymentAppointment(null);
+            fetchPayments();
           }}
           appointment={paymentAppointment}
+          isPromotionPayment={Boolean(paymentAppointment?.isPromotionPayment)}
+          promotionDetails={paymentAppointment?.promotionDetails || null}
           onPaymentSuccess={(payment) => {
-            setShowPaymentModal(false);
-            setPaymentAppointment(null);
-            setLoadingPaymentId(null);
-            // Refresh payments to show updated status
             fetchPayments();
             toast.success('Payment completed successfully!');
             // Dispatch event to update MyAppointments page if it's open
