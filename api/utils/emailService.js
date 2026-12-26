@@ -1467,25 +1467,20 @@ export const sendPaymentSuccessEmail = async (email, paymentDetails) => {
         <title>Payment Successful - UrbanSetu</title>
         <style>
           .btn-container {
-            display: flex;
-            flex-direction: column;
-            gap: 12px;
-            align-items: center;
+            display: block;
+            text-align: center;
             max-width: 100%;
             width: 100%;
           }
           .btn-container.horizontal {
-            flex-direction: row;
-            gap: 20px;
-            justify-content: center;
-            flex-wrap: wrap;
+            text-align: center;
           }
           .btn {
             display: inline-block;
             width: auto;
             max-width: 280px;
-            padding: 15px 25px;
-            margin: 5px;
+            padding: 14px 24px;
+            margin: 8px 6px;
             text-decoration: none;
             border-radius: 8px;
             font-weight: 600;
@@ -1499,8 +1494,9 @@ export const sendPaymentSuccessEmail = async (email, paymentDetails) => {
           .btn-container:not(.horizontal) .btn {
             display: block;
             width: 100%;
-            margin: 0;
-            padding: 12px 20px;
+            max-width: 340px;
+            margin: 0 auto 12px auto !important;
+            padding: 13px 20px;
           }
           .btn-primary {
             background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
@@ -1523,7 +1519,7 @@ export const sendPaymentSuccessEmail = async (email, paymentDetails) => {
               max-width: 100%;
               padding: 14px 16px;
               font-size: 15px;
-              margin: 0;
+              margin: 0 0 12px 0 !important;
               display: block;
               width: 100%;
             }
@@ -4506,25 +4502,20 @@ export const sendAppointmentBookingEmail = async (email, appointmentDetails, use
           padding: 0 10px;
         }
         .btn-container {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-          align-items: center;
+          display: block;
+          text-align: center;
           max-width: 100%;
           width: 100%;
         }
         .btn-container.horizontal {
-          flex-direction: row;
-          gap: 20px;
-          justify-content: center;
-          flex-wrap: wrap;
+          text-align: center;
         }
         .btn {
           display: inline-block;
           width: auto;
           max-width: 280px;
-          padding: 15px 25px;
-          margin: 5px;
+          padding: 14px 24px;
+          margin: 8px 6px;
           text-decoration: none;
           border-radius: 8px;
           font-weight: 600;
@@ -4538,8 +4529,9 @@ export const sendAppointmentBookingEmail = async (email, appointmentDetails, use
         .btn-container:not(.horizontal) .btn {
           display: block;
           width: 100%;
-          margin: 0;
-          padding: 12px 20px;
+          max-width: 340px;
+          margin: 0 auto 12px auto !important;
+          padding: 13px 20px;
         }
         .btn-primary {
           background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
@@ -4619,7 +4611,7 @@ export const sendAppointmentBookingEmail = async (email, appointmentDetails, use
             max-width: 100%;
             padding: 14px 16px;
             font-size: 15px;
-            margin: 0;
+            margin: 0 0 12px 0 !important;
             display: block;
             width: 100%;
           }
@@ -4922,25 +4914,20 @@ export const sendSellerPaymentNotificationEmail = async (email, paymentDetails) 
           padding: 0 10px;
         }
         .btn-container {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-          align-items: center;
+          display: block;
+          text-align: center;
           max-width: 100%;
           width: 100%;
         }
         .btn-container.horizontal {
-          flex-direction: row;
-          gap: 20px;
-          justify-content: center;
-          flex-wrap: wrap;
+          text-align: center;
         }
         .btn {
           display: inline-block;
           width: auto;
           max-width: 280px;
-          padding: 15px 25px;
-          margin: 5px;
+          padding: 14px 24px;
+          margin: 8px 6px;
           text-decoration: none;
           border-radius: 8px;
           font-weight: 600;
@@ -4954,8 +4941,9 @@ export const sendSellerPaymentNotificationEmail = async (email, paymentDetails) 
         .btn-container:not(.horizontal) .btn {
           display: block;
           width: 100%;
-          margin: 0;
-          padding: 12px 20px;
+          max-width: 340px;
+          margin: 0 auto 12px auto !important;
+          padding: 13px 20px;
         }
         .btn-primary {
           background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
@@ -5030,7 +5018,7 @@ export const sendSellerPaymentNotificationEmail = async (email, paymentDetails) 
             max-width: 100%;
             padding: 14px 16px;
             font-size: 15px;
-            margin: 0;
+            margin: 0 0 12px 0 !important;
             display: block;
             width: 100%;
           }
@@ -5320,25 +5308,20 @@ export const sendAppointmentRejectedEmail = async (email, appointmentDetails) =>
           padding: 0 10px;
         }
         .btn-container {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-          align-items: center;
+          display: block;
+          text-align: center;
           max-width: 100%;
           width: 100%;
         }
         .btn-container.horizontal {
-          flex-direction: row;
-          gap: 20px;
-          justify-content: center;
-          flex-wrap: wrap;
+          text-align: center;
         }
         .btn {
           display: inline-block;
           width: auto;
           max-width: 280px;
-          padding: 15px 25px;
-          margin: 5px;
+          padding: 14px 24px;
+          margin: 8px 6px;
           text-decoration: none;
           border-radius: 8px;
           font-weight: 600;
@@ -5352,8 +5335,9 @@ export const sendAppointmentRejectedEmail = async (email, appointmentDetails) =>
         .btn-container:not(.horizontal) .btn {
           display: block;
           width: 100%;
-          margin: 0;
-          padding: 12px 20px;
+          max-width: 340px;
+          margin: 0 auto 12px auto !important;
+          padding: 13px 20px;
         }
         .btn-primary {
           background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
@@ -5428,7 +5412,7 @@ export const sendAppointmentRejectedEmail = async (email, appointmentDetails) =>
             max-width: 100%;
             padding: 14px 16px;
             font-size: 15px;
-            margin: 0;
+            margin: 0 0 12px 0 !important;
             display: block;
             width: 100%;
           }
@@ -5727,25 +5711,20 @@ export const sendAppointmentAcceptedEmail = async (email, appointmentDetails) =>
           padding: 0 10px;
         }
         .btn-container {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-          align-items: center;
+          display: block;
+          text-align: center;
           max-width: 100%;
           width: 100%;
         }
         .btn-container.horizontal {
-          flex-direction: row;
-          gap: 20px;
-          justify-content: center;
-          flex-wrap: wrap;
+          text-align: center;
         }
         .btn {
           display: inline-block;
           width: auto;
           max-width: 280px;
-          padding: 15px 25px;
-          margin: 5px;
+          padding: 14px 24px;
+          margin: 8px 6px;
           text-decoration: none;
           border-radius: 8px;
           font-weight: 600;
@@ -5759,8 +5738,9 @@ export const sendAppointmentAcceptedEmail = async (email, appointmentDetails) =>
         .btn-container:not(.horizontal) .btn {
           display: block;
           width: 100%;
-          margin: 0;
-          padding: 12px 20px;
+          max-width: 340px;
+          margin: 0 auto 12px auto !important;
+          padding: 13px 20px;
         }
         .btn-primary {
           background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
@@ -5835,7 +5815,7 @@ export const sendAppointmentAcceptedEmail = async (email, appointmentDetails) =>
             max-width: 100%;
             padding: 14px 16px;
             font-size: 15px;
-            margin: 0;
+            margin: 0 0 12px 0 !important;
             display: block;
             width: 100%;
           }
@@ -6129,25 +6109,20 @@ export const sendAppointmentCancelledByBuyerEmail = async (email, appointmentDet
           padding: 0 10px;
         }
         .btn-container {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-          align-items: center;
+          display: block;
+          text-align: center;
           max-width: 100%;
           width: 100%;
         }
         .btn-container.horizontal {
-          flex-direction: row;
-          gap: 20px;
-          justify-content: center;
-          flex-wrap: wrap;
+          text-align: center;
         }
         .btn {
           display: inline-block;
           width: auto;
           max-width: 280px;
-          padding: 15px 25px;
-          margin: 5px;
+          padding: 14px 24px;
+          margin: 8px 6px;
           text-decoration: none;
           border-radius: 8px;
           font-weight: 600;
@@ -6161,8 +6136,9 @@ export const sendAppointmentCancelledByBuyerEmail = async (email, appointmentDet
         .btn-container:not(.horizontal) .btn {
           display: block;
           width: 100%;
-          margin: 0;
-          padding: 12px 20px;
+          max-width: 340px;
+          margin: 0 auto 12px auto !important;
+          padding: 13px 20px;
         }
         .btn-primary {
           background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
@@ -6237,7 +6213,7 @@ export const sendAppointmentCancelledByBuyerEmail = async (email, appointmentDet
             max-width: 100%;
             padding: 14px 16px;
             font-size: 15px;
-            margin: 0;
+            margin: 0 0 12px 0 !important;
             display: block;
             width: 100%;
           }
@@ -6538,25 +6514,20 @@ export const sendAppointmentCancelledBySellerEmail = async (email, appointmentDe
           padding: 0 10px;
         }
         .btn-container {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-          align-items: center;
+          display: block;
+          text-align: center;
           max-width: 100%;
           width: 100%;
         }
         .btn-container.horizontal {
-          flex-direction: row;
-          gap: 20px;
-          justify-content: center;
-          flex-wrap: wrap;
+          text-align: center;
         }
         .btn {
           display: inline-block;
           width: auto;
           max-width: 280px;
-          padding: 15px 25px;
-          margin: 5px;
+          padding: 14px 24px;
+          margin: 8px 6px;
           text-decoration: none;
           border-radius: 8px;
           font-weight: 600;
@@ -6570,8 +6541,9 @@ export const sendAppointmentCancelledBySellerEmail = async (email, appointmentDe
         .btn-container:not(.horizontal) .btn {
           display: block;
           width: 100%;
-          margin: 0;
-          padding: 12px 20px;
+          max-width: 340px;
+          margin: 0 auto 12px auto !important;
+          padding: 13px 20px;
         }
         .btn-primary {
           background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
@@ -6646,7 +6618,7 @@ export const sendAppointmentCancelledBySellerEmail = async (email, appointmentDe
             max-width: 100%;
             padding: 14px 16px;
             font-size: 15px;
-            margin: 0;
+            margin: 0 0 12px 0 !important;
             display: block;
             width: 100%;
           }
@@ -6969,25 +6941,20 @@ export const sendAppointmentCancelledByAdminEmail = async (email, appointmentDet
           padding: 0 10px;
         }
         .btn-container {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-          align-items: center;
+          display: block;
+          text-align: center;
           max-width: 100%;
           width: 100%;
         }
         .btn-container.horizontal {
-          flex-direction: row;
-          gap: 20px;
-          justify-content: center;
-          flex-wrap: wrap;
+          text-align: center;
         }
         .btn {
           display: inline-block;
           width: auto;
           max-width: 280px;
-          padding: 15px 25px;
-          margin: 5px;
+          padding: 14px 24px;
+          margin: 8px 6px;
           text-decoration: none;
           border-radius: 8px;
           font-weight: 600;
@@ -7001,8 +6968,9 @@ export const sendAppointmentCancelledByAdminEmail = async (email, appointmentDet
         .btn-container:not(.horizontal) .btn {
           display: block;
           width: 100%;
-          margin: 0;
-          padding: 12px 20px;
+          max-width: 340px;
+          margin: 0 auto 12px auto !important;
+          padding: 13px 20px;
         }
         .btn-primary {
           background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
@@ -7077,7 +7045,7 @@ export const sendAppointmentCancelledByAdminEmail = async (email, appointmentDet
             max-width: 100%;
             padding: 14px 16px;
             font-size: 15px;
-            margin: 0;
+            margin: 0 0 12px 0 !important;
             display: block;
             width: 100%;
           }
@@ -7427,25 +7395,20 @@ export const sendAppointmentReinitiatedByAdminEmail = async (email, appointmentD
           padding: 0 10px;
         }
         .btn-container {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-          align-items: center;
+          display: block;
+          text-align: center;
           max-width: 100%;
           width: 100%;
         }
         .btn-container.horizontal {
-          flex-direction: row;
-          gap: 20px;
-          justify-content: center;
-          flex-wrap: wrap;
+          text-align: center;
         }
         .btn {
           display: inline-block;
           width: auto;
           max-width: 280px;
-          padding: 15px 25px;
-          margin: 5px;
+          padding: 14px 24px;
+          margin: 8px 6px;
           text-decoration: none;
           border-radius: 8px;
           font-weight: 600;
@@ -7459,8 +7422,9 @@ export const sendAppointmentReinitiatedByAdminEmail = async (email, appointmentD
         .btn-container:not(.horizontal) .btn {
           display: block;
           width: 100%;
-          margin: 0;
-          padding: 12px 20px;
+          max-width: 340px;
+          margin: 0 auto 12px auto !important;
+          padding: 13px 20px;
         }
         .btn-primary {
           background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
@@ -7535,7 +7499,7 @@ export const sendAppointmentReinitiatedByAdminEmail = async (email, appointmentD
             max-width: 100%;
             padding: 14px 16px;
             font-size: 15px;
-            margin: 0;
+            margin: 0 0 12px 0 !important;
             display: block;
             width: 100%;
           }
@@ -7848,25 +7812,20 @@ export const sendAppointmentReinitiatedBySellerEmail = async (email, appointment
           padding: 0 10px;
         }
         .btn-container {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-          align-items: center;
+          display: block;
+          text-align: center;
           max-width: 100%;
           width: 100%;
         }
         .btn-container.horizontal {
-          flex-direction: row;
-          gap: 20px;
-          justify-content: center;
-          flex-wrap: wrap;
+          text-align: center;
         }
         .btn {
           display: inline-block;
           width: auto;
           max-width: 280px;
-          padding: 15px 25px;
-          margin: 5px;
+          padding: 14px 24px;
+          margin: 8px 6px;
           text-decoration: none;
           border-radius: 8px;
           font-weight: 600;
@@ -7880,8 +7839,9 @@ export const sendAppointmentReinitiatedBySellerEmail = async (email, appointment
         .btn-container:not(.horizontal) .btn {
           display: block;
           width: 100%;
-          margin: 0;
-          padding: 12px 20px;
+          max-width: 340px;
+          margin: 0 auto 12px auto !important;
+          padding: 13px 20px;
         }
         .btn-primary {
           background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
@@ -7956,7 +7916,7 @@ export const sendAppointmentReinitiatedBySellerEmail = async (email, appointment
             max-width: 100%;
             padding: 14px 16px;
             font-size: 15px;
-            margin: 0;
+            margin: 0 0 12px 0 !important;
             display: block;
             width: 100%;
           }
@@ -8255,25 +8215,20 @@ export const sendAppointmentReinitiatedByBuyerEmail = async (email, appointmentD
           padding: 0 10px;
         }
         .btn-container {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-          align-items: center;
+          display: block;
+          text-align: center;
           max-width: 100%;
           width: 100%;
         }
         .btn-container.horizontal {
-          flex-direction: row;
-          gap: 20px;
-          justify-content: center;
-          flex-wrap: wrap;
+          text-align: center;
         }
         .btn {
           display: inline-block;
           width: auto;
           max-width: 280px;
-          padding: 15px 25px;
-          margin: 5px;
+          padding: 14px 24px;
+          margin: 8px 6px;
           text-decoration: none;
           border-radius: 8px;
           font-weight: 600;
@@ -8287,8 +8242,9 @@ export const sendAppointmentReinitiatedByBuyerEmail = async (email, appointmentD
         .btn-container:not(.horizontal) .btn {
           display: block;
           width: 100%;
-          margin: 0;
-          padding: 12px 20px;
+          max-width: 340px;
+          margin: 0 auto 12px auto !important;
+          padding: 13px 20px;
         }
         .btn-primary {
           background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
@@ -8363,7 +8319,7 @@ export const sendAppointmentReinitiatedByBuyerEmail = async (email, appointmentD
             max-width: 100%;
             padding: 14px 16px;
             font-size: 15px;
-            margin: 0;
+            margin: 0 0 12px 0 !important;
             display: block;
             width: 100%;
           }
@@ -8749,25 +8705,20 @@ export const sendRefundRequestApprovedEmail = async (email, refundDetails) => {
             padding: 0 10px;
           }
           .btn-container {
-            display: flex;
-            flex-direction: column;
-            gap: 12px;
-            align-items: center;
+            display: block;
+            text-align: center;
             max-width: 100%;
             width: 100%;
           }
           .btn-container.horizontal {
-            flex-direction: row;
-            gap: 20px;
-            justify-content: center;
-            flex-wrap: wrap;
+            text-align: center;
           }
           .btn {
             display: inline-block;
             width: auto;
             max-width: 280px;
-            padding: 15px 25px;
-            margin: 5px;
+            padding: 14px 24px;
+            margin: 8px 6px;
             text-decoration: none;
             border-radius: 8px;
             font-weight: 600;
@@ -8781,8 +8732,9 @@ export const sendRefundRequestApprovedEmail = async (email, refundDetails) => {
           .btn-container:not(.horizontal) .btn {
             display: block;
             width: 100%;
-            margin: 0;
-            padding: 12px 20px;
+            max-width: 340px;
+            margin: 0 auto 12px auto !important;
+            padding: 13px 20px;
           }
           .btn-primary {
             background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
@@ -8848,7 +8800,7 @@ export const sendRefundRequestApprovedEmail = async (email, refundDetails) => {
               max-width: 100%;
               padding: 14px 16px;
               font-size: 15px;
-              margin: 0;
+              margin: 0 0 12px 0 !important;
               display: block;
               width: 100%;
             }
@@ -9262,25 +9214,20 @@ export const sendRefundRequestRejectedEmail = async (email, refundDetails) => {
             padding: 0 10px;
           }
           .btn-container {
-            display: flex;
-            flex-direction: column;
-            gap: 12px;
-            align-items: center;
+            display: block;
+            text-align: center;
             max-width: 100%;
             width: 100%;
           }
           .btn-container.horizontal {
-            flex-direction: row;
-            gap: 20px;
-            justify-content: center;
-            flex-wrap: wrap;
+            text-align: center;
           }
           .btn {
             display: inline-block;
             width: auto;
             max-width: 280px;
-            padding: 15px 25px;
-            margin: 5px;
+            padding: 14px 24px;
+            margin: 8px 6px;
             text-decoration: none;
             border-radius: 8px;
             font-weight: 600;
@@ -9294,8 +9241,9 @@ export const sendRefundRequestRejectedEmail = async (email, refundDetails) => {
           .btn-container:not(.horizontal) .btn {
             display: block;
             width: 100%;
-            margin: 0;
-            padding: 12px 20px;
+            max-width: 340px;
+            margin: 0 auto 12px auto !important;
+            padding: 13px 20px;
           }
           .btn-primary {
             background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
@@ -9363,7 +9311,7 @@ export const sendRefundRequestRejectedEmail = async (email, refundDetails) => {
               max-width: 100%;
               padding: 14px 16px;
               font-size: 15px;
-              margin: 0;
+              margin: 0 0 12px 0 !important;
               display: block;
               width: 100%;
             }
@@ -10561,25 +10509,20 @@ export const sendPropertyEditNotificationEmail = async (email, editDetails, user
           padding: 0 10px;
         }
         .btn-container {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-          align-items: center;
+          display: block;
+          text-align: center;
           max-width: 100%;
           width: 100%;
         }
         .btn-container.horizontal {
-          flex-direction: row;
-          gap: 20px;
-          justify-content: center;
-          flex-wrap: wrap;
+          text-align: center;
         }
         .btn {
           display: inline-block;
           width: auto;
           max-width: 280px;
-          padding: 15px 25px;
-          margin: 5px;
+          padding: 14px 24px;
+          margin: 8px 6px;
           text-decoration: none;
           border-radius: 8px;
           font-weight: 600;
@@ -10593,8 +10536,9 @@ export const sendPropertyEditNotificationEmail = async (email, editDetails, user
         .btn-container:not(.horizontal) .btn {
           display: block;
           width: 100%;
-          margin: 0;
-          padding: 12px 20px;
+          max-width: 340px;
+          margin: 0 auto 12px auto !important;
+          padding: 13px 20px;
         }
         .btn-primary {
           background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
@@ -10669,7 +10613,7 @@ export const sendPropertyEditNotificationEmail = async (email, editDetails, user
             max-width: 100%;
             padding: 14px 16px;
             font-size: 15px;
-            margin: 0;
+            margin: 0 0 12px 0 !important;
             display: block;
             width: 100%;
           }
@@ -10941,10 +10885,8 @@ export const sendPropertyDeletionConfirmationEmail = async (email, deletionDetai
           padding: 0 10px;
         }
         .btn-container {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-          align-items: center;
+          display: block;
+          text-align: center;
           max-width: 100%;
           width: 100%;
         }
@@ -10952,8 +10894,8 @@ export const sendPropertyDeletionConfirmationEmail = async (email, deletionDetai
           display: inline-block;
           width: auto;
           max-width: 300px;
-          padding: 15px 25px;
-          margin: 5px;
+          padding: 14px 24px;
+          margin: 8px 6px;
           text-decoration: none;
           border-radius: 8px;
           font-weight: 600;
@@ -10967,8 +10909,9 @@ export const sendPropertyDeletionConfirmationEmail = async (email, deletionDetai
         .btn-container .btn {
           display: block;
           width: 100%;
-          margin: 0;
-          padding: 12px 20px;
+          max-width: 340px;
+          margin: 0 auto 12px auto !important;
+          padding: 13px 20px;
         }
         .btn-primary {
           background: linear-gradient(135deg, #10b981 0%, #059669 100%);
@@ -11019,7 +10962,7 @@ export const sendPropertyDeletionConfirmationEmail = async (email, deletionDetai
             max-width: 100%;
             padding: 14px 16px;
             font-size: 15px;
-            margin: 0;
+            margin: 0 0 12px 0 !important;
             display: block;
             width: 100%;
           }
@@ -19766,13 +19709,19 @@ export const sendSpotlightPromotionAlertEmail = async (email, username, promoted
             <h3 style="margin:0 0 6px;font-size:17px;color:#111827;font-weight:800;line-height:1.3;">${prop.title}</h3>
             <p style="margin:0 0 6px;color:#4b5563;font-size:13px;">📍 ${prop.location || 'India'}</p>
             ${specs.length ? `<p style="margin:0 0 10px;color:#6b7280;font-size:12px;">${specs.join(' • ')}</p>` : ''}
-            <div style="display:flex;align-items:center;justify-content:space-between;padding-top:10px;border-top:1px solid #f3f4f6;">
-              <span style="color:#059669;font-weight:800;font-size:16px;">
-                ₹${Number(prop.price || 0).toLocaleString('en-IN')}${prop.type === 'rent' ? '/mo' : ''}
-                ${hasDiscount ? `<span style="color:#9ca3af;font-size:12px;font-weight:400;text-decoration:line-through;margin-left:6px;">₹${Number(prop.regularPrice).toLocaleString('en-IN')}</span>` : ''}
-              </span>
-              <span style="font-size:12px;font-weight:700;color:#4f46e5;">View Spotlight Property &rarr;</span>
-            </div>
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #f3f4f6;">
+              <tr>
+                <td style="padding-top:10px;text-align:left;vertical-align:middle;">
+                  <span style="color:#059669;font-weight:800;font-size:16px;">
+                    ₹${Number(prop.price || 0).toLocaleString('en-IN')}${prop.type === 'rent' ? '/mo' : ''}
+                    ${hasDiscount ? `<span style="color:#9ca3af;font-size:12px;font-weight:400;text-decoration:line-through;margin-left:6px;">₹${Number(prop.regularPrice).toLocaleString('en-IN')}</span>` : ''}
+                  </span>
+                </td>
+                <td style="padding-top:10px;text-align:right;vertical-align:middle;white-space:nowrap;">
+                  <span style="font-size:12px;font-weight:700;color:#4f46e5;">View Property &rarr;</span>
+                </td>
+              </tr>
+            </table>
           </div>
         </a>
       `;
@@ -19803,9 +19752,9 @@ export const sendSpotlightPromotionAlertEmail = async (email, username, promoted
 
           ${cardsHtml}
 
-          <div style="text-align:center;margin-top:22px;">
-            <a href="${clientBaseUrl}/search?promoted=true" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#4f46e5 0%,#6366f1 100%);color:#ffffff;text-decoration:none;border-radius:10px;font-weight:700;font-size:14px;margin-right:8px;">Explore Featured Spotlight</a>
-            <a href="${manageUrl}" style="display:inline-block;padding:12px 20px;background-color:#f3f4f6;color:#374151;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;">Manage Preferences</a>
+          <div style="text-align:center;margin-top:20px;">
+            <a href="${clientBaseUrl}/search?promoted=true" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#4f46e5 0%,#6366f1 100%);color:#ffffff;text-decoration:none;border-radius:10px;font-weight:700;font-size:14px;margin:6px 6px;">Explore Featured Spotlight</a>
+            <a href="${manageUrl}" style="display:inline-block;padding:12px 20px;background-color:#f3f4f6;color:#374151;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;margin:6px 6px;">Manage Preferences</a>
           </div>
 
           <p style="margin-top:22px;font-size:12px;color:#6b7280;text-align:center;">
@@ -19868,14 +19817,22 @@ export const sendPromotionPaymentConfirmationEmail = async (email, username, ord
     const propUrl = `${clientBaseUrl}/user/listing/${prop._id}`;
 
     return `
-      <a href="${propUrl}" style="display:flex;align-items:center;gap:12px;text-decoration:none;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px;margin-bottom:8px;color:inherit;">
-        <img src="${prop.imageUrls?.[0] || 'https://via.placeholder.com/64?text=Home'}" alt="${prop.name || 'Property'}" style="width:54px;height:54px;border-radius:8px;object-fit:cover;flex-shrink:0;background:#f3f4f6;" />
-        <div style="flex:1;min-width:0;">
-          <div style="font-size:13px;font-weight:700;color:#111827;margin-bottom:2px;">${prop.name || 'Verified Property'}</div>
-          <div style="font-size:12px;color:#6b7280;">📍 ${propLocation} · ${priceLabel}</div>
-        </div>
-        <span style="display:inline-block;padding:3px 8px;border-radius:999px;background-color:#fef3c7;color:#b45309;font-size:10px;font-weight:800;white-space:nowrap;">🚀 ${(badgeLabel || 'BOOSTED').toUpperCase()}</span>
-      </a>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#ffffff;border:1px solid #e5e7eb;border-radius:10px;margin-bottom:10px;border-collapse:separate;">
+        <tr>
+          <td width="76" valign="top" style="padding:12px 0 12px 12px;width:76px;">
+            <a href="${propUrl}" style="display:block;text-decoration:none;">
+              <img src="${prop.imageUrls?.[0] || 'https://via.placeholder.com/64?text=Home'}" alt="${prop.name || 'Property'}" width="64" height="64" style="display:block;width:64px;height:64px;border-radius:8px;object-fit:cover;background:#f3f4f6;" />
+            </a>
+          </td>
+          <td valign="middle" style="padding:12px;vertical-align:middle;">
+            <div style="margin-bottom:5px;">
+              <span style="display:inline-block;padding:3px 9px;border-radius:12px;background-color:#fef3c7;color:#b45309;font-size:10px;font-weight:800;line-height:14px;letter-spacing:0.3px;">🚀 ${(badgeLabel || 'BOOSTED').toUpperCase()}</span>
+            </div>
+            <a href="${propUrl}" style="display:block;text-decoration:none;font-size:14px;font-weight:700;color:#111827;line-height:1.35;margin-bottom:3px;">${prop.name || 'Verified Property'}</a>
+            <div style="font-size:12px;color:#6b7280;line-height:1.4;">📍 ${propLocation} · <strong style="color:#059669;">${priceLabel}</strong></div>
+          </td>
+        </tr>
+      </table>
     `;
   }).join('');
 
@@ -19926,9 +19883,9 @@ export const sendPromotionPaymentConfirmationEmail = async (email, username, ord
             </p>
           </div>
 
-          <div style="text-align:center;margin-top:22px;">
-            <a href="${clientBaseUrl}/user/my-listings" style="display:inline-block;padding:12px 22px;background:linear-gradient(135deg,#4f46e5 0%,#6366f1 100%);color:#ffffff;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;margin-right:8px;">Open Portfolio Analytics</a>
-            <a href="${clientBaseUrl}/user/my-payments" style="display:inline-block;padding:12px 18px;background-color:#f3f4f6;color:#374151;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;">View Receipt in My Payments</a>
+          <div style="text-align:center;margin-top:20px;">
+            <a href="${clientBaseUrl}/user/my-listings" style="display:inline-block;padding:12px 22px;background:linear-gradient(135deg,#4f46e5 0%,#6366f1 100%);color:#ffffff;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;margin:6px 6px;">Open Portfolio Analytics</a>
+            <a href="${clientBaseUrl}/user/my-payments" style="display:inline-block;padding:12px 18px;background-color:#f3f4f6;color:#374151;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;margin:6px 6px;">View Receipt in My Payments</a>
           </div>
 
           <div style="margin-top:24px;padding-top:16px;border-top:1px solid #f1f5f9;font-size:12px;color:#94a3b8;text-align:center;">
@@ -20041,9 +19998,9 @@ export const sendPromotedPropertyMilestoneEmail = async (email, username, milest
             <strong>💡 Performance Insight:</strong> ${insightTip}
           </div>
 
-          <div style="text-align:center;margin-top:22px;">
-            <a href="${analyticsUrl}" style="display:inline-block;padding:12px 22px;background:linear-gradient(135deg,#4f46e5 0%,#6366f1 100%);color:#ffffff;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;margin-right:8px;">Open Portfolio Analytics</a>
-            <a href="${listingUrl}" style="display:inline-block;padding:12px 18px;background-color:#f3f4f6;color:#374151;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;">View Listing</a>
+          <div style="text-align:center;margin-top:20px;">
+            <a href="${analyticsUrl}" style="display:inline-block;padding:12px 22px;background:linear-gradient(135deg,#4f46e5 0%,#6366f1 100%);color:#ffffff;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;margin:6px 6px;">Open Portfolio Analytics</a>
+            <a href="${listingUrl}" style="display:inline-block;padding:12px 18px;background-color:#f3f4f6;color:#374151;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;margin:6px 6px;">View Listing</a>
           </div>
 
           <div style="margin-top:22px;padding-top:14px;border-top:1px solid #f1f5f9;font-size:12px;color:#94a3b8;text-align:center;">
@@ -20196,15 +20153,17 @@ export const sendPromotionCancellationConfirmationEmail = async (email, username
     .slice(0, 12)
     .map(
       (prop) => `
-        <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:#ffffff;border:1px solid #e5e7eb;border-radius:8px;margin-bottom:6px;">
-          <div>
-            <div style="font-size:13px;font-weight:700;color:#111827;">${prop.name}</div>
-            <div style="font-size:11px;color:#6b7280;">📍 ${[prop.city, prop.state].filter(Boolean).join(', ') || 'Verified Property'}</div>
-          </div>
-          <div style="font-size:11px;font-weight:700;color:#475569;text-align:right;">
-            ${Number(prop.viewCount || 0)} views · ${Number(prop.promotion?.clicks || 0)} clicks
-          </div>
-        </div>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff;border:1px solid #e5e7eb;border-radius:8px;margin-bottom:8px;border-collapse:separate;">
+          <tr>
+            <td style="padding:10px 12px;vertical-align:middle;">
+              <div style="font-size:13px;font-weight:700;color:#111827;line-height:1.35;">${prop.name}</div>
+              <div style="font-size:11px;color:#6b7280;margin-top:2px;">📍 ${[prop.city, prop.state].filter(Boolean).join(', ') || 'Verified Property'}</div>
+            </td>
+            <td style="padding:10px 12px;text-align:right;vertical-align:middle;white-space:nowrap;font-size:11px;font-weight:700;color:#475569;">
+              ${Number(prop.viewCount || 0)} views · ${Number(prop.promotion?.clicks || 0)} clicks
+            </td>
+          </tr>
+        </table>
       `
     )
     .join('');
@@ -20275,9 +20234,9 @@ export const sendPromotionCancellationConfirmationEmail = async (email, username
             All your verified listings remain live and searchable normally on UrbanSetu, and your payment receipts stay permanently accessible under <strong>My Payments</strong>. You can re-activate portfolio boosting anytime starting at just ₹49.
           </p>
 
-          <div style="text-align:center;margin-top:20px;">
-            <a href="${clientBaseUrl}/user/my-listings" style="display:inline-block;padding:12px 22px;background:linear-gradient(135deg,#4f46e5 0%,#6366f1 100%);color:#ffffff;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;margin-right:8px;">Go to My Listings</a>
-            <a href="${clientBaseUrl}/user/my-payments" style="display:inline-block;padding:12px 18px;background-color:#f3f4f6;color:#374151;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;">View Payment History</a>
+          <div style="text-align:center;margin-top:18px;">
+            <a href="${clientBaseUrl}/user/my-listings" style="display:inline-block;padding:12px 22px;background:linear-gradient(135deg,#4f46e5 0%,#6366f1 100%);color:#ffffff;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;margin:6px 6px;">Go to My Listings</a>
+            <a href="${clientBaseUrl}/user/my-payments" style="display:inline-block;padding:12px 18px;background-color:#f3f4f6;color:#374151;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;margin:6px 6px;">View Payment History</a>
           </div>
 
           <div style="margin-top:22px;padding-top:14px;border-top:1px solid #f1f5f9;font-size:12px;color:#94a3b8;text-align:center;">

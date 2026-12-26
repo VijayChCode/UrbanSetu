@@ -37,6 +37,7 @@ export default function PromotionCheckoutModal({
   const [cancelOtp, setCancelOtp] = useState('');
   const [cancelMaskedEmail, setCancelMaskedEmail] = useState('');
   const [cancelLoading, setCancelLoading] = useState(false);
+  const [cancelSendingOtp, setCancelSendingOtp] = useState(false);
   const [cancelOtpCooldown, setCancelOtpCooldown] = useState(0);
   const [subscriptionReceiptPendingClose, setSubscriptionReceiptPendingClose] = useState(false);
 
@@ -62,6 +63,7 @@ export default function PromotionCheckoutModal({
     setCancelReason('No longer needed right now');
     setCancelOtp('');
     setCancelMaskedEmail('');
+    setCancelSendingOtp(false);
     setCancelOtpCooldown(0);
     setSubscriptionReceiptPendingClose(false);
 
@@ -174,18 +176,19 @@ export default function PromotionCheckoutModal({
     setCancelTarget(preferred);
     setCancelOtp('');
     setCancelMaskedEmail('');
+    setCancelSendingOtp(false);
     setCancelOtpCooldown(0);
     setSubscriptionReceiptPendingClose(false);
     setCancelStep('confirm');
   };
 
   const handleSendCancelOtp = async () => {
-    if (cancelLoading) return;
+    if (cancelSendingOtp || cancelLoading) return;
     if (cancelStep === 'otp' && cancelOtpCooldown > 0) {
       toast.info(`Please wait ${cancelOtpCooldown}s before requesting a new OTP.`);
       return;
     }
-    setCancelLoading(true);
+    setCancelSendingOtp(true);
     try {
       const res = await authenticatedFetch(`${API_BASE_URL}/api/monetization/subscription/cancel/send-otp`, {
         method: 'POST',
@@ -206,7 +209,7 @@ export default function PromotionCheckoutModal({
     } catch (err) {
       toast.error(err?.message || 'Unable to send OTP');
     } finally {
-      setCancelLoading(false);
+      setCancelSendingOtp(false);
     }
   };
 
@@ -553,7 +556,7 @@ export default function PromotionCheckoutModal({
                 <div className="flex flex-col sm:flex-row gap-3 justify-end pt-2">
                   <button
                     type="button"
-                    disabled={cancelLoading}
+                    disabled={cancelSendingOtp || cancelLoading}
                     onClick={() => setCancelStep('none')}
                     className="px-4 py-2.5 rounded-xl border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 font-bold text-sm hover:bg-gray-100 dark:hover:bg-gray-800"
                   >
@@ -561,11 +564,11 @@ export default function PromotionCheckoutModal({
                   </button>
                   <button
                     type="button"
-                    disabled={cancelLoading || cancellableOptions.length === 0}
+                    disabled={cancelSendingOtp || cancelLoading || cancellableOptions.length === 0}
                     onClick={handleSendCancelOtp}
                     className="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm shadow flex items-center justify-center gap-2 disabled:opacity-60"
                   >
-                    {cancelLoading ? (
+                    {cancelSendingOtp ? (
                       <>
                         <UrbanSetuSpinner size="xs" isBright={true} />
                         <span>Sending OTP...</span>
@@ -605,16 +608,16 @@ export default function PromotionCheckoutModal({
                   ) : (
                     <button
                       type="button"
-                      disabled={cancelLoading}
+                      disabled={cancelSendingOtp || cancelLoading}
                       onClick={handleSendCancelOtp}
                       className="font-bold text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-50"
                     >
-                      {cancelLoading ? 'Sending OTP...' : 'Resend OTP Email'}
+                      {cancelSendingOtp ? 'Sending OTP...' : 'Resend OTP Email'}
                     </button>
                   )}
                   <button
                     type="button"
-                    disabled={cancelLoading}
+                    disabled={cancelSendingOtp || cancelLoading}
                     onClick={() => {
                       setCancelOtpCooldown(0);
                       setCancelStep('confirm');
@@ -628,7 +631,7 @@ export default function PromotionCheckoutModal({
                 <div className="flex flex-col sm:flex-row gap-3 justify-end pt-2">
                   <button
                     type="button"
-                    disabled={cancelLoading}
+                    disabled={cancelSendingOtp || cancelLoading}
                     onClick={() => setCancelStep('none')}
                     className="px-4 py-2.5 rounded-xl border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 font-bold text-sm hover:bg-gray-100 dark:hover:bg-gray-800"
                   >
@@ -636,7 +639,7 @@ export default function PromotionCheckoutModal({
                   </button>
                   <button
                     type="submit"
-                    disabled={cancelLoading || cancelOtp.trim().length < 6}
+                    disabled={cancelSendingOtp || cancelLoading || cancelOtp.trim().length < 6}
                     className="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm shadow flex items-center justify-center gap-2 disabled:opacity-60"
                   >
                     {cancelLoading ? (
