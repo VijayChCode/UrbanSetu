@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
 import {
-  FaBalanceScale, FaCalculator, FaCheckCircle, FaFilePdf, FaHome,
-  FaMapMarkerAlt, FaPlus, FaSearch, FaStar, FaTimes, FaTrash, FaChartLine
+  FaBalanceScale, FaBolt, FaBuilding, FaCalculator, FaChair, FaChartLine,
+  FaCheckCircle, FaDumbbell, FaExpand, FaFilePdf, FaHome, FaMapMarkerAlt,
+  FaParking, FaPlus, FaSearch, FaShareAlt, FaShieldAlt, FaStar, FaTag,
+  FaTimes, FaTrash, FaWifi
 } from 'react-icons/fa';
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid, Legend
@@ -21,8 +23,23 @@ import { authenticatedFetch } from '../utils/auth';
 import { usePageTitle } from '../hooks/usePageTitle';
 import SEO from '../components/SEO';
 import AdvancedImage from '../components/AdvancedImage';
+import UrbanSetuSpinner from '../components/UrbanSetuSpinner';
+import SocialSharePanel from '../components/SocialSharePanel';
+import ConfirmationModal from '../components/ConfirmationModal';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+const FALLBACK_IMAGE = 'https://images.unsplash.com/photo-1564013799919-ab600027ffc6?ixlib=rb-1.2.1&auto=format&fit=crop&w=500&q=60';
+const QUICK_SEARCH_TAGS = ['Ocean Breeze', '3 BHK', 'Downtown', 'Villa', 'Under 50k'];
+
+const formatBhkLabel = (property) => {
+  if (property?.bhk) {
+    return String(property.bhk).toLowerCase().includes('bhk')
+      ? property.bhk
+      : `${property.bhk} BHK`;
+  }
+  if (property?.bedrooms) return `${property.bedrooms} BHK`;
+  return 'Property';
+};
 
 export default function CompareProperties() {
   usePageTitle('Compare Properties & Rent vs Buy Analysis | UrbanSetu');
@@ -34,7 +51,10 @@ export default function CompareProperties() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
+  const [suggestedResults, setSuggestedResults] = useState([]);
   const [searchLoading, setSearchLoading] = useState(false);
+  const [shareProperty, setShareProperty] = useState(null);
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
 
   // Sync freshest listing metadata when opening /compare
   useEffect(() => {
@@ -64,32 +84,54 @@ export default function CompareProperties() {
     return () => {
       active = false;
     };
-  }, [properties.length]);
+  }, [properties.length, dispatch]);
 
-  // Debounced quick add search
+  // Debounced property search + smart suggestions inside Add Properties modal
   useEffect(() => {
     if (!searchOpen) return;
+    let active = true;
     const t = setTimeout(async () => {
       setSearchLoading(true);
       try {
         const q = searchQuery.trim();
         const url = q
-          ? `${API_BASE_URL}/api/listing/get?searchTerm=${encodeURIComponent(q)}&limit=8&visibility=public`
-          : `${API_BASE_URL}/api/listing/get?limit=6&visibility=public`;
+          ? `${API_BASE_URL}/api/listing/get?searchTerm=${encodeURIComponent(q)}&limit=10&forSuggestion=true`
+          : `${API_BASE_URL}/api/listing/get?limit=6&forSuggestion=true`;
         const res = await authenticatedFetch(url, { autoRedirect: false });
+        if (!active) return;
         if (res.ok) {
           const data = await res.json();
-          const ids = new Set(properties.map((p) => p._id));
-          setSearchResults((Array.isArray(data) ? data : []).filter((item) => !ids.has(item._id)));
+          const list = Array.isArray(data) ? data : [];
+          if (q) {
+            setSearchResults(list);
+          } else {
+            setSearchResults([]);
+            setSuggestedResults(list);
+          }
+        } else if (q) {
+          setSearchResults([]);
         }
       } catch {
-        setSearchResults([]);
+        if (active && searchQuery.trim()) setSearchResults([]);
       } finally {
-        setSearchLoading(false);
+        if (active) setSearchLoading(false);
       }
     }, 250);
-    return () => clearTimeout(t);
-  }, [searchOpen, searchQuery, properties]);
+    return () => {
+      active = false;
+      clearTimeout(t);
+    };
+  }, [searchOpen, searchQuery]);
+
+  // Close Add Properties modal on Escape
+  useEffect(() => {
+    if (!searchOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setSearchOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [searchOpen]);
 
   // Rent-vs-Buy financial inputs seeded smartly from compared listings
   const saleAnchor = useMemo(() => properties.find((p) => p.type !== 'rent') || null, [properties]);
@@ -140,6 +182,25 @@ export default function CompareProperties() {
   const listingBasePath = isAdmin ? '/admin/listing' : '/user/listing';
   const searchBasePath = isAdmin ? '/admin/explore' : '/user/search';
 
+  const handleAddProperty = (property) => {
+    if (!property || !property._id) return;
+    if (properties.some((p) => p._id === property._id)) {
+      toast.info(`${property.name} is already in your comparison list.`);
+      return;
+    }
+    if (properties.length >= MAX_COMPARE_ITEMS) {
+      toast.error(`Maximum ${MAX_COMPARE_ITEMS} properties can be compared at once. Remove one to add another.`);
+      return;
+    }
+    dispatch(addToCompare(property));
+    toast.success(`Added ${property.name} to Compare`);
+  };
+
+  const handleRemoveProperty = (property) => {
+    dispatch(removeFromCompare(property._id));
+    toast.info(`Removed ${property.name} from Compare`);
+  };
+
   const handleExportPdf = () => {
     try {
       exportComparisonToPdf({
@@ -153,6 +214,18 @@ export default function CompareProperties() {
     }
   };
 
+  const openAddModal = () => {
+    setSearchOpen(true);
+  };
+
+  const closeAddModal = () => {
+    setSearchOpen(false);
+    setSearchQuery('');
+    setSearchResults([]);
+  };
+
+  const displayedPickerList = searchQuery.trim() ? searchResults : suggestedResults;
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-gray-900 py-8 px-4 sm:px-6 lg:px-8 transition-colors">
       <SEO
@@ -161,46 +234,46 @@ export default function CompareProperties() {
       />
 
       <div className="max-w-7xl mx-auto space-y-6">
-        {/* Top Hero Bar */}
-        <div className="bg-gradient-to-r from-indigo-600 via-blue-600 to-violet-600 rounded-2xl p-6 text-white shadow-xl flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          <div className="flex items-start gap-4">
-            <div className="p-3 bg-white/15 backdrop-blur-md rounded-2xl shrink-0">
-              <FaBalanceScale className="text-2xl sm:text-3xl" />
+        {/* Top Hero Bar (aligned with Listing.jsx Compare Properties header) */}
+        <div className="bg-gradient-to-r from-violet-600 to-indigo-600 rounded-2xl p-5 sm:p-6 text-white shadow-xl flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div className="flex items-start gap-3 sm:gap-4">
+            <div className="p-2.5 sm:p-3 bg-white/20 backdrop-blur-md rounded-xl shadow-inner shrink-0">
+              <FaChartLine className="text-2xl sm:text-3xl" />
             </div>
             <div>
-              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Property Comparison Hub</h1>
-              <p className="text-indigo-100 text-sm mt-1">
-                Side-by-side specs, amenities, Rent-vs-Buy wealth math &amp; downloadable PDF report ({properties.length}/{MAX_COMPARE_ITEMS} selected)
+              <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold tracking-tight">Compare Properties</h1>
+              <p className="text-indigo-100 text-xs sm:text-sm font-medium mt-1 opacity-95">
+                {properties.length > 0
+                  ? `Analyzing ${properties.length} properties side-by-side · Rent-vs-Buy wealth math & PDF report`
+                  : 'Side-by-side specs, amenities, Rent-vs-Buy wealth math & downloadable PDF report'}
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {properties.length < MAX_COMPARE_ITEMS && (
-              <button
-                type="button"
-                onClick={() => setSearchOpen((v) => !v)}
-                className="px-4 py-2.5 rounded-xl bg-white text-indigo-700 hover:bg-indigo-50 font-bold text-sm shadow-sm inline-flex items-center gap-2 transition-colors"
-              >
-                <FaPlus /> Add Property
-              </button>
-            )}
+            <div className="bg-white/20 backdrop-blur-md rounded-xl px-3.5 py-2 text-xs sm:text-sm font-bold border border-white/15">
+              {properties.length}/{MAX_COMPARE_ITEMS} Selected
+            </div>
+            <button
+              type="button"
+              onClick={openAddModal}
+              className="px-4 py-2 rounded-xl bg-white text-indigo-700 hover:bg-indigo-50 font-bold text-xs sm:text-sm shadow-sm inline-flex items-center gap-2 transition-colors"
+            >
+              {properties.length < MAX_COMPARE_ITEMS ? <><FaPlus /> Add Properties</> : <><FaSearch /> Manage Selection</>}
+            </button>
             <button
               type="button"
               disabled={properties.length === 0}
               onClick={handleExportPdf}
-              className="px-4 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 disabled:opacity-50 text-white font-bold text-sm shadow-sm inline-flex items-center gap-2 transition-colors"
+              className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 disabled:opacity-50 text-white font-bold text-xs sm:text-sm shadow-sm inline-flex items-center gap-2 transition-colors"
             >
               <FaFilePdf /> Export PDF
             </button>
             {properties.length > 0 && (
               <button
                 type="button"
-                onClick={() => {
-                  dispatch(clearCompare());
-                  toast.info('Compare tray cleared');
-                }}
-                className="px-3.5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold text-sm inline-flex items-center gap-1.5 transition-colors"
+                onClick={() => setShowClearConfirm(true)}
+                className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold text-xs sm:text-sm inline-flex items-center gap-1.5 transition-colors"
               >
                 <FaTrash /> Clear
               </button>
@@ -208,89 +281,27 @@ export default function CompareProperties() {
           </div>
         </div>
 
-        {/* Inline Property Picker Drawer */}
-        {searchOpen && (
-          <div className="bg-white dark:bg-gray-800 border border-indigo-200 dark:border-gray-700 rounded-2xl p-5 shadow-lg space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <div className="relative flex-1">
-                <FaSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search properties by title, city, or locality to add..."
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 text-sm text-gray-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => setSearchOpen(false)}
-                className="p-2.5 rounded-xl bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-200"
-              >
-                <FaTimes />
-              </button>
-            </div>
-
-            {searchLoading ? (
-              <p className="text-xs text-gray-500 dark:text-gray-400 py-2">Searching properties...</p>
-            ) : searchResults.length === 0 ? (
-              <p className="text-xs text-gray-500 dark:text-gray-400 py-2">No matching properties available to add.</p>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {searchResults.map((item) => (
-                  <div
-                    key={item._id}
-                    className="flex items-center justify-between gap-3 p-2.5 rounded-xl border border-gray-100 dark:border-gray-700 bg-slate-50 dark:bg-gray-900/60"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-12 h-12 rounded-lg overflow-hidden shrink-0">
-                        <AdvancedImage src={item.imageUrls?.[0]} alt={item.name} className="w-full h-full object-cover" />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-gray-800 dark:text-white truncate">{item.name}</p>
-                        <p className="text-[11px] text-indigo-600 dark:text-indigo-400 font-semibold">
-                          {formatINRCompact(getEffectivePrice(item))}{item.type === 'rent' ? '/mo' : ''} · {item.city}
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        dispatch(addToCompare(item));
-                        toast.success(`Added ${item.name} to Compare`);
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shrink-0"
-                    >
-                      + Add
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
         {/* Comparison Table */}
         {properties.length === 0 ? (
-          <div className="bg-white dark:bg-gray-800 rounded-2xl border border-dashed border-gray-300 dark:border-gray-700 p-10 text-center space-y-4">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl border border-dashed border-gray-300 dark:border-gray-700 p-10 text-center space-y-4 shadow-sm">
             <div className="w-16 h-16 mx-auto rounded-full bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
               <FaBalanceScale className="text-2xl" />
             </div>
-            <h2 className="text-xl font-bold text-gray-800 dark:text-white">Your Compare Tray Is Empty</h2>
+            <h2 className="text-xl font-bold text-gray-800 dark:text-white">No Properties Selected</h2>
             <p className="text-sm text-gray-500 dark:text-gray-400 max-w-md mx-auto">
-              Click the balance-scale Compare button on any listing card or use &ldquo;+ Add Property&rdquo; above to evaluate up to 4 homes side by side.
+              Add up to {MAX_COMPARE_ITEMS} properties to compare their prices, size, amenities, ratings, and Rent-vs-Buy financials side by side.
             </p>
             <div className="flex flex-wrap justify-center gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => setSearchOpen(true)}
-                className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold inline-flex items-center gap-2"
+                onClick={openAddModal}
+                className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold inline-flex items-center gap-2 shadow-lg hover:shadow-indigo-500/30 transition-all"
               >
-                <FaPlus /> Pick Properties Now
+                <FaSearch /> Find Properties
               </button>
               <Link
                 to={searchBasePath}
-                className="px-5 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-sm font-semibold hover:bg-gray-50 dark:hover:bg-gray-700"
+                className="px-5 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-sm font-semibold hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
               >
                 Browse Search Results
               </Link>
@@ -299,195 +310,282 @@ export default function CompareProperties() {
         ) : (
           <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-md border border-gray-200 dark:border-gray-700 overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full table-fixed text-sm min-w-[760px] border-collapse">
+              <table className="w-full table-fixed text-sm min-w-[900px] border-collapse">
                 <colgroup>
                   <col style={{ width: '180px' }} />
-                  {properties.map((property) => (
+                  {[...Array(MAX_COMPARE_ITEMS)].map((_, slotIdx) => (
                     <col
-                      key={`col-${property._id}`}
-                      style={{ width: `calc((100% - 180px) / ${properties.length})` }}
+                      key={`col-slot-${slotIdx}`}
+                      style={{ width: `calc((100% - 180px) / ${MAX_COMPARE_ITEMS})` }}
                     />
                   ))}
                 </colgroup>
                 <thead>
-                  <tr className="bg-slate-50 dark:bg-gray-900/80 border-b border-gray-200 dark:border-gray-700">
-                    <th className="p-4 text-left text-xs font-extrabold uppercase tracking-wider text-gray-500 dark:text-gray-400 sticky left-0 bg-slate-50 dark:bg-gray-900 z-10">
-                      Specification
+                  <tr className="bg-slate-50/90 dark:bg-gray-900/80 border-b border-gray-200 dark:border-gray-700">
+                    <th className="p-4 text-left text-xs font-extrabold uppercase tracking-wider text-gray-500 dark:text-gray-400 sticky left-0 bg-slate-50 dark:bg-gray-900 z-10 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)] border-r border-gray-100 dark:border-gray-700">
+                      Feature
                     </th>
-                    {properties.map((property) => (
-                      <th key={property._id} className="p-4 text-left align-top">
-                        <div className="relative w-full h-44 sm:h-48 rounded-xl overflow-hidden mb-3 border border-gray-100 dark:border-gray-700">
-                          <AdvancedImage
-                            src={property.imageUrls?.[0]}
-                            alt={property.name}
-                            className="w-full h-full object-cover"
-                          />
+                    {properties.map((property) => {
+                      const discountPct = property.offer && property.regularPrice > property.discountPrice
+                        ? Math.round(((property.regularPrice - property.discountPrice) / property.regularPrice) * 100)
+                        : 0;
+                      return (
+                        <th key={property._id} className="p-4 text-left align-top hover:bg-gray-50/60 dark:hover:bg-gray-800/60 transition-colors group">
+                          <div className="space-y-3">
+                            <div className="relative aspect-video rounded-xl overflow-hidden shadow-sm border border-gray-100 dark:border-gray-700">
+                              <AdvancedImage
+                                src={property.imageUrls?.[0] || FALLBACK_IMAGE}
+                                alt={property.name}
+                                className="w-full h-full object-cover transform group-hover:scale-105 transition-transform duration-500"
+                              />
+                              {discountPct > 0 && (
+                                <div className="absolute top-2 left-2 bg-rose-500 text-white text-[10px] px-2 py-0.5 rounded-md font-bold shadow-sm">
+                                  -{discountPct}%
+                                </div>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveProperty(property)}
+                                className="absolute top-2 right-2 p-1.5 rounded-full bg-white/90 dark:bg-gray-700/90 text-gray-600 dark:text-gray-300 hover:bg-red-500 hover:text-white shadow transition-all"
+                                title="Remove from Compare"
+                                aria-label={`Remove ${property.name}`}
+                              >
+                                <FaTimes size={11} />
+                              </button>
+                            </div>
+                            <div>
+                              <Link
+                                to={`${listingBasePath}/${property._id}`}
+                                className="block font-bold text-gray-900 dark:text-white text-sm sm:text-base hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors line-clamp-1 mb-1.5"
+                                title={property.name}
+                              >
+                                {property.name}
+                              </Link>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {property.isVerified && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+                                    <FaCheckCircle size={9} /> Verified
+                                  </span>
+                                )}
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                  property.type === 'rent'
+                                    ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300'
+                                    : 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300'
+                                }`}>
+                                  {property.type === 'rent' ? 'Rent' : 'Sale'}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        </th>
+                      );
+                    })}
+                    {[...Array(Math.max(0, MAX_COMPARE_ITEMS - properties.length))].map((_, emptyIdx) => (
+                      <th key={`empty-slot-${emptyIdx}`} className="p-4 align-middle bg-gray-50/30 dark:bg-gray-800/30">
+                        <div className="border-2 border-dashed border-gray-200 dark:border-gray-700 rounded-xl min-h-[168px] flex flex-col items-center justify-center gap-2 p-4 text-gray-400">
+                          <div className="p-3 bg-gray-100 dark:bg-gray-800 rounded-full">
+                            <FaHome className="text-xl opacity-40" />
+                          </div>
+                          <span className="text-xs font-medium text-gray-500 dark:text-gray-400">Add Property</span>
                           <button
                             type="button"
-                            onClick={() => dispatch(removeFromCompare(property._id))}
-                            className="absolute top-2 right-2 p-1.5 rounded-full bg-white/90 text-gray-700 hover:bg-red-500 hover:text-white shadow transition-colors"
-                            aria-label={`Remove ${property.name}`}
+                            onClick={openAddModal}
+                            className="px-3 py-1.5 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-400 rounded-lg text-xs font-semibold transition-all shadow-sm"
                           >
-                            <FaTimes size={11} />
+                            + Add
                           </button>
-                        </div>
-                        <Link
-                          to={`${listingBasePath}/${property._id}`}
-                          className="font-bold text-gray-900 dark:text-white hover:text-indigo-600 dark:hover:text-indigo-400 line-clamp-1"
-                        >
-                          {property.name}
-                        </Link>
-                        <div className="flex items-center gap-1.5 mt-1.5">
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                            property.type === 'rent'
-                              ? 'bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300'
-                              : 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300'
-                          }`}>
-                            {property.type === 'rent' ? 'For Rent' : 'For Sale'}
-                          </span>
-                          {property.isVerified && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
-                              <FaCheckCircle size={9} /> Verified
-                            </span>
-                          )}
                         </div>
                       </th>
                     ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-                  <tr>
-                    <td className="p-4 font-bold text-gray-700 dark:text-gray-300 sticky left-0 bg-white dark:bg-gray-800 z-10">
-                      Price
+                  {/* Price Row */}
+                  <tr className="hover:bg-gray-50/50 dark:hover:bg-gray-900/40 transition-colors">
+                    <td className="p-4 font-bold text-gray-700 dark:text-gray-300 sticky left-0 bg-white dark:bg-gray-800 z-10 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)] border-r border-gray-100 dark:border-gray-700">
+                      <div className="flex items-center gap-2"><FaTag className="text-indigo-500" /> Price</div>
                     </td>
                     {properties.map((p) => {
                       const eff = getEffectivePrice(p);
                       const isBest = lowestEffectivePrice !== null && eff === lowestEffectivePrice && properties.length > 1;
+                      const discountPct = p.offer && p.discountPrice > 0 && p.regularPrice > p.discountPrice
+                        ? Math.round(((p.regularPrice - p.discountPrice) / p.regularPrice) * 100)
+                        : 0;
                       return (
-                        <td key={p._id} className={`p-4 ${isBest ? 'bg-emerald-50/50 dark:bg-emerald-950/20' : ''}`}>
+                        <td key={p._id} className={`p-4 align-top ${isBest ? 'bg-emerald-50/40 dark:bg-emerald-950/20' : ''}`}>
                           <p className="text-lg font-extrabold text-gray-900 dark:text-white">
                             ₹{eff.toLocaleString('en-IN')}{p.type === 'rent' ? <span className="text-xs font-normal text-gray-500">/mo</span> : ''}
                           </p>
-                          {p.offer && p.discountPrice > 0 && p.regularPrice > p.discountPrice && (
+                          {discountPct > 0 && (
                             <p className="text-xs text-gray-400 line-through">₹{Number(p.regularPrice).toLocaleString('en-IN')}</p>
                           )}
-                          {isBest && (
-                            <span className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">
-                              Lowest Price
-                            </span>
-                          )}
+                          <div className="flex flex-wrap gap-1.5 mt-1">
+                            {isBest && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">
+                                ⭐ Best Value
+                              </span>
+                            )}
+                            {discountPct > 0 && (
+                              <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
+                                {discountPct}% OFF
+                              </span>
+                            )}
+                          </div>
                         </td>
                       );
                     })}
+                    {[...Array(Math.max(0, MAX_COMPARE_ITEMS - properties.length))].map((_, i) => <td key={`empty-price-${i}`} className="bg-gray-50/10" />)}
                   </tr>
 
-                  <tr>
-                    <td className="p-4 font-bold text-gray-700 dark:text-gray-300 sticky left-0 bg-white dark:bg-gray-800 z-10">
-                      Est. EMI (20y @8.5%)
+                  {/* Est. EMI Row */}
+                  <tr className="hover:bg-gray-50/50 dark:hover:bg-gray-900/40 transition-colors">
+                    <td className="p-4 font-bold text-gray-700 dark:text-gray-300 sticky left-0 bg-white dark:bg-gray-800 z-10 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)] border-r border-gray-100 dark:border-gray-700">
+                      <div className="flex items-center gap-2"><FaCalculator className="text-violet-500" /> Est. EMI</div>
                     </td>
                     {properties.map((p) => {
                       if (p.type === 'rent') {
-                        return <td key={p._id} className="p-4 text-xs text-gray-500 dark:text-gray-400">Rental listing</td>;
+                        return <td key={p._id} className="p-4 align-top text-xs text-gray-500 dark:text-gray-400">Rental listing</td>;
                       }
                       const emi = calculateMonthlyEMI(getEffectivePrice(p) * 0.8, 8.5, 20);
                       return (
-                        <td key={p._id} className="p-4 font-semibold text-indigo-600 dark:text-indigo-400">
-                          ₹{emi.toLocaleString('en-IN')}/mo
+                        <td key={p._id} className="p-4 align-top">
+                          <span className="font-bold text-indigo-600 dark:text-indigo-400">₹{emi.toLocaleString('en-IN')}/mo</span>
+                          <span className="block text-[11px] text-gray-400 mt-0.5">20 yrs @ 8.5% (80% LTV)</span>
                         </td>
                       );
                     })}
+                    {[...Array(Math.max(0, MAX_COMPARE_ITEMS - properties.length))].map((_, i) => <td key={`empty-emi-${i}`} className="bg-gray-50/10" />)}
                   </tr>
 
-                  <tr>
-                    <td className="p-4 font-bold text-gray-700 dark:text-gray-300 sticky left-0 bg-white dark:bg-gray-800 z-10">
+                  {/* Price per Sq.Ft */}
+                  <tr className="hover:bg-gray-50/50 dark:hover:bg-gray-900/40 transition-colors">
+                    <td className="p-4 font-bold text-gray-700 dark:text-gray-300 sticky left-0 bg-white dark:bg-gray-800 z-10 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)] border-r border-gray-100 dark:border-gray-700">
                       Price / Sq.Ft.
                     </td>
                     {properties.map((p) => {
                       const ppsf = getPricePerSqFt(p);
                       const isBest = bestPricePerSqft !== null && ppsf === bestPricePerSqft && properties.length > 1;
                       return (
-                        <td key={p._id} className={`p-4 ${isBest ? 'bg-emerald-50/50 dark:bg-emerald-950/20 font-bold text-emerald-700 dark:text-emerald-300' : 'text-gray-700 dark:text-gray-300'}`}>
+                        <td key={p._id} className={`p-4 align-top ${isBest ? 'bg-emerald-50/40 dark:bg-emerald-950/20 font-bold text-emerald-700 dark:text-emerald-300' : 'text-gray-700 dark:text-gray-300'}`}>
                           {ppsf ? `₹${ppsf.toLocaleString('en-IN')}/sq.ft` : '—'}
                         </td>
                       );
                     })}
+                    {[...Array(Math.max(0, MAX_COMPARE_ITEMS - properties.length))].map((_, i) => <td key={`empty-ppsf-${i}`} className="bg-gray-50/10" />)}
                   </tr>
 
-                  <tr>
-                    <td className="p-4 font-bold text-gray-700 dark:text-gray-300 sticky left-0 bg-white dark:bg-gray-800 z-10">
-                      Config &amp; Area
+                  {/* Location & Size Row */}
+                  <tr className="hover:bg-gray-50/50 dark:hover:bg-gray-900/40 transition-colors">
+                    <td className="p-4 font-bold text-gray-700 dark:text-gray-300 sticky left-0 bg-white dark:bg-gray-800 z-10 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)] border-r border-gray-100 dark:border-gray-700">
+                      <div className="flex items-center gap-2"><FaMapMarkerAlt className="text-red-500" /> Location &amp; Size</div>
                     </td>
                     {properties.map((p) => (
-                      <td key={p._id} className="p-4 text-gray-700 dark:text-gray-300">
-                        <span className="font-semibold">{p.bedrooms || '-'} BHK · {p.bathrooms || '-'} Bath</span>
-                        {p.area ? <span className="block text-xs text-gray-500 mt-0.5">{p.area} sq.ft</span> : null}
-                      </td>
-                    ))}
-                  </tr>
-
-                  <tr>
-                    <td className="p-4 font-bold text-gray-700 dark:text-gray-300 sticky left-0 bg-white dark:bg-gray-800 z-10">
-                      Location
-                    </td>
-                    {properties.map((p) => (
-                      <td key={p._id} className="p-4 text-xs text-gray-600 dark:text-gray-300">
-                        <div className="flex items-start gap-1.5">
-                          <FaMapMarkerAlt className="text-red-500 mt-0.5 shrink-0" />
-                          <span>
-                            {maskAddress(
-                              p.propertyNumber || p.city
-                                ? { propertyNumber: p.propertyNumber, landmark: p.landmark, city: p.city, district: p.district, state: p.state, pincode: p.pincode }
-                                : p.address,
-                              isAuthenticated
-                            ) || p.city || 'India'}
-                          </span>
-                        </div>
-                      </td>
-                    ))}
-                  </tr>
-
-                  <tr>
-                    <td className="p-4 font-bold text-gray-700 dark:text-gray-300 sticky left-0 bg-white dark:bg-gray-800 z-10">
-                      Rating &amp; Amenities
-                    </td>
-                    {properties.map((p) => (
-                      <td key={p._id} className="p-4 space-y-2">
-                        <div className="flex items-center gap-1 text-xs font-bold text-amber-500">
-                          <FaStar /> {(p.averageRating || 0).toFixed(1)}
-                          <span className="text-gray-400 font-normal">({p.reviewCount || 0} reviews)</span>
-                        </div>
-                        <div className="flex flex-wrap gap-1">
-                          {[
-                            p.furnished && 'Furnished',
-                            p.parking && 'Parking',
-                            p.lift && 'Lift',
-                            p.powerBackup && 'Power Backup',
-                            p.security && 'Security',
-                            p.gym && 'Gym',
-                          ].filter(Boolean).map((tag) => (
-                            <span key={tag} className="px-2 py-0.5 rounded bg-slate-100 dark:bg-gray-700 text-[10px] font-semibold text-gray-700 dark:text-gray-200">
-                              {tag}
+                      <td key={p._id} className="p-4 align-top text-xs sm:text-sm text-gray-600 dark:text-gray-300">
+                        <div className="space-y-1.5">
+                          <p className="flex items-start gap-1.5">
+                            <FaMapMarkerAlt className="text-red-400 mt-0.5 shrink-0" />
+                            <span>
+                              {maskAddress(
+                                p.propertyNumber || p.city
+                                  ? { propertyNumber: p.propertyNumber, landmark: p.landmark, city: p.city, district: p.district, state: p.state, pincode: p.pincode }
+                                  : p.address,
+                                isAuthenticated
+                              ) || p.city || 'India'}
                             </span>
-                          ))}
+                          </p>
+                          <p className="text-xs">
+                            <span className="font-semibold text-gray-800 dark:text-gray-200">Config:</span> {formatBhkLabel(p)} · {p.bathrooms || '-'} Bath
+                          </p>
+                          <p className="text-xs">
+                            <span className="font-semibold text-gray-800 dark:text-gray-200">Area:</span> {p.area ? `${p.area} sq.ft` : 'N/A'}
+                          </p>
                         </div>
                       </td>
                     ))}
+                    {[...Array(Math.max(0, MAX_COMPARE_ITEMS - properties.length))].map((_, i) => <td key={`empty-loc-${i}`} className="bg-gray-50/10" />)}
                   </tr>
 
-                  <tr>
-                    <td className="p-4 font-bold text-gray-700 dark:text-gray-300 sticky left-0 bg-white dark:bg-gray-800 z-10">
-                      Explore
+                  {/* Amenities Row */}
+                  <tr className="hover:bg-gray-50/50 dark:hover:bg-gray-900/40 transition-colors">
+                    <td className="p-4 font-bold text-gray-700 dark:text-gray-300 sticky left-0 bg-white dark:bg-gray-800 z-10 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)] border-r border-gray-100 dark:border-gray-700">
+                      <div className="flex items-center gap-2"><FaCheckCircle className="text-green-500" /> Amenities</div>
+                    </td>
+                    {properties.map((p) => {
+                      const amenities = [
+                        { icon: <FaParking />, label: 'Parking', value: p.parking },
+                        { icon: <FaChair />, label: 'Furnished', value: p.furnished },
+                        { icon: <FaWifi />, label: 'WiFi', value: p.wifi },
+                        { icon: <FaBolt />, label: 'Power Backup', value: p.powerBackup },
+                        { icon: <FaBuilding />, label: 'Lift', value: p.lift },
+                        { icon: <FaDumbbell />, label: 'Gym', value: p.gym },
+                        { icon: <FaShieldAlt />, label: 'Security', value: p.security },
+                      ].filter((a) => a.value);
+
+                      return (
+                        <td key={p._id} className="p-4 align-top">
+                          <div className="flex flex-wrap gap-1.5">
+                            {amenities.length > 0 ? amenities.map((a) => (
+                              <span
+                                key={a.label}
+                                className="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200 text-[11px] font-semibold rounded-md border border-gray-200 dark:border-gray-600"
+                              >
+                                {a.icon} {a.label}
+                              </span>
+                            )) : <span className="text-xs text-gray-400 italic">No key amenities listed</span>}
+                          </div>
+                        </td>
+                      );
+                    })}
+                    {[...Array(Math.max(0, MAX_COMPARE_ITEMS - properties.length))].map((_, i) => <td key={`empty-am-${i}`} className="bg-gray-50/10" />)}
+                  </tr>
+
+                  {/* Ratings Row */}
+                  <tr className="hover:bg-gray-50/50 dark:hover:bg-gray-900/40 transition-colors">
+                    <td className="p-4 font-bold text-gray-700 dark:text-gray-300 sticky left-0 bg-white dark:bg-gray-800 z-10 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)] border-r border-gray-100 dark:border-gray-700">
+                      <div className="flex items-center gap-2"><FaStar className="text-yellow-400" /> Ratings</div>
                     </td>
                     {properties.map((p) => (
-                      <td key={p._id} className="p-4">
+                      <td key={p._id} className="p-4 align-top text-sm">
+                        <div className="flex items-center gap-1.5 mb-1">
+                          <div className="flex text-yellow-400 text-sm">
+                            {[...Array(5)].map((_, idx) => (
+                              <FaStar
+                                key={idx}
+                                className={idx < Math.round(p.averageRating || 0) ? 'fill-current' : 'text-gray-200 dark:text-gray-700'}
+                              />
+                            ))}
+                          </div>
+                          <span className="font-bold text-gray-700 dark:text-gray-200">{(p.averageRating || 0).toFixed(1)}</span>
+                        </div>
+                        <p className="text-xs text-gray-500 dark:text-gray-400">{p.reviewCount || 0} reviews</p>
+                      </td>
+                    ))}
+                    {[...Array(Math.max(0, MAX_COMPARE_ITEMS - properties.length))].map((_, i) => <td key={`empty-rat-${i}`} className="bg-gray-50/10" />)}
+                  </tr>
+
+                  {/* Action Row */}
+                  <tr>
+                    <td className="p-4 font-bold text-gray-700 dark:text-gray-300 sticky left-0 bg-white dark:bg-gray-800 z-10 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)] border-r border-gray-100 dark:border-gray-700">
+                      Action
+                    </td>
+                    {properties.map((p) => (
+                      <td key={p._id} className="p-4 align-top space-y-2">
                         <Link
                           to={`${listingBasePath}/${p._id}`}
-                          className="inline-flex items-center justify-center w-full px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors"
+                          className="inline-flex items-center justify-center w-full px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold transition-all shadow-sm"
                         >
-                          <FaHome className="mr-1.5" /> View Listing
+                          <FaHome className="mr-1.5" /> View Details
                         </Link>
+                        <button
+                          type="button"
+                          onClick={() => setShareProperty(p)}
+                          className="inline-flex items-center justify-center w-full px-4 py-2 rounded-xl bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 hover:border-indigo-400 text-gray-700 dark:text-gray-200 hover:text-indigo-600 dark:hover:text-indigo-300 text-xs sm:text-sm font-semibold transition-all"
+                        >
+                          <FaShareAlt className="mr-1.5" /> Share
+                        </button>
                       </td>
                     ))}
+                    {[...Array(Math.max(0, MAX_COMPARE_ITEMS - properties.length))].map((_, i) => <td key={`empty-act-${i}`} className="bg-gray-50/10" />)}
                   </tr>
                 </tbody>
               </table>
@@ -611,6 +709,363 @@ export default function CompareProperties() {
           </div>
         </div>
       </div>
+
+      {/* Add Properties Modal (Parity with Listing.jsx) */}
+      {searchOpen && (
+        <div
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-2 animate-fade-in"
+          onClick={closeAddModal}
+        >
+          <div
+            className="bg-white dark:bg-gray-800 rounded-2xl max-w-5xl w-full mx-2 sm:mx-4 h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-gray-100 dark:border-gray-700"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Gradient Header */}
+            <div className="bg-gradient-to-r from-violet-600 to-indigo-600 text-white p-4 sm:p-5 shadow-lg z-20 sticky top-0">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 sm:p-2.5 bg-white/20 backdrop-blur-md rounded-xl shadow-inner">
+                    <FaSearch className="text-xl sm:text-2xl" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg sm:text-2xl font-bold tracking-tight">Add Properties</h2>
+                    <p className="text-indigo-100 text-xs sm:text-sm font-medium opacity-90">
+                      Search and select properties to compare
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="bg-white/20 backdrop-blur-md rounded-lg px-3 py-1 text-xs sm:text-sm font-semibold border border-white/10">
+                    {properties.length}/{MAX_COMPARE_ITEMS} Selected
+                  </div>
+                  <button
+                    type="button"
+                    onClick={closeAddModal}
+                    className="p-2 hover:bg-white/20 rounded-lg transition-colors active:scale-95"
+                    aria-label="Close Add Properties Modal"
+                  >
+                    <FaTimes className="text-xl" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Scrollable Body */}
+            <div className="flex-1 overflow-y-auto bg-gray-50/50 dark:bg-gray-900 custom-scrollbar">
+              <div className="p-4 sm:p-8 max-w-5xl mx-auto w-full space-y-6">
+                {/* Search Input */}
+                <div className="relative z-10">
+                  <div className="relative group">
+                    <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                      <FaSearch className="text-gray-400 group-focus-within:text-indigo-500 transition-colors" />
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Search by name, location, type, BHK..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="w-full pl-11 pr-12 py-4 border-2 border-gray-200 dark:border-gray-700 rounded-xl sm:rounded-2xl focus:ring-4 focus:ring-indigo-100 dark:focus:ring-indigo-900/50 focus:border-indigo-500 focus:outline-none transition-all text-base sm:text-lg shadow-sm placeholder-gray-400 bg-white dark:bg-gray-800 dark:text-white"
+                      autoFocus
+                    />
+                    {searchLoading && (
+                      <div className="absolute right-4 top-1/2 -translate-y-1/2">
+                        <UrbanSetuSpinner size="sm" isBright={true} />
+                      </div>
+                    )}
+                    {searchQuery && !searchLoading && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                        aria-label="Clear search query"
+                      >
+                        <FaTimes />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Quick Suggestions */}
+                  {!searchQuery.trim() && (
+                    <div className="mt-4 flex flex-wrap gap-2 justify-center sm:justify-start">
+                      <span className="text-xs font-semibold text-gray-500 uppercase tracking-wide mr-2 py-1">
+                        Try Search:
+                      </span>
+                      {QUICK_SEARCH_TAGS.map((tag) => (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => setSearchQuery(tag)}
+                          className="px-3 py-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:border-indigo-300 dark:hover:border-indigo-500 text-gray-600 dark:text-gray-300 hover:text-indigo-600 dark:hover:text-indigo-400 rounded-full text-xs font-medium transition-all shadow-sm"
+                        >
+                          {tag}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {properties.length >= MAX_COMPARE_ITEMS && (
+                  <div className="px-4 py-3 rounded-xl bg-amber-50 dark:bg-amber-900/25 border border-amber-200 dark:border-amber-700/60 text-amber-800 dark:text-amber-200 text-xs sm:text-sm font-medium flex items-center justify-between gap-3">
+                    <span>
+                      Maximum {MAX_COMPARE_ITEMS} properties selected. Remove a selected property below or from the comparison table to add a new one.
+                    </span>
+                  </div>
+                )}
+
+                {/* Results Grid */}
+                {displayedPickerList.length > 0 ? (
+                  <div>
+                    <div className="flex items-center justify-between mb-5">
+                      <h3 className="text-base sm:text-lg font-bold text-gray-800 dark:text-white flex items-center gap-2">
+                        <span className="bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 min-w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold">
+                          {displayedPickerList.length}
+                        </span>
+                        {searchQuery.trim() ? 'Results Found' : 'Suggested Properties'}
+                      </h3>
+                      {searchQuery.trim() && (
+                        <div className="text-sm text-gray-500 dark:text-gray-400">
+                          for &ldquo;{searchQuery}&rdquo;
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                      {displayedPickerList.map((property) => {
+                        const isAlreadyAdded = properties.some((p) => p._id === property._id);
+                        const atLimit = properties.length >= MAX_COMPARE_ITEMS;
+                        const canAdd = !isAlreadyAdded && !atLimit;
+                        const effPrice = getEffectivePrice(property);
+                        const discountPct = property.offer && property.regularPrice > property.discountPrice
+                          ? Math.round(((property.regularPrice - property.discountPrice) / property.regularPrice) * 100)
+                          : 0;
+
+                        return (
+                          <div
+                            key={property._id}
+                            className={`bg-white dark:bg-gray-800 border rounded-2xl p-4 sm:p-5 transition-all duration-300 relative overflow-hidden group ${
+                              isAlreadyAdded
+                                ? 'border-indigo-300 dark:border-indigo-600 bg-indigo-50/30 dark:bg-indigo-950/20'
+                                : 'border-gray-200 dark:border-gray-700 hover:border-indigo-300 hover:shadow-xl'
+                            }`}
+                          >
+                            <div className="flex gap-4 sm:gap-5">
+                              <div className="relative w-24 sm:w-32 aspect-square flex-shrink-0">
+                                <AdvancedImage
+                                  src={property.imageUrls?.[0] || FALLBACK_IMAGE}
+                                  alt={property.name}
+                                  className="w-full h-full object-cover rounded-xl shadow-md transform group-hover:scale-105 transition-transform duration-500"
+                                />
+                                {discountPct > 0 && (
+                                  <div className="absolute top-2 left-2 bg-rose-500 text-white text-[10px] px-2 py-0.5 rounded-md font-bold shadow-sm">
+                                    -{discountPct}%
+                                  </div>
+                                )}
+                                <div className="absolute bottom-2 right-2 bg-black/70 text-white text-[10px] px-1.5 py-0.5 rounded backdrop-blur-sm">
+                                  <FaStar className="inline text-yellow-400 mr-0.5" />
+                                  {Number.isFinite(Number(property.averageRating)) ? Number(property.averageRating).toFixed(1) : '0.0'}
+                                </div>
+                              </div>
+
+                              <div className="flex-1 min-w-0 flex flex-col justify-between">
+                                <div>
+                                  <div className="flex items-start justify-between gap-2 mb-1">
+                                    <h3
+                                      className="font-bold text-gray-900 dark:text-white text-base sm:text-lg line-clamp-1 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors"
+                                      title={property.name}
+                                    >
+                                      {property.name}
+                                    </h3>
+                                    {property.isVerified && (
+                                      <FaCheckCircle className="text-green-500 flex-shrink-0 mt-1" title="Verified" />
+                                    )}
+                                  </div>
+
+                                  <p className="text-gray-500 dark:text-gray-400 text-xs sm:text-sm mb-3 flex items-center gap-1 truncate">
+                                    <FaMapMarkerAlt className="text-gray-400 shrink-0" />
+                                    <span className="truncate">
+                                      {[property.city, property.state].filter(Boolean).join(', ') || 'India'}
+                                    </span>
+                                  </p>
+
+                                  <div className="flex items-center gap-2 mb-3 flex-wrap">
+                                    <span className={`px-2.5 py-1 text-xs rounded-lg font-bold ${
+                                      property.type === 'rent'
+                                        ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border border-blue-100 dark:border-blue-800'
+                                        : 'bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-300 border border-green-100 dark:border-green-800'
+                                    }`}>
+                                      {property.type === 'rent' ? 'Rent' : 'Sale'}
+                                    </span>
+                                    <span className="px-2.5 py-1 text-xs bg-gray-50 dark:bg-gray-700 text-gray-600 dark:text-gray-300 border border-gray-100 dark:border-gray-600 rounded-lg font-medium">
+                                      {formatBhkLabel(property)}
+                                    </span>
+                                    {property.furnished && (
+                                      <span className="px-2.5 py-1 text-xs bg-orange-50 dark:bg-orange-900/30 text-orange-700 dark:text-orange-300 border border-orange-100 dark:border-orange-800 rounded-lg font-medium hidden sm:inline-block">
+                                        Furnished
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="flex items-end justify-between gap-2 mt-2">
+                                  <div>
+                                    <div className="text-lg sm:text-xl font-bold text-gray-900 dark:text-white group-hover:text-indigo-700 dark:group-hover:text-indigo-400 transition-colors">
+                                      ₹{effPrice.toLocaleString('en-IN')}
+                                      {property.type === 'rent' && <span className="text-xs text-gray-500 font-normal">/mo</span>}
+                                    </div>
+                                    {discountPct > 0 && (
+                                      <div className="text-[11px] text-gray-400 line-through">
+                                        ₹{Number(property.regularPrice).toLocaleString('en-IN')}
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  <div className="flex items-center gap-2">
+                                    <Link
+                                      to={`${listingBasePath}/${property._id}`}
+                                      className="p-2 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 rounded-lg transition-colors"
+                                      title="View Details"
+                                    >
+                                      <FaExpand />
+                                    </Link>
+                                    {isAlreadyAdded ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRemoveProperty(property)}
+                                        className="px-3.5 py-2 text-xs sm:text-sm rounded-xl font-bold transition-all bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300 hover:bg-red-100 hover:text-red-700 dark:hover:bg-red-900/40 dark:hover:text-red-300 flex items-center gap-1.5"
+                                        title="Click to remove from comparison"
+                                      >
+                                        <FaCheckCircle /> Added
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleAddProperty(property)}
+                                        aria-disabled={!canAdd}
+                                        className={`px-4 py-2 text-xs sm:text-sm rounded-xl font-bold transition-all shadow-sm ${
+                                          canAdd
+                                            ? 'bg-indigo-600 text-white hover:bg-indigo-700 active:scale-95'
+                                            : 'bg-gray-100 dark:bg-gray-700 text-gray-400 dark:text-gray-500 cursor-not-allowed'
+                                        }`}
+                                        title={canAdd ? `Add ${property.name} to compare` : `Maximum ${MAX_COMPARE_ITEMS} properties selected`}
+                                      >
+                                        {canAdd ? 'Add' : 'Limit 4/4'}
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : searchLoading ? (
+                  <div className="py-16 flex flex-col items-center justify-center gap-3 text-gray-500 dark:text-gray-400">
+                    <UrbanSetuSpinner size="md" isBright={true} />
+                    <p className="text-sm font-medium">Searching properties...</p>
+                  </div>
+                ) : searchQuery.trim() ? (
+                  <div className="text-center py-16 flex flex-col items-center justify-center">
+                    <div className="bg-gray-100 dark:bg-gray-800 rounded-2xl p-6 mb-4 border border-gray-200 dark:border-gray-700">
+                      <FaSearch className="text-4xl text-gray-400" />
+                    </div>
+                    <h3 className="text-lg font-bold text-gray-800 dark:text-white mb-2">No Matching Properties</h3>
+                    <p className="text-gray-500 dark:text-gray-400 mb-6 max-w-xs mx-auto text-sm">
+                      We couldn&apos;t find any properties matching &ldquo;{searchQuery}&rdquo;. Try different keywords.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="text-indigo-600 dark:text-indigo-400 font-semibold hover:underline text-sm"
+                    >
+                      Clear Search
+                    </button>
+                  </div>
+                ) : null}
+
+                {/* Selected Properties Summary Bar */}
+                <div className="bg-gradient-to-r from-gray-50 to-blue-50 dark:from-gray-800 dark:to-indigo-950/30 rounded-xl p-4 sm:p-5 border border-gray-200 dark:border-gray-700">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                      <div className="text-sm font-bold text-gray-800 dark:text-gray-100">
+                        {properties.length} of {MAX_COMPARE_ITEMS} properties selected
+                      </div>
+                      <div className="text-xs text-gray-500 dark:text-gray-400">
+                        {properties.length >= 2
+                          ? 'Ready to compare! Click a chip × to swap a slot.'
+                          : 'Select at least 2 properties for full side-by-side insights.'}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      {properties.length > 0 && (
+                        <div className="flex items-center gap-2">
+                          {properties.map((property, index) => (
+                            <div key={property._id} className="relative group/chip">
+                              <div className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold border-2 border-indigo-400 dark:border-indigo-500 bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-200 overflow-hidden relative">
+                                {property.imageUrls?.[0] && (
+                                  <img
+                                    src={property.imageUrls[0]}
+                                    alt={property.name}
+                                    className="absolute inset-0 w-full h-full object-cover opacity-35"
+                                  />
+                                )}
+                                <span className="relative z-10">{index + 1}</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveProperty(property)}
+                                className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] flex items-center justify-center shadow hover:bg-rose-600"
+                                title={`Remove ${property.name}`}
+                                aria-label={`Remove ${property.name}`}
+                              >
+                                <FaTimes />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={closeAddModal}
+                        className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-sm transition-colors"
+                      >
+                        Done
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Modal for Clearing All */}
+      <ConfirmationModal
+        isOpen={showClearConfirm}
+        onClose={() => setShowClearConfirm(false)}
+        onConfirm={() => {
+          dispatch(clearCompare());
+          toast.info('Compare tray cleared');
+        }}
+        title="Clear Comparison List?"
+        message="This will remove all currently selected properties from your comparison tray."
+        confirmText="Clear All"
+        isDestructive={true}
+      />
+
+      {/* Social Share Panel */}
+      {shareProperty && (
+        <SocialSharePanel
+          isOpen={Boolean(shareProperty)}
+          onClose={() => setShareProperty(null)}
+          url={`${window.location.origin}/listing/${shareProperty._id}`}
+          title={shareProperty.name}
+          description={`Check out ${shareProperty.name} (${formatBhkLabel(shareProperty)}) on UrbanSetu!`}
+        />
+      )}
     </div>
   );
 }
